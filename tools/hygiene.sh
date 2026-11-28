@@ -1,10 +1,18 @@
 #!/bin/sh
+# tools/hygiene.local lists sibling names as one extended regular expression per line.
+# Blank lines and lines starting with # are ignored.
 set -eu
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$repo_root"
 
 failed=0
+sibling_pattern=
+if [ -f tools/hygiene.local ]; then
+    sibling_pattern=$(grep -vE '^(#|[[:space:]]*$)' tools/hygiene.local | paste -sd'|' -)
+else
+    echo "hygiene: no tools/hygiene.local; the sibling scan is skipped" >&2
+fi
 file_list=$(mktemp "${TMPDIR:-/tmp}/subscript-typegpu-hygiene.XXXXXX")
 trap 'rm -f "$file_list"' EXIT HUP INT TERM
 git ls-files --cached --others --exclude-standard >"$file_list"
@@ -42,8 +50,13 @@ while IFS= read -r file; do
             ;;
     esac
 
-    if grep -nE '/(Users|home|Documents|workspace|Projects|repos)/|~/|\.\./\.\.|\.\./(subscript|subscript-gpu|yawgpu|gpuweb|webgpu-native-cts|webgpu-headers|TypeGPU)|(^|[^[:alnum:]])[A-Za-z]:[\\/]' "$file"; then
+    if grep -nE '/(Users|home|Documents|workspace|Projects|repos)/|~/|\.\./\.\.|(^|[^[:alnum:]])[A-Za-z]:[\\/]' "$file"; then
         echo "hygiene: forbidden text in $file" >&2
+        failed=1
+    fi
+
+    if [ -n "$sibling_pattern" ] && grep -nE -e "$sibling_pattern" "$file" >&2; then
+        echo "hygiene: sibling reference in $file" >&2
         failed=1
     fi
 
@@ -75,8 +88,12 @@ done <"$file_list"
 commit_messages=$(mktemp "${TMPDIR:-/tmp}/subscript-typegpu-hygiene-log.XXXXXX")
 trap 'rm -f "$file_list" "$commit_messages"' EXIT HUP INT TERM
 git log --all --format='%h %B' >"$commit_messages"
-if grep -nE '/(Users|home|Documents|workspace|Projects|repos)/|~/|\.\./\.\.|\.\./(subscript|subscript-gpu|yawgpu|gpuweb|webgpu-native-cts|webgpu-headers|TypeGPU)|(^|[^[:alnum:]])[A-Za-z]:[\\/]' "$commit_messages"; then
+if grep -nE '/(Users|home|Documents|workspace|Projects|repos)/|~/|\.\./\.\.|(^|[^[:alnum:]])[A-Za-z]:[\\/]' "$commit_messages"; then
     echo "hygiene: forbidden text in a commit message" >&2
+    failed=1
+fi
+if [ -n "$sibling_pattern" ] && grep -nE -e "$sibling_pattern" "$commit_messages" >&2; then
+    echo "hygiene: sibling reference in a commit message" >&2
     failed=1
 fi
 if grep -nE 'Claude-Session:|claude\.ai/code/' "$commit_messages"; then

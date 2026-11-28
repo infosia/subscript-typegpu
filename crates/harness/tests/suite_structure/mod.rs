@@ -98,6 +98,7 @@ fn hygiene_rejects_invalid_suite_module_paths() {
     assert_eq!(
         messages,
         [
+            "hygiene: no tools/hygiene.local; the sibling scan is skipped",
             "hygiene: invalid suite module: programs/m30/Bad/util.ts",
             "hygiene: invalid suite module: programs/m30/inner/bad_name.ts",
             "hygiene: generated support module exists: programs/m30/inner/main.typegpu.ts",
