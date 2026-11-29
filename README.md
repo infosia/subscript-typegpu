@@ -163,6 +163,10 @@ Medium atlas at two texels per logical pixel on each axis.
 
 This section is for working on the library itself.
 
+The gate needs `cargo-audit` and a local copy of the advisory database.
+Run `cargo install cargo-audit --locked` and then `cargo audit fetch` on each gate host.
+The gate itself never fetches the database.
+
 Commands:
 
 ```sh

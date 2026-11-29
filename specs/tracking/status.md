@@ -298,3 +298,35 @@ program held the form, and no existing WGSL golden moved. Phase
 review: 1 MAJOR and 6 MINOR, all closed. Evidence: gate green, 450
 passed, 1 ignored, 536 s; live green on Metal, 221 s. Record:
 `specs/tracking/p24-matrix-columns.md`.
+
+## T24 — the gate audits the lockfile (2026-11-29)
+
+Owner decision: `tools/gate.sh` runs `cargo audit` after
+`tools/hygiene.sh`, with the rules of subscript's gate. Contract:
+`specs/blocks/testing.md` T24 and T14 Rev 1.
+
+Red, script: the four cases of `gate` failed against the script of
+`fe1540e` (0 passed, 4 failed). The command log of case (a) ended at
+`hygiene`. The other three cases printed `gate: green`.
+
+Red, lockfile: at `fe1540e` the command of T24 rule 1 exited 1 with
+`error: 2 vulnerabilities found!`. Both are in `quick-xml` 0.39.4:
+RUSTSEC-2026-0194 and RUSTSEC-2026-0195. The path is `winit` 0.30.13
+to `wayland-scanner` 0.31.10, a procedural macro for Linux targets.
+`cargo update -p wayland-scanner` moved `wayland-scanner` to 0.31.11
+and `quick-xml` to 0.41.0. The command then exited 0.
+
+Four informational advisories stay, and T24 rule 4 does not fail
+them: RUSTSEC-2026-0192 (`ttf-parser` 0.25.1, unmaintained),
+RUSTSEC-2024-0449 (`unsafe-libyaml` 0.2.11, unmaintained),
+RUSTSEC-2026-0186 (`memmap2` 0.9.10, unsound), RUSTSEC-2026-0486
+(`rustix` 1.1.4, unsound).
+
+Evidence: `tools/gate.sh --require-backend` green, 454 passed, 1
+ignored, 525 s. The harness executable took 408.60 s. The `audit`
+step printed `age-days 0` for advisory database commit `3eebb903`
+and read 324 crate dependencies with `cargo audit` 0.23.0.
+
+Open: the Windows host needs `cargo-audit` and a fetched database,
+and the default path of T24 rule 2 is not tested there. No case
+holds the 90-day boundary. No separate phase review ran.

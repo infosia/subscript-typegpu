@@ -1,7 +1,8 @@
 # Block: testing (T-rules)
 
 P0 contract. Rev 0, 2026-08-22. Rev 1 (T1: application modules),
-2026-11-23. Rev 2 (T1: module directories), 2026-11-23. CLAUDE.md "Build time" and "Core
+2026-11-23. Rev 2 (T1: module directories), 2026-11-23. Rev 3 (T14
+Rev 1 and T24: the lockfile audit), 2026-11-29. CLAUDE.md "Build time" and "Core
 principles" govern this block.
 
 ## Programs
@@ -99,8 +100,9 @@ principles" govern this block.
 - **T14 — The gate.** `tools/gate.sh` runs, in order: `cargo fmt
   --all -- --check`, `cargo clippy --workspace --offline -- -D
   warnings`, `cargo test --workspace --offline -- --nocapture`,
-  `tools/hygiene.sh`. Every cargo command carries `--offline` in the
-  same position, after the subcommand. It
+  `tools/hygiene.sh`. Rev 1, 2026-11-29: the `audit` step of T24
+  runs last, after `tools/hygiene.sh`. Every cargo command carries
+  `--offline` in the same position, after the subcommand. It
   sets `CARGO_BUILD_JOBS=4` unless the environment sets it. It fails
   on the first failure and prints the pending lines at the end. The
   final line is `gate: green` when no test pended and
@@ -252,3 +254,66 @@ principles" govern this block.
   carry a comment when the name does not say everything. The
   subscript-facing modules under `lib/` follow the same rule without a
   compiler gate, and the phase review checks them.
+- **T24 — The gate audits the lockfile.** Rev 0, 2026-11-29 (owner
+  decision). The rule follows subscript's gate
+  (<https://github.com/infosia/subscript>,
+  `specs/blocks/compiler/s361-the-full-gate-audits-the-lockfile.md`).
+  Measured at `fe1540e` with `cargo audit` 0.23.0: the command of
+  rule 1 reads 324 crate dependencies in 0.1 wall seconds and makes
+  no network call.
+  1. **The step.** `run_gate` runs `cargo audit --offline --no-fetch
+     --no-yanked --db "$ADVISORY_DB"` after `tools/hygiene.sh`. The
+     `cargo` function of the script moves `--offline` before the
+     subcommand (T14).
+  2. **`ADVISORY_DB` comes from the environment.** The default is
+     `${CARGO_HOME:-$HOME/.cargo}/advisory-db`, which is the default
+     of `cargo audit`. The script reads the `git` program from `GIT`,
+     with the default `git`.
+  3. **A vulnerability is a failure.** The step fails when the
+     command exits non-zero. That includes a missing `cargo-audit`
+     and a missing database. The step is never a pending line (T10).
+  4. **An informational advisory is not a failure.** `cargo audit`
+     prints `unmaintained`, `unsound`, and `notice` advisories as
+     warnings and exits 0.
+  5. **The database has an age limit of 90 days.** The script reads
+     the commit time with `"$GIT" -C "$ADVISORY_DB" log -1
+     --format=%ct` and the hash with `--format=%H`. The age is the
+     number of whole days from the commit time to the start of the
+     step. If the age is more than 90, the step fails. If the script
+     cannot read the commit time or the hash, the step fails. A
+     commit time that is not a decimal number is unreadable.
+  6. **The gate does not fetch.** The owner runs `cargo audit fetch`
+     on each gate host.
+  7. **The step prints the database.** Before the command, the step
+     prints `advisory-db: <path> commit <hash> age-days <n>`. If the
+     database is unreadable, the line is
+     `advisory-db: <path> unreadable`. If the age is above the
+     limit, the step also prints
+     `gate-audit-stale: the advisory database is <n> days old; the limit is 90`.
+  8. **The command runs in each case of rule 5.** A stale database
+     still gives its list of vulnerabilities. The step fails after
+     the command when rule 5 fails.
+  9. **A red step ends the gate.** The gate prints no `gate:` line
+     after a failed `audit` step, and it exits non-zero.
+  10. **An accepted advisory needs an owner decision.** No
+      `.cargo/audit.toml` exists and the command carries no
+      `--ignore`. If an advisory has no fix, the owner decides, and
+      the tracking note records the advisory id and the reason.
+  11. **Tests.** The harness module `gate` copies `tools/gate.sh`
+      into a temporary directory, as the hygiene test of
+      `suite_structure` does. A `cargo` stub (through `CARGO`), a
+      `git` stub (through `GIT`), and a stub `tools/hygiene.sh`
+      replace the real programs. Each case sets `ADVISORY_DB` to a
+      directory that the case makes. (a) A commit time one day before
+      the run: exit 0, the `advisory-db:` line with `age-days 1`, the
+      exact command of rule 1 in the stub's argument log after the
+      hygiene stub ran, and `gate: green` as the last line. (b) An
+      `audit` stub that prints one vulnerability line and exits 1:
+      the gate exits non-zero, the output holds the line, and no
+      `gate:` line follows. (c) A commit time 91 days before the run:
+      the gate exits non-zero, and the output holds the
+      `gate-audit-stale:` line with `91` and the output of the
+      `audit` stub. (d) A `git` stub that exits 1 for `log`: the gate
+      exits non-zero and prints `advisory-db: <path> unreadable`.
+  12. **Hosts.** Each gate host needs `cargo-audit` and a fetched
+      database. The README names the two commands.

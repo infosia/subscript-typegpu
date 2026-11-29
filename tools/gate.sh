@@ -8,6 +8,8 @@ cd "$repo_root"
 export CARGO_BUILD_JOBS
 
 cargo_program=${CARGO:-cargo}
+GIT=${GIT:-git}
+ADVISORY_DB=${ADVISORY_DB:-${CARGO_HOME:-$HOME/.cargo}/advisory-db}
 cargo() {
     subcommand=$1
     shift
@@ -42,6 +44,34 @@ gate_run=0
 last_test_log=
 require_backend=0
 
+audit_database() {
+    audit_start=$(date +%s)
+    audit_status=0
+    commit_time=$("$GIT" -C "$ADVISORY_DB" log -1 --format=%ct 2>/dev/null) || commit_time=
+    commit_hash=$("$GIT" -C "$ADVISORY_DB" log -1 --format=%H 2>/dev/null) || commit_hash=
+    case "$commit_time" in
+        ''|*[!0-9]*) commit_hash= ;;
+    esac
+
+    if [ -z "$commit_hash" ]; then
+        printf 'advisory-db: %s unreadable\n' "$ADVISORY_DB"
+        audit_status=1
+    else
+        # Remove leading zeros so the shell reads the timestamp as decimal.
+        commit_time=${commit_time#"${commit_time%%[!0]*}"}
+        age_days=$(( (audit_start - ${commit_time:-0}) / 86400 ))
+        printf 'advisory-db: %s commit %s age-days %s\n' "$ADVISORY_DB" "$commit_hash" "$age_days"
+        if [ "$age_days" -gt 90 ]; then
+            printf 'gate-audit-stale: the advisory database is %s days old; the limit is 90\n' "$age_days"
+            audit_status=1
+        fi
+    fi
+
+    # Run the audit even if the database age check fails.
+    cargo audit --offline --no-fetch --no-yanked --db "$ADVISORY_DB" || return 1
+    return "$audit_status"
+}
+
 run_gate() {
     gate_run=$((gate_run + 1))
     cargo fmt --offline --all -- --check
@@ -58,6 +88,7 @@ run_gate() {
     cargo build --offline -p subscript-typegpu-window
 
     tools/hygiene.sh
+    audit_database
     pending_count=$(grep -c '^pending:' "$last_test_log" || true)
     grep '^pending:' "$last_test_log" || true
     if [ "$pending_count" -gt 0 ]; then
@@ -107,7 +138,7 @@ measure() {
 
     codegen_backup="$gate_tmp/typegpu-gen-lib.rs"
     cp crates/typegpu-gen/src/lib.rs "$codegen_backup"
-    printf '\n// T12 measurement probe.\n' >> crates/typegpu-gen/src/lib.rs
+    printf '\n// Measurement probe.\n' >> crates/typegpu-gen/src/lib.rs
     started=$(date +%s)
     run_gate
     codegen_gate=$(elapsed "$started")
@@ -118,7 +149,7 @@ measure() {
 
     program_backup="$gate_tmp/a01-smoke.ts"
     cp programs/a01-smoke.ts "$program_backup"
-    printf '\n// T12 measurement probe.\n' >> programs/a01-smoke.ts
+    printf '\n// Measurement probe.\n' >> programs/a01-smoke.ts
     started=$(date +%s)
     run_gate
     program_gate=$(elapsed "$started")
@@ -130,7 +161,7 @@ measure() {
         exit 1
     fi
     measured_date=$(date +%F)
-    revision=$(git rev-parse --short HEAD)
+    revision=$("$GIT" rev-parse --short HEAD)
     echo "| $measured_date | $revision | $cold | $warm | $codegen_gate | $program_gate | $executable_count |"
 }
 

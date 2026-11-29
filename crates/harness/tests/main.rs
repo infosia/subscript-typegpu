@@ -8,6 +8,8 @@ mod c_layout;
 mod coverage;
 mod differential;
 mod docs;
+#[cfg(unix)]
+mod gate;
 mod library;
 mod live;
 mod pixel_colors;
