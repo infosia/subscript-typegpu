@@ -327,6 +327,15 @@ ignored, 525 s. The harness executable took 408.60 s. The `audit`
 step printed `age-days 0` for advisory database commit `3eebb903`
 and read 324 crate dependencies with `cargo audit` 0.23.0.
 
+Follow-up, same day: `cargo update -p memmap2 -p rustix@1.1.4`
+moved `memmap2` to 0.9.12 and `rustix` to 1.1.6. RUSTSEC-2026-0186
+and RUSTSEC-2026-0486 no longer appear, and two informational
+advisories stay. `cargo tree -i` prints no host dependent for either
+crate, so the macOS build graph did not change. Evidence:
+`cargo clippy --offline --workspace -- -D warnings` green with no
+recompile, and `cargo test --offline --workspace --no-run` green. No
+full gate ran for this change.
+
 Open: the Windows host needs `cargo-audit` and a fetched database,
 and the default path of T24 rule 2 is not tested there. No case
 holds the 90-day boundary. No separate phase review ran.
