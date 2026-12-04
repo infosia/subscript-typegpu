@@ -25,6 +25,7 @@ mod shell;
 pub use library::{load_program_files, registered_library, support_module_key, LibraryLoadError};
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use subscript_compiler::hir::{Expr, ExprKind, Module, Symbol};
 use subscript_compiler::{module_key, CheckOptions, Diagnostic, Pos, RuleCode, SourceFile};
@@ -173,6 +174,56 @@ impl Generated {
             .map(|(owner, text)| SourceFile::new(format!("{owner}.typegpu.ts"), text.clone()))
             .chain(std::iter::once(entry))
     }
+}
+
+/// The files that the generator produces for one program.
+///
+/// Each path is relative to the module root of the program. The module root is the directory
+/// of the program. If an import key that starts with `..` reaches a file outside that directory,
+/// the root moves up. To compare a file with a committed file, join its path onto the module root.
+#[derive(Debug)]
+pub struct GeneratedFiles {
+    /// The support modules in the order of [`Generated::support_files`]: the application support
+    /// modules sorted by module key, then the entry support module.
+    pub support: Vec<(PathBuf, String)>,
+    /// One WGSL file per pipeline declaration, in the order of [`Generated::pipelines`].
+    pub wgsl: Vec<(PathBuf, String)>,
+}
+
+/// Generates the files for one program and checks them.
+///
+/// The function loads `program` against the `library` directory and generates its support
+/// modules and WGSL. Then it runs the complete compiler check over the program and the support modules.
+/// It returns the files that `subscript-typegpu-gen gen` writes below `-o`, with the same paths
+/// and bytes. It writes no file.
+///
+/// # Errors
+///
+/// If the load fails, returns the load error text. If generation or the check fails, returns
+/// the rendered diagnostics.
+pub fn generate_files(library: &Path, program: &Path) -> Result<GeneratedFiles, String> {
+    let mut files = load_program_files(library, program).map_err(|error| error.to_string())?;
+    let entry = files.last().ok_or("missing program entry")?;
+    let stem = module_key(&entry.name);
+    let generated = generate(&files)
+        .map_err(|diagnostics| subscript_compiler::render_diagnostics(&files, &diagnostics))?;
+    let support_start = files.len();
+    files.extend(generated.support_files(&stem));
+    // Discovery permits absent support facts. Check the complete source set before this function returns the files.
+    subscript_compiler::check_program(&files)
+        .map_err(|diagnostics| subscript_compiler::render_diagnostics(&files, &diagnostics))?;
+    Ok(GeneratedFiles {
+        support: files
+            .into_iter()
+            .skip(support_start)
+            .map(|file| (PathBuf::from(file.name), file.source))
+            .collect(),
+        wgsl: generated
+            .pipelines
+            .into_iter()
+            .map(|(id, text)| (PathBuf::from(id.wgsl_path()), text))
+            .collect(),
+    })
 }
 
 /// Builds the diagnostic for a broken generator invariant.

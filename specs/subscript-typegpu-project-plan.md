@@ -1132,6 +1132,18 @@ Exit:
 - a recorded red for the lock check of T28 rule 2;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P29 — the generated WGSL files (after P28)
+
+A consumer gets the generated WGSL text only from a second build of the
+generator. `testing.md` T29 is the contract. The record is
+`specs/tracking/p29-generated-wgsl.md`.
+
+Exit:
+
+- gate-green, with the T29 tests as the only change in the count;
+- a recorded red for the T29 golden test;
+- a phase review with no open CRITICAL or MAJOR.
+
 ### U0–U4 — the immediate-mode GUI (branch `imgui`, after P16)
 
 Owner decision 2026-09-05: an immediate-mode GUI authored in

@@ -12,7 +12,7 @@ fn root() -> PathBuf {
         .to_path_buf()
 }
 
-fn pipeline_programs() -> Vec<PathBuf> {
+pub(super) fn pipeline_programs() -> Vec<PathBuf> {
     let mut programs = std::fs::read_dir(root().join("programs"))
         .expect("read programs")
         .map(|entry| entry.expect("read program entry").path())

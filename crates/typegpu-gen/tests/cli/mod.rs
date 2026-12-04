@@ -1,6 +1,22 @@
+use std::path::Path;
 use std::process::Command;
 
 use crate::support::{self, TempDir};
+
+#[test]
+fn generate_files_returns_output_paths_and_reports_rejection() {
+    let root = support::root();
+    let library = root.join("lib");
+    let program = root.join("programs/b02-vecadd.ts");
+    let files = subscript_typegpu_gen::generate_files(&library, &program).expect("generate vecadd");
+    assert_eq!(files.support[0].0, Path::new("b02-vecadd.typegpu.ts"));
+    assert_eq!(files.wgsl[0].0, Path::new("b02-vecadd.vecAdd.wgsl"));
+
+    let fixture = root.join("crates/typegpu-gen/tests/fixtures/reject/k1-not-named.ts");
+    let error = subscript_typegpu_gen::generate_files(&library, &fixture)
+        .expect_err("generator must reject the unnamed kernel");
+    assert!(error.contains(": K1:"), "{error}");
+}
 
 #[test]
 fn cli_writes_the_same_support_and_wgsl_as_the_library_for_every_program() {

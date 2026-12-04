@@ -5,7 +5,8 @@ P0 contract. Rev 0, 2026-08-22. Rev 1 (T1: application modules),
 Rev 1 and T24: the lockfile audit), 2026-11-29. Rev 4 (T1: module
 goldens, T25: resolved import specifiers), 2026-12-04. Rev 5 (T26: the
 ship build directory), 2026-12-04. Rev 6 (T27: the runtime archive of
-`run_ship`), 2026-12-04. Rev 7 (T28: the archive workspace), 2026-12-04. CLAUDE.md "Build time" and "Core
+`run_ship`), 2026-12-04. Rev 7 (T28: the archive workspace), 2026-12-04. Rev 8 (T29: the generated WGSL
+files), 2026-12-05. CLAUDE.md "Build time" and "Core
 principles" govern this block.
 
 ## Programs
@@ -480,3 +481,43 @@ principles" govern this block.
   cover rule 3. The gate cannot run a build with an empty
   `CARGO_HOME`, because the gate runs offline and has no network. The
   downstream project checks the request's criterion 1.
+- **T29 — The harness returns the generated WGSL files.** Rev 0,
+  2026-12-05. Source: a request of 2026-12-05 from the downstream
+  project of T26. A consumer commits the generated
+  `<module>.<pipeline>.wgsl` files and gates them. The only way to get
+  the text was the `subscript-typegpu-gen` binary. A consumer built it
+  in the Cargo git checkout, which resolves the root lock (the T28
+  defect) and builds the compiler a second time.
+  1. `subscript-typegpu-gen` has one public library function that
+     loads a program against a library directory, generates, runs the
+     complete compiler check, and returns the generated files. The
+     files are the support modules and one WGSL file per pipeline
+     declaration. Each file has the path that the `gen` command writes
+     below `-o`, and its text. The path is relative to the module root
+     of the program, that is, the root of LB5 rule 2. The root is the
+     program directory. If an import key starts with `..`, the root
+     moves up (LB5 rule 2). A rejection returns the rendered
+     diagnostics as a `String`.
+  2. The `gen` command calls this function and writes each file. It
+     contains no other generation step. So the command and the
+     function give the same paths and the same bytes.
+  3. The harness has a public function
+     `generated_wgsl(program: &Path) -> Result<Vec<(PathBuf, String)>, String>`.
+     It calls the rule 1 function with the `lib` directory of
+     `load_program`. It returns the WGSL files only, in the order of
+     rule 1. It runs no nested cargo command and no child process.
+  4. The harness function needs the 8 MiB compiler stack. A caller
+     runs it inside `run_on_compiler_stack`.
+  Tests: a harness test calls `generated_wgsl` for every program that
+  the WGSL golden test reads. It compares each returned file with the
+  committed file at `programs/<path>`, byte for byte, and it checks
+  that the returned set equals the set of committed goldens of the
+  program. A harness test calls it for a committed fixture of
+  `crates/typegpu-gen/tests/fixtures/reject/` and checks that the error
+  holds the rendered rule code of the fixture's `expected-rule`
+  header. The gate cannot run a build with an empty
+  `CARGO_HOME`. The downstream project checks the request's criterion
+  3. The T28 rule 5 precondition applies to the harness graph as well.
+  A test in `subscript-typegpu-gen` calls the rule 1 function for one
+  program. It checks one support path, one WGSL path, and one
+  rejection.

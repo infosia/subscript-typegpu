@@ -603,6 +603,16 @@ pub fn program_files(program: &Path) -> Result<Vec<SourceFile>, String> {
     prepare_program(program).map_err(|error| error.to_string())
 }
 
+/// Returns the WGSL files of [`subscript_typegpu_gen::generate_files`] for one program.
+///
+/// The library directory is the repository `lib` directory, the same one that [`load_program`]
+/// uses. The function runs no child process. It needs the 8 MiB compiler stack. Call it inside
+/// [`run_on_compiler_stack`]. If the load, generation, or check fails, returns the error text of
+/// `generate_files`.
+pub fn generated_wgsl(program: &Path) -> Result<Vec<(PathBuf, String)>, String> {
+    Ok(subscript_typegpu_gen::generate_files(&repository_root().join("lib"), program)?.wgsl)
+}
+
 /// Compiles one program into a development session against `library`.
 fn load_program_with_library(
     program: &Path,

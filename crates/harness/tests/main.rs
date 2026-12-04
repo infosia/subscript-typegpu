@@ -10,6 +10,7 @@ mod differential;
 mod docs;
 #[cfg(unix)]
 mod gate;
+mod generated_wgsl;
 mod library;
 mod live;
 mod pixel_colors;
