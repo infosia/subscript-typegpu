@@ -20,9 +20,6 @@ for program in programs/[bx]*.ts; do
   cargo run --offline -p subscript-typegpu-gen -- gen "$program" --lib lib -o "$scratch_dir"
 done
 
-for wgsl in "$scratch_dir"/*.wgsl; do
-  if [ ! -f "$wgsl" ]; then
-    continue
-  fi
-  cp "$wgsl" programs/
+(cd "$scratch_dir" && find . -type f -name '*.wgsl') | while IFS= read -r wgsl; do
+  cp "$scratch_dir/$wgsl" "programs/$wgsl"
 done

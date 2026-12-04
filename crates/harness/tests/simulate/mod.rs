@@ -159,20 +159,25 @@ fn assert_pair(
         failures.push(format!("{call} does not pass a Global pipeline spec"));
         return;
     };
+    let Some(global) = module.globals.iter().find(|g| g.symbol == *declaration) else {
+        failures.push(format!("{call} cannot resolve the pipeline declaration"));
+        return;
+    };
+    let owner = subscript_compiler::module_key(&global.pos.file);
     let declaration = declaration.source_name();
     let kernel_symbol = kernel;
     let kernel = kernel_symbol.source_name();
-    let Some(pipeline) = generated
-        .compute_pipelines
-        .iter()
-        .find(|pipeline| pipeline.declaration == declaration && pipeline.kernel == *kernel_symbol)
-    else {
+    let Some(pipeline) = generated.compute_pipelines.iter().find(|pipeline| {
+        pipeline.declaration.module == owner
+            && pipeline.declaration.name == declaration
+            && pipeline.kernel == *kernel_symbol
+    }) else {
         failures.push(format!(
             "{call} pairs kernel `{kernel}` with pipeline `{declaration}`"
         ));
         return;
     };
-    let expected = format!("{}_HOST_RUNNABLE", pipeline.declaration);
+    let expected = format!("{}_HOST_RUNNABLE", pipeline.declaration.name);
     let Some(Expr {
         kind: ExprKind::Global(constant, _),
         ..
@@ -188,7 +193,7 @@ fn assert_pair(
         ));
         return;
     }
-    let support = subscript_typegpu_gen::support_module_key(&module.entry_pos.file);
+    let support = format!("{owner}.typegpu");
     let Some(global) = module
         .globals
         .iter()
@@ -207,14 +212,13 @@ fn assert_pair(
 
 fn visit_expr(
     program: &Path,
-    program_name: &str,
     module: &Module,
     generated: &Generated,
     expression: &Expr,
     failures: &mut Vec<String>,
     simulation_calls: &mut usize,
 ) {
-    if expression.pos.file == program_name {
+    if registered_library(module, &expression.pos.file).is_none() {
         if let ExprKind::Call {
             callee: Callee::Func(callee),
             args,
@@ -233,7 +237,6 @@ fn visit_expr(
         ($child:expr) => {
             visit_expr(
                 program,
-                program_name,
                 module,
                 generated,
                 $child,
@@ -302,15 +305,9 @@ fn visit_expr(
                 }
             }
         }
-        ExprKind::Lambda { body, .. } => visit_statements(
-            program,
-            program_name,
-            module,
-            generated,
-            body,
-            failures,
-            simulation_calls,
-        ),
+        ExprKind::Lambda { body, .. } => {
+            visit_statements(program, module, generated, body, failures, simulation_calls)
+        }
         ExprKind::Yield(Some(value)) => visit!(value),
         ExprKind::AsyncCall { callee, args } => {
             if let AsyncCallee::Method { receiver, .. } = callee {
@@ -331,7 +328,6 @@ fn visit_expr(
 
 fn visit_statements(
     program: &Path,
-    program_name: &str,
     module: &Module,
     generated: &Generated,
     statements: &[Stmt],
@@ -342,7 +338,6 @@ fn visit_statements(
         ($child:expr) => {
             visit_expr(
                 program,
-                program_name,
                 module,
                 generated,
                 $child,
@@ -363,38 +358,14 @@ fn visit_statements(
                 cond, then, els, ..
             } => {
                 visit!(cond);
-                visit_statements(
-                    program,
-                    program_name,
-                    module,
-                    generated,
-                    then,
-                    failures,
-                    simulation_calls,
-                );
+                visit_statements(program, module, generated, then, failures, simulation_calls);
                 if let Some(els) = els {
-                    visit_statements(
-                        program,
-                        program_name,
-                        module,
-                        generated,
-                        els,
-                        failures,
-                        simulation_calls,
-                    );
+                    visit_statements(program, module, generated, els, failures, simulation_calls);
                 }
             }
             Stmt::While { cond, body, .. } | Stmt::DoWhile { cond, body, .. } => {
                 visit!(cond);
-                visit_statements(
-                    program,
-                    program_name,
-                    module,
-                    generated,
-                    body,
-                    failures,
-                    simulation_calls,
-                );
+                visit_statements(program, module, generated, body, failures, simulation_calls);
             }
             Stmt::For {
                 init,
@@ -406,7 +377,6 @@ fn visit_statements(
                 if let Some(init) = init {
                     visit_statements(
                         program,
-                        program_name,
                         module,
                         generated,
                         std::slice::from_ref(init.as_ref()),
@@ -417,36 +387,12 @@ fn visit_statements(
                 if let Some(cond) = cond {
                     visit!(cond);
                 }
-                visit_statements(
-                    program,
-                    program_name,
-                    module,
-                    generated,
-                    step,
-                    failures,
-                    simulation_calls,
-                );
-                visit_statements(
-                    program,
-                    program_name,
-                    module,
-                    generated,
-                    body,
-                    failures,
-                    simulation_calls,
-                );
+                visit_statements(program, module, generated, step, failures, simulation_calls);
+                visit_statements(program, module, generated, body, failures, simulation_calls);
             }
             Stmt::ForOf { subject, body, .. } | Stmt::GeneratorForOf { subject, body, .. } => {
                 visit!(subject);
-                visit_statements(
-                    program,
-                    program_name,
-                    module,
-                    generated,
-                    body,
-                    failures,
-                    simulation_calls,
-                );
+                visit_statements(program, module, generated, body, failures, simulation_calls);
             }
             Stmt::Switch { disc, cases, .. } => {
                 visit!(disc);
@@ -456,7 +402,6 @@ fn visit_statements(
                     }
                     visit_statements(
                         program,
-                        program_name,
                         module,
                         generated,
                         &case.body,
@@ -465,35 +410,20 @@ fn visit_statements(
                     );
                 }
             }
-            Stmt::Block(body) => visit_statements(
-                program,
-                program_name,
-                module,
-                generated,
-                body,
-                failures,
-                simulation_calls,
-            ),
+            Stmt::Block(body) => {
+                visit_statements(program, module, generated, body, failures, simulation_calls)
+            }
             Stmt::Using {
                 body, finalizer, ..
             } => {
                 for body in [Some(body), finalizer.as_ref()].into_iter().flatten() {
-                    visit_statements(
-                        program,
-                        program_name,
-                        module,
-                        generated,
-                        body,
-                        failures,
-                        simulation_calls,
-                    );
+                    visit_statements(program, module, generated, body, failures, simulation_calls);
                 }
             }
             Stmt::Try { body, handler, .. } => {
                 for statements in [body, handler] {
                     visit_statements(
                         program,
-                        program_name,
                         module,
                         generated,
                         statements,
@@ -515,13 +445,11 @@ fn pairing_failures(program: &Path) -> (Vec<String>, usize) {
         .unwrap_or_else(|diagnostics| panic!("generate {}: {diagnostics:?}", program.display()));
     let module = subscript_compiler::check_program_with(&files, &CheckOptions::default())
         .unwrap_or_else(|diagnostics| panic!("check {}: {diagnostics:?}", program.display()));
-    let program_name = module.entry_pos.file.as_str();
     let mut failures = Vec::new();
     let mut simulation_calls = 0;
     for global in &module.globals {
         visit_expr(
             program,
-            program_name,
             &module,
             &generated,
             &global.init,
@@ -532,7 +460,6 @@ fn pairing_failures(program: &Path) -> (Vec<String>, usize) {
     for function in &module.functions {
         visit_statements(
             program,
-            program_name,
             &module,
             &generated,
             &function.body,
@@ -544,7 +471,6 @@ fn pairing_failures(program: &Path) -> (Vec<String>, usize) {
         if let Some(constructor) = &class.ctor {
             visit_statements(
                 program,
-                program_name,
                 &module,
                 &generated,
                 &constructor.body,
@@ -555,7 +481,6 @@ fn pairing_failures(program: &Path) -> (Vec<String>, usize) {
         for method in &class.methods {
             visit_statements(
                 program,
-                program_name,
                 &module,
                 &generated,
                 &method.body,
@@ -566,7 +491,6 @@ fn pairing_failures(program: &Path) -> (Vec<String>, usize) {
     }
     visit_statements(
         program,
-        program_name,
         &module,
         &generated,
         &module.top_level,
@@ -574,6 +498,17 @@ fn pairing_failures(program: &Path) -> (Vec<String>, usize) {
         &mut simulation_calls,
     );
     (failures, simulation_calls)
+}
+
+#[test]
+fn application_pipeline_simulates_with_its_own_support() {
+    let program = repository_root().join("crates/harness/tests/fixtures/app-modules/simulation.ts");
+    subscript_typegpu_harness::run_on_compiler_stack(move || {
+        assert_eq!(pairing_failures(&program), (Vec::new(), 1));
+        let (output, _) = super::differential::run_dev_with_coverage(&program);
+        assert_eq!(output, b"42\n");
+    })
+    .unwrap();
 }
 
 #[test]

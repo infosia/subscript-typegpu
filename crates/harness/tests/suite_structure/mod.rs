@@ -2,6 +2,8 @@
 
 use std::path::Path;
 
+use subscript_compiler::{parse_import_specifiers, resolve_module_specifier, SourceFile};
+
 use crate::{collect_ts_files, repository_root};
 
 /// Each suite module belongs to an entry with the same two-digit id (T1).
@@ -50,6 +52,59 @@ fn every_suite_module_is_reached_by_its_program() {
     );
 }
 
+/// Resolves suite imports with the same module keys as the compiler (T25).
+fn check_import_paths(source: &SourceFile) -> Result<(), String> {
+    let imports = parse_import_specifiers(source).map_err(|errors| {
+        subscript_compiler::render_diagnostics(std::slice::from_ref(source), &errors)
+    })?;
+    for specifier in imports {
+        if let Some(key) = resolve_module_specifier(&source.name, &specifier) {
+            if !key.starts_with("programs/") {
+                return Err(format!(
+                    "{}: import leaves programs/: {specifier}",
+                    source.name
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn every_relative_import_stays_in_programs() {
+    let root = repository_root();
+    let mut files = Vec::new();
+    collect_ts_files(&root.join("programs"), true, &mut files);
+    for path in files {
+        let name = path
+            .strip_prefix(&root)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .replace(std::path::MAIN_SEPARATOR, "/");
+        let source = SourceFile::new(name, std::fs::read_to_string(path).unwrap());
+        check_import_paths(&source).unwrap();
+    }
+}
+
+#[test]
+fn material_imports_resolve_from_the_importing_directory() {
+    let file = "programs/m35/a/b.ts";
+    let check = |specifier: &str| {
+        check_import_paths(&SourceFile::new(
+            file,
+            format!("import {{ gpu }} from '{specifier}';"),
+        ))
+    };
+    let inside = ["..", "..", "typegpu"].join("/");
+    assert_eq!(check(&inside), Ok(()));
+    let outside = format!("../{inside}");
+    assert_eq!(
+        check(&outside),
+        Err(format!("{file}: import leaves programs/: {outside}"))
+    );
+}
+
 /// The hygiene script rejects each invalid path in an isolated suite.
 #[cfg(unix)]
 #[test]
@@ -76,12 +131,26 @@ fn hygiene_rejects_invalid_suite_module_paths() {
         "programs/m30/inner/bad_name.ts",
         "programs/m30/inner/main.typegpu.ts",
         "programs/m30/inner/ok-name.ts",
+        "programs/m30/inner/ok-name.surfacePass.wgsl",
+        "programs/m30/inner/no-name.wgsl",
     ];
     for name in paths {
         let path = directory.join(name);
         fs::create_dir_all(path.parent().expect("parent")).expect("create module directory");
         fs::write(path, "").expect("create module");
     }
+    let parents = ["..", ".."].join("/");
+    fs::create_dir_all(directory.join("programs/m35/a")).expect("create material directory");
+    fs::write(
+        directory.join("programs/m35/a/b.ts"),
+        format!("import {{ gpu }} from '{parents}/typegpu';\n"),
+    )
+    .unwrap();
+    fs::write(
+        directory.join("programs/m35/a/comment.ts"),
+        format!("// {parents}\n"),
+    )
+    .unwrap();
     fs::create_dir_all(directory.join("crates/fixture")).expect("create crate directory");
     fs::write(directory.join("crates/fixture/Cargo.toml"), "").expect("create crate manifest");
     fs::write(directory.join("Cargo.toml"), "").expect("create manifest");
@@ -100,8 +169,10 @@ fn hygiene_rejects_invalid_suite_module_paths() {
         [
             "hygiene: no tools/hygiene.local; the sibling scan is skipped",
             "hygiene: invalid suite module: programs/m30/Bad/util.ts",
+            "hygiene: invalid suite module: programs/m30/inner/no-name.wgsl",
             "hygiene: invalid suite module: programs/m30/inner/bad_name.ts",
             "hygiene: generated support module exists: programs/m30/inner/main.typegpu.ts",
+            "hygiene: forbidden parent segments in programs/m35/a/comment.ts",
         ]
         .into_iter()
         .collect()

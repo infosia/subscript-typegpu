@@ -2328,6 +2328,7 @@ fn module_function_names(
     helpers: &[Symbol],
     entries: &[&Symbol],
     shells: &crate::shell::ShellProgram,
+    kernel_symbols: &BTreeSet<&Symbol>,
     globals: &[KernelGlobal],
 ) -> Result<BTreeMap<Symbol, String>, Diagnostic> {
     let mut groups = BTreeMap::<String, Vec<&Symbol>>::new();
@@ -2343,7 +2344,7 @@ fn module_function_names(
                     let helper = crate::pipeline::function(module, symbol)?;
                     let key = subscript_compiler::module_key(&helper.pos.file);
                     (symbol.source_name() == name
-                        && !entries.contains(symbol)
+                        && !kernel_symbols.contains(*symbol)
                         && helper.pos.file != module.entry_pos.file
                         && registered_library(module, &helper.pos.file).is_none()
                         && !crate::shell::function_is_shell(shells, symbol))
@@ -6036,6 +6037,7 @@ pub(crate) fn emit(
     structs: &[(String, String)],
     uses_f16: bool,
     shells: &crate::shell::ShellProgram,
+    kernel_symbols: &BTreeSet<&Symbol>,
 ) -> Result<EmittedWgsl, Diagnostic> {
     let kernel = function(module, &pipeline.entry)
         .ok_or_else(|| generator_diagnostic("kernel disappeared from HIR", pipeline.pos.clone()))?;
@@ -6051,7 +6053,14 @@ pub(crate) fn emit(
         .collect::<Vec<_>>();
     let globals = kernel_globals(module, kernel, shells)?;
     let module_names = module_scope_names(
-        module_function_names(module, &dependencies, &[&pipeline.entry], shells, &globals)?,
+        module_function_names(
+            module,
+            &dependencies,
+            &[&pipeline.entry],
+            shells,
+            kernel_symbols,
+            &globals,
+        )?,
         structs,
         &pipeline.layouts,
         &globals,
@@ -6475,6 +6484,7 @@ pub(crate) fn emit_render(
     structs: &[(String, String)],
     schemas: &[Schema],
     shells: &crate::shell::ShellProgram,
+    kernel_symbols: &BTreeSet<&Symbol>,
 ) -> Result<EmittedWgsl, Diagnostic> {
     crate::render::reject_vertex_storage_writes(module, pipeline)?;
     let vertex = function(module, &pipeline.vertex_entry).ok_or_else(|| {
@@ -6505,6 +6515,7 @@ pub(crate) fn emit_render(
             &helper_names,
             &[&pipeline.vertex_entry, &pipeline.fragment_entry],
             shells,
+            kernel_symbols,
             &globals,
         )?,
         structs,

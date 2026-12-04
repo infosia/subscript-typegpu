@@ -183,7 +183,7 @@ fn application_module_read_error_names_the_path() {
 }
 
 #[test]
-fn only_resolved_root_keys_select_registered_and_support_modules() {
+fn library_keys_are_local_and_support_suffixes_are_reserved() {
     let directory = TempDir::new("reserved-keys");
     std::fs::create_dir(directory.0.join("sub")).expect("create module directory");
     let entry = directory.write("main.ts", r#"import { value } from "./sub/entry";"#);
@@ -202,15 +202,7 @@ fn only_resolved_root_keys_select_registered_and_support_modules() {
         .skip(5)
         .map(|file| file.name.as_str())
         .collect();
-    assert_eq!(
-        names,
-        [
-            "sub/typegpu.ts",
-            "sub/main.typegpu.ts",
-            "sub/entry.ts",
-            "main.ts"
-        ]
-    );
+    assert_eq!(names, ["sub/typegpu.ts", "sub/entry.ts", "main.ts"]);
 }
 
 #[test]
@@ -747,7 +739,7 @@ const scanApply: ComputePipelineSpec = computePipeline<PrefixScanApplyResources>
         generated
             .pipelines
             .iter()
-            .find(|(pipeline, _)| pipeline == name)
+            .find(|(pipeline, _)| pipeline.name == name)
             .map(|(_, wgsl)| wgsl.as_str())
             .unwrap_or_else(|| panic!("missing generated pipeline {name}"))
     };

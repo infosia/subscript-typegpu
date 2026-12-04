@@ -27,7 +27,7 @@ pub use library::{load_program_files, registered_library, support_module_key, Li
 use std::collections::{BTreeMap, BTreeSet};
 
 use subscript_compiler::hir::{Expr, ExprKind, Module, Symbol};
-use subscript_compiler::{CheckOptions, Diagnostic, Pos, RuleCode, SourceFile};
+use subscript_compiler::{module_key, CheckOptions, Diagnostic, Pos, RuleCode, SourceFile};
 
 use crate::layout::{Layout, TypeTree};
 
@@ -93,11 +93,34 @@ pub struct GeneratedLayout {
     pub wgsl: Layout,
 }
 
+/// The source module and local name of a pipeline declaration (LB6).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PipelineId {
+    /// The normalized key of the declaring module.
+    pub module: String,
+    /// The name of the module-level declaration.
+    pub name: String,
+}
+
+impl PipelineId {
+    fn new(pos: &Pos, name: &str) -> Self {
+        Self {
+            module: module_key(&pos.file),
+            name: name.to_owned(),
+        }
+    }
+
+    /// The path of the WGSL golden relative to the module root.
+    pub fn wgsl_path(&self) -> String {
+        format!("{}.{}.wgsl", self.module, self.name)
+    }
+}
+
 /// One generated compute pipeline and its host-simulation facts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GeneratedComputePipeline {
     /// The module-level pipeline declaration.
-    pub declaration: String,
+    pub declaration: PipelineId,
     /// The declaration symbol of the kernel function, as a function reference carries it.
     pub kernel: Symbol,
     /// Whether sequential host simulation preserves the kernel's behavior.
@@ -108,7 +131,7 @@ pub struct GeneratedComputePipeline {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GeneratedWgslSpan {
     /// The pipeline declaration that owns the module.
-    pub pipeline: String,
+    pub pipeline: PipelineId,
     /// `shell <name>` or `declarations`.
     pub label: String,
     /// First one-based line in the range.
@@ -122,6 +145,8 @@ pub struct GeneratedWgslSpan {
 pub struct Generated {
     /// The in-memory subscript support module.
     pub support_module: String,
+    /// Application support text by declaring module key.
+    pub application_support: BTreeMap<String, String>,
     /// Schema names and their WGSL struct text.
     pub wgsl_structs: Vec<(String, String)>,
     /// The complete WGSL module.
@@ -129,11 +154,25 @@ pub struct Generated {
     /// Schema trees and their C and WGSL layouts.
     pub layouts: Vec<GeneratedLayout>,
     /// Pipeline declaration names and their complete WGSL modules.
-    pub pipelines: Vec<(String, String)>,
+    pub pipelines: Vec<(PipelineId, String)>,
     /// Compute pipeline declarations and their host-simulation facts.
     pub compute_pipelines: Vec<GeneratedComputePipeline>,
     /// Recorded author-WGSL ranges for K31 attribution.
     pub wgsl_spans: Vec<GeneratedWgslSpan>,
+}
+
+impl Generated {
+    /// Returns all generated sources for the complete compiler check.
+    pub fn support_files(&self, entry_key: &str) -> impl Iterator<Item = SourceFile> + '_ {
+        let entry = SourceFile::new(
+            format!("{entry_key}.typegpu.ts"),
+            self.support_module.clone(),
+        );
+        self.application_support
+            .iter()
+            .map(|(owner, text)| SourceFile::new(format!("{owner}.typegpu.ts"), text.clone()))
+            .chain(std::iter::once(entry))
+    }
 }
 
 /// Builds the diagnostic for a broken generator invariant.
@@ -177,6 +216,14 @@ fn diagnostic(rule: &str, message: impl Into<String>, pos: Pos) -> Diagnostic {
         format!("{rule}: {} (author)", message.into()),
         pos,
     )
+}
+
+/// Attaches the importing site's location and resolved support key to an author diagnostic.
+fn with_import_note(mut error: Diagnostic, owner: &str, pos: &Pos) -> Diagnostic {
+    // The compiler's structured note holds static text. The key and position belong to this program.
+    let reason = error.message.trim_end_matches(" (author)");
+    error.message = format!("{reason} (note: import of `{owner}.typegpu` at {pos}) (author)");
+    error
 }
 
 /// Rejects two program classes that share one source name when one of them is a value class (K14).
@@ -252,72 +299,61 @@ fn validate_unique_layouts(
     Ok(())
 }
 
-/// Builds the check options that let the program import a support module that does not exist yet.
-///
-/// An explicit entry selects the support specifier (SC1a). Without one, the sole ordinary source selects it.
-///
-/// # Errors
-///
-/// If no file is the entry and more than one ordinary source exists, returns an SC1 diagnostic.
-fn discovery_options(files: &[SourceFile]) -> Result<CheckOptions, Vec<Diagnostic>> {
-    let ordinary: Vec<_> = files
+/// Selects the entry and reserves every application support key before discovery.
+fn discovery_options(files: &[SourceFile]) -> Result<(String, CheckOptions), Vec<Diagnostic>> {
+    let ordinary = files
         .iter()
         .filter(|file| !file.dts && file.name.ends_with(".ts"))
-        .map(|file| (file, subscript_compiler::module_key(&file.name)))
-        .collect();
+        .map(|file| (file, module_key(&file.name)))
+        .collect::<Vec<_>>();
     let explicit = ordinary.iter().find(|(file, _)| file.entry);
-    // Without an explicit entry, its registered siblings and generated support can accompany it.
-    let candidate = explicit.or_else(|| {
-        ordinary.iter().find(|(_, key)| {
-            library::registered(library::directory_prefix(key), key).is_none()
-                && !ordinary
-                    .iter()
-                    .any(|(_, other)| key.strip_suffix(".typegpu") == Some(other))
-        })
+    let entry = explicit.or_else(|| {
+        ordinary
+            .iter()
+            .find(|(_, key)| library::registered(library::directory_prefix(key), key).is_none())
     });
-    let mut modules = Vec::new();
-    if let Some((entry, key)) = candidate {
-        let prefix = library::directory_prefix(key);
-        let support = support_module_key(&entry.name);
-        for (file, key) in &ordinary {
-            if explicit.is_some() && !file.entry {
-                continue;
-            }
-            if library::registered(prefix, key).is_none() && *key != support {
-                modules.push((file.name.as_str(), support_module_key(&file.name)));
-            }
-        }
-    }
-    if let Some((file, _)) = modules.get(1) {
-        return Err(vec![diagnostic(
-            "SC1",
-            "one generator run received more than one program file",
-            Pos::new(*file, 1, 1),
-        )]);
-    }
     let mut options = CheckOptions::default();
-    options.poison_missing_modules = modules.into_iter().map(|(_, module)| module).collect();
-    Ok(options)
+    let Some((_, entry)) = entry else {
+        return Ok((String::new(), options));
+    };
+    let prefix = library::directory_prefix(entry);
+    for (file, key) in &ordinary {
+        if library::registered(prefix, key).is_some() {
+            continue;
+        }
+        if explicit.is_none() && key != entry {
+            return Err(vec![diagnostic(
+                "SC1",
+                "one generator run received more than one program file",
+                Pos::new(&file.name, 1, 1),
+            )]);
+        }
+        options
+            .poison_missing_modules
+            .push(format!("{key}.typegpu"));
+    }
+    Ok((entry.clone(), options))
 }
 
-/// Merges imports of the entry's support module and keeps the import site for each name (SC1a).
-fn support_imports(module: &Module, support_key: Option<&String>) -> BTreeMap<String, Pos> {
-    let mut names = BTreeMap::new();
-    let Some(key) = support_key else {
-        return names;
-    };
+/// Groups poisoned names by the module that owns the requested support.
+fn support_imports(module: &Module) -> BTreeMap<String, Vec<(&str, &Pos)>> {
+    let mut imports = BTreeMap::<_, Vec<_>>::new();
     for import in &module.poisoned_imports {
-        if subscript_compiler::resolve_module_specifier(&import.pos.file, &import.module).as_ref()
-            == Some(key)
-        {
-            for (name, _) in &import.names {
-                names
-                    .entry(name.clone())
-                    .or_insert_with(|| import.pos.clone());
-            }
+        let Some(key) =
+            subscript_compiler::resolve_module_specifier(&import.pos.file, &import.module)
+        else {
+            continue;
+        };
+        if let Some(owner) = key.strip_suffix(".typegpu") {
+            imports.entry(owner.to_owned()).or_default().extend(
+                import
+                    .names
+                    .iter()
+                    .map(|(name, _)| (name.as_str(), &import.pos)),
+            );
         }
     }
-    names
+    imports
 }
 
 /// Recovers the schema name from one imported constant name (SC11).
@@ -338,22 +374,6 @@ fn schema_name(export: &str) -> Option<&str> {
         .split_once("_OFFSET_")
         .or_else(|| export.split_once("_STRIDE_"))
         .map(|(name, _)| name)
-}
-
-/// Returns the schema names the program's import names.
-///
-/// A pipeline declaration produces constants with the same suffixes as a schema (PI8), so the
-/// declaration names drop out. The result seeds schema discovery, which adds the reachable classes.
-fn intended_schemas(
-    support: &BTreeMap<String, Pos>,
-    pipeline_declarations: &BTreeSet<String>,
-) -> BTreeMap<String, Pos> {
-    support
-        .iter()
-        .filter_map(|(fact, pos)| Some((schema_name(fact)?, pos)))
-        .filter(|(name, _)| !pipeline_declarations.contains(*name))
-        .map(|(name, pos)| (name.to_owned(), pos.clone()))
-        .collect()
 }
 
 /// Returns the names the generated support module exports.
@@ -427,6 +447,25 @@ fn struct_closure(
     selected
 }
 
+/// Discovers imports and builds in-memory support for the program loader.
+///
+/// # Errors
+///
+/// Returns the compiler or generator diagnostics for a rejected program.
+pub fn program_support(files: &[SourceFile]) -> Result<Vec<SourceFile>, Vec<Diagnostic>> {
+    let (entry, options) = discovery_options(files)?;
+    let module = subscript_compiler::check_program_with(files, &options)?;
+    if !module.poisoned_imports.iter().any(|import| {
+        subscript_compiler::resolve_module_specifier(&import.pos.file, &import.module)
+            .is_some_and(|key| options.poison_missing_modules.contains(&key))
+    }) {
+        return Ok(Vec::new());
+    }
+    Ok(generate_checked(&entry, module)?
+        .support_files(&entry)
+        .collect())
+}
+
 /// Checks source files and generates schema support.
 ///
 /// # Errors
@@ -435,12 +474,27 @@ fn struct_closure(
 pub fn generate(files: &[SourceFile]) -> Result<Generated, Vec<Diagnostic>> {
     // One check runs, over a program that imports a module the generator has yet to write. The
     // poisoned import carries the imported names, and nothing here lowers this HIR (SC1a).
-    let options = discovery_options(files)?;
+    let sources;
+    let files = if files.iter().any(|file| file.name.ends_with(".typegpu.ts")) {
+        sources = files
+            .iter()
+            .filter(|file| !file.name.ends_with(".typegpu.ts"))
+            .cloned()
+            .collect::<Vec<_>>();
+        &sources
+    } else {
+        files
+    };
+    let (entry, options) = discovery_options(files)?;
     let module = subscript_compiler::check_program_with(files, &options)?;
+    generate_checked(&entry, module)
+}
+
+fn generate_checked(entry: &str, module: Module) -> Result<Generated, Vec<Diagnostic>> {
     // Every emitted struct name and layout constant name below is a source name, so the check
     // runs before the first one.
     validate_unique_classes(&module).map_err(|item| vec![item])?;
-    let support = support_imports(&module, options.poison_missing_modules.first());
+    let imports = support_imports(&module);
     let shell_program = shell::discover(&module)?;
     let pipeline_definitions = pipeline::discover(&module, &shell_program)?;
     let render_definitions = render::discover(&module)?;
@@ -479,18 +533,53 @@ pub fn generate(files: &[SourceFile]) -> Result<Generated, Vec<Diagnostic>> {
     for shell in &shell_program.shells {
         shell::validate_signature(&module, shell, &all_layouts).map_err(|item| vec![item])?;
     }
-    let pipeline_declarations = pipeline_definitions
+    let mut declarations = BTreeMap::<String, BTreeSet<String>>::new();
+    let mut layout_owners = BTreeMap::new();
+    for (pos, name, layouts) in pipeline_definitions
         .iter()
-        .map(|pipeline| pipeline.declaration.clone())
+        .map(|p| (&p.pos, &p.declaration, &p.layouts))
         .chain(
             render_definitions
                 .iter()
-                .map(|pipeline| pipeline.declaration.clone()),
+                .map(|p| (&p.pos, &p.declaration, &p.layouts)),
         )
-        .collect::<BTreeSet<_>>();
-    // A class is a schema when a schema use reaches it (SC1). The uses are the program's import,
-    // the binding items, the vertex and instance schemas, and the kernel call graph.
-    let imported = intended_schemas(&support, &pipeline_declarations);
+    {
+        let owner = module_key(&pos.file);
+        declarations
+            .entry(owner.clone())
+            .or_default()
+            .insert(name.clone());
+        for layout in layouts {
+            if let Some(previous) = layout_owners.insert(&layout.symbol, owner.clone()) {
+                if previous != owner {
+                    return Err(vec![diagnostic(
+                        "PI8",
+                        format!(
+                            "layout `{}` is used by {previous}.typegpu and {owner}.typegpu",
+                            layout.name
+                        ),
+                        pos.clone(),
+                    )]);
+                }
+            }
+        }
+    }
+    let mut imported = BTreeMap::<String, Vec<schema::SchemaImport>>::new();
+    for (owner, names) in &imports {
+        let local_pipelines = declarations.entry(owner.clone()).or_default();
+        for &(fact, pos) in names {
+            if let Some(name) = schema_name(fact).filter(|name| !local_pipelines.contains(*name)) {
+                let sites = imported.entry(name.to_owned()).or_default();
+                let site = schema::SchemaImport {
+                    owner: owner.clone(),
+                    pos: pos.clone(),
+                };
+                if !sites.contains(&site) {
+                    sites.push(site);
+                }
+            }
+        }
+    }
     let mut intended = pipeline::schema_classes(&module, &pipeline_definitions);
     intended.extend(render::schema_classes(&render_definitions));
     for pipeline in &pipeline_definitions {
@@ -603,8 +692,12 @@ pub fn generate(files: &[SourceFile]) -> Result<Generated, Vec<Diagnostic>> {
                 &selected_structs,
                 uses_f16,
                 &shell_program,
+                &kernel_names,
             )?;
-            Ok((pipeline.declaration.clone(), emitted))
+            Ok((
+                PipelineId::new(&pipeline.pos, &pipeline.declaration),
+                emitted,
+            ))
         })
         .collect::<Result<Vec<_>, Diagnostic>>()
         .map_err(|diagnostic| vec![diagnostic])?;
@@ -621,20 +714,20 @@ pub fn generate(files: &[SourceFile]) -> Result<Generated, Vec<Diagnostic>> {
                 &selected_structs,
                 &schemas,
                 &shell_program,
+                &kernel_names,
             )?;
-            Ok((pipeline.declaration.clone(), emitted))
+            Ok((
+                PipelineId::new(&pipeline.pos, &pipeline.declaration),
+                emitted,
+            ))
         })
         .collect::<Result<Vec<_>, Diagnostic>>()
         .map_err(|diagnostic| vec![diagnostic])?;
-    let mut pipelines = emitted_compute
+    let pipelines = emitted_compute
         .iter()
-        .map(|(name, emitted)| (name.clone(), emitted.text.clone()))
-        .collect::<Vec<_>>();
-    let render_texts = emitted_render
-        .iter()
-        .map(|(name, emitted)| (name.clone(), emitted.text.clone()))
-        .collect::<Vec<_>>();
-    pipelines.extend(render_texts.iter().cloned());
+        .chain(&emitted_render)
+        .map(|(id, emitted)| (id.clone(), emitted.text.clone()))
+        .collect();
     let wgsl_spans = emitted_compute
         .iter()
         .chain(&emitted_render)
@@ -647,30 +740,62 @@ pub fn generate(files: &[SourceFile]) -> Result<Generated, Vec<Diagnostic>> {
             })
         })
         .collect();
-    let support_module = emit::support_module(
-        &module,
-        &schemas,
-        &wgsl_structs,
-        &pipeline_definitions,
-        &pipelines,
-        &render_definitions,
-        &render_texts,
-    )
-    .map_err(|diagnostic| vec![diagnostic])?;
-    // The check runs on the finished support module. An imported name that no schema and no
-    // pipeline produces reaches here, and the author sees one diagnostic per name (SC1a).
-    let exports = support_export_names(&support_module);
-    let missing: Vec<_> = support
-        .into_iter()
-        .filter(|(name, _)| !exports.contains(name.as_str()))
-        .map(|(name, pos)| {
-            diagnostic(
-                "SC1",
-                format!("imported `{name}` is not a schema or pipeline fact"),
-                pos,
-            )
-        })
-        .collect();
+    declarations.entry(entry.to_owned()).or_default();
+    let mut application_support = BTreeMap::new();
+    let mut support_module = String::new();
+    let mut missing = Vec::new();
+    for owner in declarations.into_keys() {
+        let compute = pipeline_definitions
+            .iter()
+            .zip(&emitted_compute)
+            .filter(|(_, (id, _))| id.module == owner)
+            .map(|(p, (_, wgsl))| (p, wgsl.text.as_str()))
+            .collect::<Vec<_>>();
+        let render = render_definitions
+            .iter()
+            .zip(&emitted_render)
+            .filter(|(_, (id, _))| id.module == owner)
+            .map(|(p, (_, wgsl))| (p, wgsl.text.as_str()))
+            .collect::<Vec<_>>();
+        let names = imports.get(&owner);
+        let source = emit::support_module(
+            &module,
+            &schemas,
+            &wgsl_structs,
+            &compute,
+            &render,
+            &library::relative_library_prefix(&owner, entry),
+            |name| {
+                owner == entry
+                    || imported
+                        .get(name)
+                        .is_some_and(|sites| sites.iter().any(|site| site.owner == owner))
+            },
+        )
+        .map_err(|error| vec![error])?;
+        let exports = support_export_names(&source);
+        for &(name, pos) in names.into_iter().flatten() {
+            if !exports.contains(name) {
+                let primary = schema_name(name)
+                    .and_then(|class| schemas.iter().find(|schema| schema.name == class))
+                    .map_or(pos, |schema| &schema.pos);
+                missing.push(with_import_note(
+                    diagnostic(
+                        "SC1",
+                        format!("imported `{name}` is not a schema or pipeline fact"),
+                        primary.clone(),
+                    ),
+                    &owner,
+                    pos,
+                ));
+            }
+        }
+        if owner == entry {
+            support_module = source;
+        } else {
+            application_support.insert(owner, source);
+        }
+    }
     if !missing.is_empty() {
         return Err(missing);
     }
@@ -686,13 +811,14 @@ pub fn generate(files: &[SourceFile]) -> Result<Generated, Vec<Diagnostic>> {
     let compute_pipelines = pipeline_definitions
         .iter()
         .map(|pipeline| GeneratedComputePipeline {
-            declaration: pipeline.declaration.clone(),
+            declaration: PipelineId::new(&pipeline.pos, &pipeline.declaration),
             kernel: pipeline.entry.clone(),
             host_runnable: pipeline.host_runnable,
         })
         .collect();
     Ok(Generated {
         support_module,
+        application_support,
         wgsl_structs,
         wgsl_module,
         layouts,

@@ -44,13 +44,17 @@ fn cli_writes_the_same_support_and_wgsl_as_the_library_for_every_program() {
             .unwrap_or_else(|diagnostics| panic!("generate {stem} in memory: {diagnostics:?}"));
         for pipeline in &generated.compute_pipelines {
             assert!(
-                generated.support_module.contains(&format!(
-                    "export const {name}_HOST_RUNNABLE: boolean = {expected_host_runnable};",
-                    name = pipeline.declaration,
-                    expected_host_runnable = pipeline.host_runnable,
-                )),
+                generated
+                    .application_support
+                    .get(&pipeline.declaration.module)
+                    .unwrap_or(&generated.support_module)
+                    .contains(&format!(
+                        "export const {name}_HOST_RUNNABLE: boolean = {expected_host_runnable};",
+                        name = pipeline.declaration.name,
+                        expected_host_runnable = pipeline.host_runnable,
+                    )),
                 "{stem}.{} has no matching host-runnable constant:\n{}",
-                pipeline.declaration,
+                pipeline.declaration.name,
                 generated.support_module,
             );
         }
@@ -61,9 +65,10 @@ fn cli_writes_the_same_support_and_wgsl_as_the_library_for_every_program() {
         );
         for (pipeline, wgsl) in generated.pipelines {
             assert_eq!(
-                support::read(&output.0.join(format!("{stem}.{pipeline}.wgsl"))),
+                support::read(&output.0.join(pipeline.wgsl_path())),
                 wgsl,
-                "{stem}.{pipeline}.wgsl"
+                "{}",
+                pipeline.wgsl_path()
             );
         }
     }

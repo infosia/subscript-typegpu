@@ -6,6 +6,8 @@ set -eu
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$repo_root"
 
+local_paths='/(Users|home|Documents|workspace|Projects|repos)/|~/|(^|[^[:alnum:]])[A-Za-z]:[\\/]'
+forbidden_paths="$local_paths"'|\.\./\.\.'
 failed=0
 sibling_pattern=
 if [ -f tools/hygiene.local ]; then
@@ -13,6 +15,14 @@ if [ -f tools/hygiene.local ]; then
 else
     echo "hygiene: no tools/hygiene.local; the sibling scan is skipped" >&2
 fi
+# T25 exempts a whole import line. The suite test resolves its specifier.
+identifier='[[:alpha:]_$][[:alnum:]_$]*'
+space='[[:space:]]*'
+bindings="(\{[[:alnum:]_$,[:space:]]*\}|\*${space}as[[:space:]]+${identifier})"
+clause="(${space}${bindings}|[[:space:]]+(type[[:space:]]+)?(${bindings}|${identifier}(${space},${space}${bindings})?))"
+specifier="(\"\.\.?/[^\"]*\"|'\.\.?/[^']*')"
+relative_import="^${space}import(${clause}${space}from)?${space}${specifier}${space};?${space}$"
+
 file_list=$(mktemp "${TMPDIR:-/tmp}/subscript-typegpu-hygiene.XXXXXX")
 trap 'rm -f "$file_list"' EXIT HUP INT TERM
 git ls-files --cached --others --exclude-standard >"$file_list"
@@ -37,7 +47,7 @@ while IFS= read -r file; do
             failed=1
             ;;
         programs/m[0-9][0-9]/*)
-            if ! printf '%s\n' "$file" | grep -Eq '^programs/m[0-9]{2}/([a-z0-9-]+/)*[a-z0-9-]+\.ts$'; then
+            if ! printf '%s\n' "$file" | grep -Eq '^programs/m[0-9]{2}/([a-z0-9-]+/)*[a-z0-9-]+(\.ts|\.[A-Za-z_][A-Za-z0-9_]*\.wgsl)$'; then
                 echo "hygiene: invalid suite module: $file" >&2
                 failed=1
             fi
@@ -50,7 +60,17 @@ while IFS= read -r file; do
             ;;
     esac
 
-    if grep -nE '/(Users|home|Documents|workspace|Projects|repos)/|~/|\.\./\.\.|(^|[^[:alnum:]])[A-Za-z]:[\\/]' "$file"; then
+    pattern=$forbidden_paths
+    case "$file" in
+        programs/*.ts)
+            pattern=$local_paths
+            if grep -Ev "$relative_import" "$file" | grep -Eq '\.\./\.\.'; then
+                echo "hygiene: forbidden parent segments in $file" >&2
+                failed=1
+            fi
+            ;;
+    esac
+    if grep -nE "$pattern" "$file"; then
         echo "hygiene: forbidden text in $file" >&2
         failed=1
     fi
@@ -88,7 +108,7 @@ done <"$file_list"
 commit_messages=$(mktemp "${TMPDIR:-/tmp}/subscript-typegpu-hygiene-log.XXXXXX")
 trap 'rm -f "$file_list" "$commit_messages"' EXIT HUP INT TERM
 git log --all --format='%h %B' >"$commit_messages"
-if grep -nE '/(Users|home|Documents|workspace|Projects|repos)/|~/|\.\./\.\.|(^|[^[:alnum:]])[A-Za-z]:[\\/]' "$commit_messages"; then
+if grep -nE "$forbidden_paths" "$commit_messages"; then
     echo "hygiene: forbidden text in a commit message" >&2
     failed=1
 fi

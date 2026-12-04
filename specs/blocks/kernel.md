@@ -281,7 +281,9 @@ and the binding wrappers are `pipeline.md` (PI-rules). Schemas are
   `programs/<stem>.<name>.wgsl`. The harness compares the
   generator's text with the file byte for byte (T6). A program's
   golden output prints the module's line count by name, never the
-  text.
+  text. Rev 1, 2026-12-04: a declaration in an application module with
+  the key `K` has the golden `programs/K.<name>.wgsl` (`library.md`
+  LB6 rule 9).
 
 ## P4 — kernel depth (Rev 2, 2026-08-23)
 

@@ -19,7 +19,7 @@ fn generate(source: &str) -> subscript_typegpu_gen::Generated {
     })
 }
 
-fn validate(wgsl: &str) {
+pub(crate) fn validate(wgsl: &str) {
     let module = naga::front::wgsl::parse_str(wgsl)
         .unwrap_or_else(|error| panic!("naga parse failed: {error}"));
     let capabilities = if wgsl.starts_with("enable f16;") {
@@ -116,7 +116,7 @@ fn b06_render_fragment_module_validates_with_naga() {
     let wgsl = &generated
         .pipelines
         .iter()
-        .find(|(name, _)| name == "tri")
+        .find(|(name, _)| name.name == "tri")
         .expect("b06 tri pipeline")
         .1;
     validate(wgsl);

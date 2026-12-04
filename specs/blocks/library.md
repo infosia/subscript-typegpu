@@ -3,7 +3,8 @@
 P15 contract. Rev 0, 2026-09-01. Rev 1 (LB1, LB3: the ui module),
 2026-09-05. Rev 2 (LB1: import-reachable loading), 2026-09-05. Rev 3
 (LB5: application modules), 2026-11-23. Rev 4 (LB5 Rev 1: one
-flat directory), 2026-11-23. Rev 5 (LB5 Rev 2: module paths), 2026-11-23. Plan §8 P10 slice 2, §8 P15, and §8 U1 govern the
+flat directory), 2026-11-23. Rev 5 (LB5 Rev 2: module paths), 2026-11-23. Rev 6 (LB6: pipeline
+declarations in application modules), 2026-12-04. Plan §8 P10 slice 2, §8 P15, and §8 U1 govern the
 module set. Kernel-subset rules are `kernel.md`
 (K-rules).
 
@@ -90,21 +91,18 @@ module set. Kernel-subset rules are `kernel.md`
 
   An application module follows LB2: the entry's pipeline can call
   a K2 helper or pass a kernel that an application module defines.
-  A pipeline declaration in an application module is out of scope.
-  Its own `<stem>.typegpu` import has no generated module and is
-  S100.
+  LB6 governs a pipeline declaration in an application module and
+  the support module of an application module.
 
   Programs: `b28-app-modules` imports `./m28-tile`, which imports
   `./m28-tile-size` (`testing.md` T1). `b30-module-paths` imports
   `./m30/util` and `./m30/inner/util`. The two modules have one base
   name, and each declares a K2 helper with one name. `m30/inner/util.ts`
-  imports `../util`, and `m30/util.ts` imports `../typegpu`. No
-  committed file spells two `..` segments in a row. CLAUDE.md "No
-  local or sibling paths" forbids a path that escapes the repository
-  root, and `tools/hygiene.sh` approximates that rule by text. The
-  text check does not resolve a path, so it also rejects a specifier
-  that stays inside `programs/`. Subscript §354 tests the resolution
-  of deeper paths, so one `..` level covers this repository's loader.
+  imports `../util`, and `m30/util.ts` imports `../typegpu`.
+  CLAUDE.md "No local or sibling paths" forbids a path that escapes
+  the repository root. `tools/hygiene.sh` resolves each relative
+  import specifier of a file below `programs/` and rejects it only
+  when it leaves `programs/` (`testing.md` T25).
   The entry prints a value from each module on both tiers. Its compute pipeline calls both helpers,
   and its WGSL golden holds both. Harness fixtures cover an entry in
   a subdirectory that imports `../shared/x`, a module outside the
@@ -121,6 +119,104 @@ module set. Kernel-subset rules are `kernel.md`
   importer's directory was not read. Rev 1 loaded `./<name>` files
   from the entry's directory only. Subscript §354 (change request
   R42) keys a module by its path, and Rev 2 adopts its resolver.
+- **LB6 — An application module owns its pipeline declarations.**
+  Rev 0, 2026-12-04. Source: a feature request of 2026-12-04. A
+  rendering framework ships a material as one source module that
+  holds its schema, kernels, pipeline declaration, and factory. A pipeline
+  declaration is a module-level `computePipeline`,
+  `renderPipeline`, `renderPipelineL`, or `renderPipelineInstanced`
+  declaration (PI1, RN1).
+  1. **The support key of a module.** For each application module
+     with the key `K` (LB5), the support key of the module is
+     `K.typegpu`. The entry's support key stays `<dir><stem>.typegpu`
+     (LB5 rule 3). A support key never reads the disk.
+  2. **The discovery check.** The generator and the harness poison
+     every support key: the entry's key and the key of each
+     application module (SC1a Rev 2). A resolved import key that ends
+     in `.typegpu` and that is not one of these keys adds no file. The
+     compiler then reports S100 at the import site (LB5 rule 4).
+  3. **Ownership.** A pipeline declaration belongs to the module that
+     declares it. Its PI8 and RN10 exports go to the support module of
+     that module. The EG1 resources of its layout classes and its
+     `create<Name>BindGroup<g>` factories go there too. No other
+     support module holds them. A program with no pipeline declaration outside the
+     entry generates the same entry support module text as before
+     this rule.
+  4. **Schema constants.** The entry's support module emits the SC11
+     constants as before this rule. The support module of an
+     application module emits the SC11 constants of each schema that
+     an import of its key names.
+  5. **Imports.** Any module can import any support key of the
+     program. The generator groups the imported names by the resolved
+     key. An imported name that the support module does not export is
+     an SC1 or SC3 diagnostic (SC1a). The diagnostic keeps the position
+     of the class or the field. A note gives the import declaration in
+     the importing module and names the support key. The harness and
+     the window host run the generator only when an import resolves
+     to a support key, as before this rule.
+  6. **Identity.** A pipeline is identified by its module key and its
+     name. Two modules can each declare a pipeline with one name. The
+     WGSL spans, the CL2 host simulation, and the K16 golden use this
+     pair. Two kernel functions with one name in two modules can each
+     be an entry point of a pipeline, for example `vertexMain` in two
+     materials. If one WGSL module reaches both functions, the
+     generator reports K14 (K14 Rev 9).
+  7. **One layout class, one support module.** If pipelines whose
+     declarations go to two support modules use one layout class, the
+     generator reports PI8. The diagnostic names the class and the two
+     support keys. The reason: each support module declares its own
+     `<Layout>Resources` class.
+  8. **The support module's imports.** A support module imports the
+     registered modules through the relative path from the directory
+     of its key to the entry's directory. The resolver
+     (`resolve_module_specifier`) gives the LB5 rule 3 key for each
+     path.
+  9. **Files.** The WGSL golden of the declaration `<name>` in the
+     module with the key `K` is `<root>/K.<name>.wgsl` (K16 Rev 1).
+     For the entry this is `<stem>.<name>.wgsl`, as before this rule.
+     The WGSL of a module pipeline also holds the K30 declarations and
+     the shells of the entry. Two entries that reach one module
+     compare their generator text with the same golden. The two texts
+     are equal only when the two entries give the same K30
+     declarations and shells. The CLI writes `<output>/K.typegpu.ts` and
+     `<output>/K.<name>.wgsl` for each application module that has a
+     support module, and makes the directories. It writes the
+     entry's files as before this rule.
+
+  Compute and render declarations follow one rule, because discovery,
+  emission, and goldens share one code path for both.
+
+  Programs: `b35-module-pipelines` imports a framework material
+  `./m35/framework/unlit` and an application material
+  `./m35/app/unlit`. The two modules have one file stem in two
+  directories. Each declares a private render pipeline named
+  `surface`, imports names from its own support module, and exports a
+  factory. `m35/app/unlit.ts` imports `../framework/unlit` too, so two
+  import paths reach the key `m35/framework/unlit`. The application
+  material binds a color uniform. The goldens are
+  `programs/m35/framework/unlit.surface.wgsl` and
+  `programs/m35/app/unlit.surface.wgsl`. The entry creates both
+  pipelines on both tiers and prints their generated facts.
+  `x32-live-module-pipelines` draws each material into its own half
+  of one `rgba8unorm` target, reads one interior pixel of each half,
+  and compares each with the expected color of its material.
+
+  Generator tests (fixtures in a temporary directory):
+  - two generate calls over one program give identical output;
+  - a misspelled support export: the diagnostic of rule 5;
+  - one layout class in two support modules: the PI8 diagnostic of
+    rule 7;
+  - a compute declaration in an application module: its PI8 exports
+    in the module's support module, and its host simulation found by
+    the module key and the name;
+  - `./missing.typegpu` from an application module: S100 at the
+    import site (rule 2);
+  - the entry imports a name from the support module of an
+    application module (rule 5).
+
+  The red: before this rule, the import of `./unlit.typegpu` from
+  `m35/framework/unlit.ts` gives S100. `specs/tracking/p25-module-pipelines.md`
+  holds the run.
 - **LB2 — Module GPU code is kernel-subset code with real host
   bodies.** A module can define K2 helpers, value classes, module
   constants, and kernels. A program imports a module kernel and

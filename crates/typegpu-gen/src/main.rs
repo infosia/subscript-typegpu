@@ -6,8 +6,6 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use subscript_compiler::SourceFile;
-
 /// Writes the support module and one WGSL file per pipeline declaration (SC13, K16).
 ///
 /// # Errors
@@ -52,21 +50,25 @@ fn run() -> Result<(), String> {
     let generated = subscript_typegpu_gen::generate(&files)
         .map_err(|diagnostics| subscript_compiler::render_diagnostics(&files, &diagnostics))?;
     // Discovery permits absent support facts. Check the complete source set before any write.
-    files.push(SourceFile::new(
-        format!("{stem}.typegpu.ts"),
-        generated.support_module.clone(),
-    ));
+    let support = generated.support_files(&stem).collect::<Vec<_>>();
+    files.extend_from_slice(&support);
     subscript_compiler::check_program(&files)
         .map_err(|diagnostics| subscript_compiler::render_diagnostics(&files, &diagnostics))?;
-    let destination = output.join(format!("{stem}.typegpu.ts"));
-    let directory = destination.parent().ok_or("missing output directory")?;
-    std::fs::create_dir_all(directory)
-        .map_err(|error| format!("create {}: {error}", directory.display()))?;
-    std::fs::write(&destination, generated.support_module)
-        .map_err(|error| format!("write {}: {error}", destination.display()))?;
-    for (pipeline, source) in generated.pipelines {
-        let destination = output.join(format!("{stem}.{pipeline}.wgsl"));
-        std::fs::write(&destination, source)
+    for (path, text) in support
+        .into_iter()
+        .map(|file| (file.name, file.source))
+        .chain(
+            generated
+                .pipelines
+                .into_iter()
+                .map(|(id, text)| (id.wgsl_path(), text)),
+        )
+    {
+        let destination = output.join(path);
+        let directory = destination.parent().ok_or("missing output directory")?;
+        std::fs::create_dir_all(directory)
+            .map_err(|error| format!("create {}: {error}", directory.display()))?;
+        std::fs::write(&destination, text)
             .map_err(|error| format!("write {}: {error}", destination.display()))?;
     }
     Ok(())

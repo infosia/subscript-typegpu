@@ -1,7 +1,7 @@
 # Block: schema (SC-rules)
 
 P1 contract. Rev 0, 2026-08-22. Rev 1 (SC11 `#name` fields),
-2026-10-30. Plan §3 D1, D2, D4, D7 and §4 govern
+2026-10-30. Rev 2 (SC1a Rev 2: one support key per module), 2026-12-04. Plan §3 D1, D2, D4, D7 and §4 govern
 this block. Layout arithmetic is `layout.md` (LY-rules).
 
 ## What a schema is
@@ -29,6 +29,11 @@ this block. Layout arithmetic is `layout.md` (LY-rules).
   name that no schema or
   pipeline produces is an SC3 diagnostic when its class has an
   illegal field, and an SC1 diagnostic ("not a schema") otherwise.
+  Rev 2, 2026-12-04: the poison list holds every support key of the
+  program, the entry's key and one key per application module
+  (`library.md` LB6 rules 1, 2, and 5). The discovery HIR carries one
+  `PoisonedImport` record per import. The generator groups the
+  records by key.
 - **SC2 — Declaration order is layout order.** The generator never
   reorders fields. An author who wants fewer padding bytes reorders
   the source.

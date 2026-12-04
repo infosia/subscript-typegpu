@@ -2,7 +2,8 @@
 
 P0 contract. Rev 0, 2026-08-22. Rev 1 (T1: application modules),
 2026-11-23. Rev 2 (T1: module directories), 2026-11-23. Rev 3 (T14
-Rev 1 and T24: the lockfile audit), 2026-11-29. CLAUDE.md "Build time" and "Core
+Rev 1 and T24: the lockfile audit), 2026-11-29. Rev 4 (T1: module
+goldens, T25: resolved import specifiers), 2026-12-04. CLAUDE.md "Build time" and "Core
 principles" govern this block.
 
 ## Programs
@@ -20,7 +21,11 @@ principles" govern this block.
   with the id `<nn>` imports it. Rev 2, 2026-11-23: the modules of
   program `<nn>` can also sit below the directory `programs/m<nn>/`.
   Each file there carries the same header, and a program with the id
-  `<nn>` reaches each file through its imports.
+  `<nn>` reaches each file through its imports. Rev 3, 2026-12-04: a
+  module below `programs/m<nn>/` that declares a pipeline has its
+  WGSL golden beside it, `programs/m<nn>/<path>.<name>.wgsl`
+  (`library.md` LB6 rule 9). `tools/hygiene.sh` accepts the path, and
+  `wgsl_goldens` rejects such a golden that no declaration produces.
 - **T2 — Determinism.** Programs never print backend-reported
   values. A printed value is a generated constant read by name, a
   host-computed result, or a plain marker. A value read back from a
@@ -317,3 +322,23 @@ principles" govern this block.
       exits non-zero and prints `advisory-db: <path> unreadable`.
   12. **Hosts.** Each gate host needs `cargo-audit` and a fetched
       database. The README names the two commands.
+- **T25 — Import specifiers in programs are resolved.** Rev 0,
+  2026-12-04. Two parts implement the rule.
+  1. `tools/hygiene.sh` rejects two `..` path segments in a row in
+     every committed file, with one exception. In a `.ts` file below
+     `programs/`, a line that holds only a static import declaration
+     with a relative specifier is exempt from this text check.
+  2. The `suite_structure` test reads every `.ts` file below
+     `programs/`. It reads the specifiers with
+     `subscript_compiler::parse_import_specifiers` and resolves each
+     relative specifier with `resolve_module_specifier`. If a result
+     leaves `programs/`, the test fails and names the file and the
+     specifier.
+  The text check rejected the specifier from
+  `programs/m35/framework/unlit.ts` to `programs/typegpu`, although
+  that path stays inside `programs/`. Tests: the `suite_structure`
+  check accepts a two-level specifier to `typegpu` from
+  `programs/m35/a/b.ts`. It rejects a three-level specifier from the
+  same file. The hygiene test rejects two `..` segments in a comment.
+  The test source builds these strings at run time, so it holds no
+  such text. No tool in `tools/` needs an interpreter other than `sh`.

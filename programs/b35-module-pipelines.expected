@@ -1,0 +1,5 @@
+unlit.surface_FRAGMENT_ENTRY=unlitColor
+unlit.surface_WGSL_LINES=18
+highlight.surface_FRAGMENT_ENTRY=highlightColor
+highlight.surface_WGSL_LINES=24
+PASS

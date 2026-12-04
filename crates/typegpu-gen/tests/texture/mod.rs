@@ -81,7 +81,7 @@ fn fragment_sample_emits_and_validates() {
     let wgsl = &generated
         .pipelines
         .iter()
-        .find(|(name, _)| name == "fragmentSample")
+        .find(|(name, _)| name.name == "fragmentSample")
         .expect("fragmentSample pipeline")
         .1;
     assert!(wgsl.contains("textureSample(source, nearest, input.uv)"));

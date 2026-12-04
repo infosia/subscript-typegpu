@@ -386,3 +386,5 @@ K36
 BF3 Rev 2
 T14 Rev 1
 T24
+LB6
+T25

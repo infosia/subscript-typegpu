@@ -1,7 +1,7 @@
 //! Library and application sources in compiler load order.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use subscript_compiler::{
     module_key, parse_import_specifiers, render_diagnostics, resolve_module_specifier, Diagnostic,
@@ -88,6 +88,25 @@ pub(crate) fn directory_prefix(key: &str) -> &str {
     key.rfind('/').map_or("", |end| &key[..=end])
 }
 
+/// Spells an import from the support directory to the registered library directory.
+pub(crate) fn relative_library_prefix(owner: &str, entry: &str) -> String {
+    let mut from = directory_prefix(owner).split_terminator('/').peekable();
+    let mut to = directory_prefix(entry).split_terminator('/').peekable();
+    while from.peek().is_some() && from.peek() == to.peek() {
+        from.next();
+        to.next();
+    }
+    let mut path = "../".repeat(from.count());
+    if path.is_empty() {
+        path.push_str("./");
+    }
+    for segment in to {
+        path.push_str(segment);
+        path.push('/');
+    }
+    path
+}
+
 /// Returns the registered library name for a key in the entry's directory.
 pub(crate) fn registered(prefix: &str, key: &str) -> Option<&'static str> {
     let local = key.strip_prefix(prefix)?;
@@ -146,8 +165,8 @@ struct ApplicationModules<'a> {
     prefix: &'a str,
     /// The largest number of parent segments required by an import in this walk.
     climb: usize,
-    /// The key of the entry's generated support module.
-    support: String,
+    /// Outside support imports whose owners can occur later in the walk.
+    outside_support: Vec<(PathBuf, usize)>,
     /// The module keys that the walk already reached.
     seen: HashSet<String>,
     /// The registered library names that the entry and its application modules import.
@@ -182,7 +201,6 @@ impl ApplicationModules<'_> {
                 .is_some_and(|name| {
                     let key = module_key(name);
                     registered("", &key).is_some()
-                        || self.support.strip_prefix(self.prefix) == Some(&key)
                 });
         if !reserved {
             match std::fs::metadata(&path) {
@@ -213,7 +231,7 @@ impl ApplicationModules<'_> {
             let Some(key) = resolve_module_specifier(&file.name, &specifier) else {
                 continue;
             };
-            if key.is_empty() || key.rsplit('/').next() == Some("..") || key == self.support {
+            if key.is_empty() || key.rsplit('/').next() == Some("..") {
                 continue;
             }
             if let Some(name) = registered(self.prefix, &key) {
@@ -221,6 +239,15 @@ impl ApplicationModules<'_> {
                 continue;
             }
             let climb = key.split('/').take_while(|part| *part == "..").count();
+            if let Some(owner) = key.strip_suffix(".typegpu") {
+                if climb > 0 {
+                    if let Some(root) = self.directory.ancestors().nth(climb) {
+                        let file = root.join(format!("{}.ts", owner.trim_start_matches("../")));
+                        self.outside_support.push((file, climb));
+                    }
+                }
+                continue;
+            }
             if climb > 0 {
                 if self.outside_import(&key, climb)? {
                     self.climb = self.climb.max(climb);
@@ -284,12 +311,21 @@ pub fn load_program_files(
             entry_directory: &entry_directory,
             prefix: &prefix,
             climb: 0,
-            support: support_module_key(&entry_name),
+            outside_support: Vec::new(),
             seen: HashSet::from([module_key(&entry_name)]),
             libraries: Vec::new(),
             files: Vec::new(),
         };
         application.visit(SourceFile::entry(entry_name, source.clone()))?;
+        for (outside, climb) in &application.outside_support {
+            if application
+                .files
+                .iter()
+                .any(|file| root.join(&file.name) == *outside)
+            {
+                application.climb = application.climb.max(*climb);
+            }
+        }
         if application.climb == 0 {
             let mut files = read_libraries(library, &prefix, application.libraries)?;
             files.extend(application.files);

@@ -126,7 +126,10 @@ this block. Kernels are `kernel.md`. The runtime classes live in
   The discovery check (SC1a Rev 1) poisons every generated name. Rev
   0 and Rev 1 of this rule allowed constants only; the record of
   those revisions is `specs/tracking/p2-kernels.md` and
-  `p6-ergonomics.md`.
+  `p6-ergonomics.md`. Rev 3, 2026-12-04: these exports go to the
+  support module of the declaring module (`library.md` LB6 rule 3).
+  A layout class that pipelines in two support modules use is a PI8
+  diagnostic (LB6 rule 7).
 - **PI9 — The runtime class.** `lib/typegpu.ts` exports
   `createComputePipeline(device, wgsl, entry, layouts:
   BindGroupLayoutSpec[], workgroup: FixedArray<u32, 3>):

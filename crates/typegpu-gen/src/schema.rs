@@ -427,6 +427,32 @@ fn collect_type_reachable(
     Ok(())
 }
 
+/// The support key and source position of an imported schema fact.
+#[derive(PartialEq, Eq)]
+pub(crate) struct SchemaImport {
+    pub(crate) owner: String,
+    pub(crate) pos: Pos,
+}
+
+/// Attributes a schema rejection to each support import that requested the class.
+fn report_import_error(
+    errors: &mut Vec<Diagnostic>,
+    error: Diagnostic,
+    sites: Option<&Vec<SchemaImport>>,
+) {
+    if let Some(sites) = sites {
+        for site in sites {
+            errors.push(crate::with_import_note(
+                error.clone(),
+                &site.owner,
+                &site.pos,
+            ));
+        }
+    } else {
+        errors.push(error);
+    }
+}
+
 /// Collects every schema class that the schema uses reach, with its layout tree.
 ///
 /// `intended` holds the declaration symbols of the classes that the bindings, the vertex buffers,
@@ -443,7 +469,7 @@ fn collect_type_reachable(
 pub(crate) fn discover(
     module: &Module,
     intended: &BTreeSet<Symbol>,
-    imported: &std::collections::BTreeMap<String, Pos>,
+    imported: &std::collections::BTreeMap<String, Vec<SchemaImport>>,
 ) -> Result<Vec<Schema>, Vec<Diagnostic>> {
     let uniform_classes = uniform_schema_classes(module).map_err(|error| vec![error])?;
     let mut schemas = Vec::new();
@@ -472,22 +498,27 @@ pub(crate) fn discover(
         let Some((index, class)) =
             index.and_then(|index| module.classes.get(index).map(|class| (index, class)))
         else {
-            diagnostics.push(diagnostic(
-                "SC1",
-                format!("`{name}` is not a schema"),
-                imported
-                    .get(&name)
-                    .cloned()
-                    .unwrap_or_else(|| Pos::new("", 1, 1)),
-            ));
+            let missing =
+                |pos: &Pos| diagnostic("SC1", format!("`{name}` is not a schema"), pos.clone());
+            if let Some(sites) = imported.get(&name) {
+                diagnostics.extend(sites.iter().map(|site| {
+                    crate::with_import_note(missing(&site.pos), &site.owner, &site.pos)
+                }));
+            } else {
+                diagnostics.push(missing(&module.entry_pos));
+            }
             continue;
         };
         if !class.is_value || class.is_boundary {
-            diagnostics.push(diagnostic(
-                "SC1",
-                format!("`{name}` is not a schema"),
-                class.pos.clone(),
-            ));
+            report_import_error(
+                &mut diagnostics,
+                diagnostic(
+                    "SC1",
+                    format!("`{name}` is not a schema"),
+                    class.pos.clone(),
+                ),
+                imported.get(&name),
+            );
             continue;
         }
         collect_reachable(module, index, &mut reachable, &class.pos)
@@ -548,6 +579,9 @@ pub(crate) fn discover(
                     }
                 }
                 schemas.push(schema);
+            }
+            Err(error) if error.message.starts_with("SC3:") => {
+                report_import_error(&mut diagnostics, error, imported.get(&class.name))
             }
             Err(error) => diagnostics.push(error),
         }

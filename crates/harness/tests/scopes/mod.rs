@@ -87,6 +87,23 @@ fn is_library_creation(module: &Module, symbol: &Symbol) -> bool {
     })
 }
 
+/// A material factory can return the library's creation call directly (LB6).
+fn is_module_factory(module: &Module, symbol: &Symbol) -> bool {
+    let Some(function) = module
+        .functions
+        .iter()
+        .find(|function| function.symbol == *symbol)
+    else {
+        return false;
+    };
+    if registered_library(module, &function.pos.file).is_some() {
+        return false;
+    }
+    matches!(function.body.as_slice(), [Stmt::Return { value: Some(Expr {
+        kind: ExprKind::Call { callee: Callee::Func(factory), .. }, ..
+    }), .. }] if is_library_creation(module, factory))
+}
+
 fn is_device_creation(module: &Module, receiver: &Expr, name: &str) -> bool {
     if !matches!(
         name,
@@ -128,7 +145,9 @@ fn visit_expr(
                 callee: Callee::Func(name),
                 args: _,
                 reference_writes: _,
-            } if is_library_creation(module, name) => calls.push(ProgramCall::Creation),
+            } if is_library_creation(module, name) || is_module_factory(module, name) => {
+                calls.push(ProgramCall::Creation)
+            }
             ExprKind::Call {
                 callee: Callee::Method { recv, name },
                 args: _,

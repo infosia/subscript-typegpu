@@ -5,6 +5,7 @@ mod facts;
 mod identity;
 mod kernel;
 mod library;
+mod module_pipelines;
 mod naga_offsets;
 mod render;
 mod support;

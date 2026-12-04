@@ -1069,6 +1069,29 @@ Exit:
   device result;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P25 — pipelines in application modules (after the pin `0f0c1e58`)
+
+A feature request of 2026-12-04 asks that a rendering framework can
+ship a material as one source module. `library.md` LB6 is the
+contract. The record is `specs/tracking/p25-module-pipelines.md`.
+
+Exit:
+
+- gate-green, with no existing output golden and no existing WGSL
+  golden moved;
+- a recorded red before the implementation (LB6, the S100 of
+  `./unlit.typegpu` from `m35/framework/unlit.ts`), and the LB6 generator
+  tests green;
+- `b35-module-pipelines` byte-identical on both tiers, with the two
+  module goldens validated by `naga`;
+- `x32-live-module-pipelines` green on Metal through
+  `tools/live.sh`, with one pixel per material compared;
+- a phase review with no open CRITICAL or MAJOR.
+
+Kill: subscript cannot check a program whose application modules
+import their own poisoned support keys. If that happens, the phase
+stops. A subscript change request records the evidence.
+
 ### U0–U4 — the immediate-mode GUI (branch `imgui`, after P16)
 
 Owner decision 2026-09-05: an immediate-mode GUI authored in
