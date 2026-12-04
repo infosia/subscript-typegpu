@@ -5,7 +5,7 @@ P0 contract. Rev 0, 2026-08-22. Rev 1 (T1: application modules),
 Rev 1 and T24: the lockfile audit), 2026-11-29. Rev 4 (T1: module
 goldens, T25: resolved import specifiers), 2026-12-04. Rev 5 (T26: the
 ship build directory), 2026-12-04. Rev 6 (T27: the runtime archive of
-`run_ship`), 2026-12-04. CLAUDE.md "Build time" and "Core
+`run_ship`), 2026-12-04. Rev 7 (T28: the archive workspace), 2026-12-04. CLAUDE.md "Build time" and "Core
 principles" govern this block.
 
 ## Programs
@@ -428,3 +428,55 @@ principles" govern this block.
   and live tests run the CLI and cover rule 3. The downstream project
   checks the request's criteria 1 and 2. This gate cannot check them,
   because it has no caller outside the workspace.
+- **T28 — The ship archives build in their own workspace.** Rev 0,
+  2026-12-04. Source: a request of 2026-12-04 from the downstream
+  project of T26. `cargo build -p` resolves the whole workspace, so the
+  nested builds of T26 needed every package of the root lock, for
+  example `toml`, `winit`, and `naga`. A consumer `cargo fetch` covers
+  only the harness graph. With an empty `CARGO_HOME`, the nested
+  offline build failed: "no matching package named `toml` found".
+  1. `crates/ship-archives/` is a committed workspace with one
+     package, `subscript-typegpu-ship-archives`. The package has an
+     empty library. It depends on `subscript-typegpu-facade` by path
+     and on `subscript-runtime` by the git URL and the revision of the
+     root `[workspace.dependencies]`.
+  2. Its `Cargo.lock` is committed. Every `[[package]]` entry in it,
+     other than the workspace package, has the same `name`, `version`,
+     `source`, and `checksum` as one entry of the root `Cargo.lock`.
+     The `dependencies` list of an entry can differ, because it
+     follows the features and the versions of the archive graph. For
+     example, `icu_locale_core 2.3.0` lists `serde` in the root lock
+     only. The lock holds no other package than the closure of the two
+     dependencies and the workspace package itself.
+  3. The nested commands of T26 and T27 pass
+     `--manifest-path crates/ship-archives/Cargo.toml` with
+     `--locked`, `--offline`, `--release`, and the T26 `--target-dir`.
+     The archive workspace and the root workspace use the same release
+     profile. Today neither declares `[profile.release]`. The archive
+     graph enables fewer features than the root graph, so an archive
+     can differ from a build of the same package in the root
+     workspace. A consumer build has the archive graph.
+  5. **The consumer precondition.** Cargo never reads the lock of a
+     dependency. A consumer fetch downloads the versions of the
+     consumer lock. The nested build needs the versions of the archive
+     lock. So the consumer lock must resolve each archive package to
+     the version of the archive lock. If a version differs, the nested
+     offline build fails with "no matching package". The recovery is
+     `cargo update -p <package> --precise <version>` in the consumer,
+     or a fetch of `crates/ship-archives/Cargo.lock`.
+  4. `tools/regen.sh` makes the archive lock: it copies the root
+     `Cargo.lock` into the archive workspace and lets cargo remove the
+     packages that the workspace does not use, offline. T6 gates the
+     result byte for byte.
+  Tests: a harness test reads both lock files with line parsing. It
+  checks rule 2, and it checks that the archive lock holds no
+  `toml`, `winit`, `naga`, or `subscript-typegpu-webgpu-gen`. A
+  harness test checks that the git revision of `subscript-runtime` in
+  the archive manifest equals the root revision, and that neither
+  manifest declares `[profile.release]`. The test
+  `lock_regenerates_byte_for_byte` runs the rule 4 step with
+  `cargo tree --offline` in a scratch copy and compares the result with
+  the committed lock. The existing ship tests
+  cover rule 3. The gate cannot run a build with an empty
+  `CARGO_HOME`, because the gate runs offline and has no network. The
+  downstream project checks the request's criterion 1.

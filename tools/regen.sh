@@ -6,6 +6,10 @@ cd "$repo_root"
 
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
 
+archives=crates/ship-archives
+cp Cargo.lock "$archives/Cargo.lock"
+cargo tree --offline --manifest-path "$archives/Cargo.toml" >/dev/null
+
 cargo run --offline -p subscript-typegpu-webgpu-gen -- "$(pwd)"
 
 scratch_dir=$(mktemp -d "${TMPDIR:-/tmp}/subscript-typegpu-regen.XXXXXX")

@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+
+[package]
+name = "subscript-typegpu-ship-archives"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+subscript-typegpu-facade = { path = "../facade" }
+subscript-runtime = { git = "https://github.com/infosia/subscript.git", rev = "b714788d" }

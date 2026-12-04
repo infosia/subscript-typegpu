@@ -16,6 +16,7 @@ mod pixel_colors;
 mod rejections;
 mod runtime;
 mod scopes;
+mod ship_archives;
 mod simulate;
 mod suite_structure;
 mod traps;

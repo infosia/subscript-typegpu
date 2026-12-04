@@ -1119,6 +1119,19 @@ Exit:
 - a recorded red for T27 rule 2;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P28 — the archive workspace (after P27)
+
+The nested ship builds resolve the whole workspace, so a consumer
+needs packages that the two archives never use. `testing.md` T28 is
+the contract. The record is the P28 section of
+`specs/tracking/p26-ship-build-dir.md`.
+
+Exit:
+
+- gate-green, with the T28 tests as the only change in the count;
+- a recorded red for the lock check of T28 rule 2;
+- a phase review with no open CRITICAL or MAJOR.
+
 ### U0–U4 — the immediate-mode GUI (branch `imgui`, after P16)
 
 Owner decision 2026-09-05: an immediate-mode GUI authored in

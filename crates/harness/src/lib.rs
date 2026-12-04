@@ -48,6 +48,7 @@ fn repository_root() -> PathBuf {
 }
 
 const SHIP_BUILD_DIR_ENV: &str = "SUBSCRIPT_TYPEGPU_SHIP_BUILD_DIR";
+const SHIP_ARCHIVES_MANIFEST: &str = "crates/ship-archives/Cargo.toml";
 
 fn select_ship_build_dir(value: Option<&OsStr>) -> Result<PathBuf, String> {
     match value.filter(|value| !value.is_empty()) {
@@ -379,6 +380,8 @@ fn build_staticlib(target: &Path, package: &str) -> Result<LinkArchive, String> 
     let mut command = cargo_command();
     command.args([
         "build",
+        "--manifest-path",
+        SHIP_ARCHIVES_MANIFEST,
         "--locked",
         "--offline",
         "--release",
@@ -401,6 +404,8 @@ fn facade_link_inputs(target: &Path) -> Result<FacadeLinkInputs, String> {
     let mut command = cargo_command();
     command.args([
         "rustc",
+        "--manifest-path",
+        SHIP_ARCHIVES_MANIFEST,
         "--locked",
         "--offline",
         "--release",
