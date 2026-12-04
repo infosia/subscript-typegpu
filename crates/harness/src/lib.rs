@@ -18,7 +18,7 @@
 #[rustfmt::skip]
 pub mod native_symbols_generated;
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsStr;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::hash::{Hash, Hasher};
@@ -43,6 +43,22 @@ fn repository_root() -> PathBuf {
     root.pop();
     root.pop();
     root
+}
+
+const SHIP_BUILD_DIR_ENV: &str = "SUBSCRIPT_TYPEGPU_SHIP_BUILD_DIR";
+
+fn select_ship_build_dir(value: Option<&OsStr>) -> Result<PathBuf, String> {
+    match value.filter(|value| !value.is_empty()) {
+        Some(path) => {
+            std::path::absolute(path).map_err(|error| format!("resolve ship directory: {error}"))
+        }
+        None => Ok(repository_root().join("target/ship-build")),
+    }
+}
+
+/// Returns the ship build directory for the current process.
+fn ship_build_dir() -> Result<PathBuf, String> {
+    select_ship_build_dir(std::env::var_os(SHIP_BUILD_DIR_ENV).as_deref())
 }
 
 /// The worker bound of every program loop (T18).
@@ -274,9 +290,8 @@ struct FacadeLinkInputs {
 }
 
 /// Serializes nested cargo commands and archive publication across processes.
-fn lock_ship_build() -> Result<File, String> {
-    let target = repository_root().join("target/ship-build");
-    std::fs::create_dir_all(&target).map_err(|error| format!("create ship target: {error}"))?;
+fn lock_ship_build(target: &Path) -> Result<File, String> {
+    std::fs::create_dir_all(target).map_err(|error| format!("create ship target: {error}"))?;
     let lock = open_archive_lock(&target.join("link-archives.lock"))?;
     lock.lock()
         .map_err(|error| format!("lock ship build: {error}"))?;
@@ -297,10 +312,8 @@ fn open_archive_lock(path: &Path) -> Result<File, String> {
 /// Copies an archive to an immutable content key under the ship-build lock.
 /// Shared leases retain active versions. An exclusive lease permits removal of an unused version.
 /// A byte comparison rejects a hash collision before any archive reaches the linker.
-fn retain_link_archive(source: &Path, package: &str) -> Result<LinkArchive, String> {
-    let directory = repository_root()
-        .join("target/ship-build/link-archives")
-        .join(package);
+fn retain_link_archive(target: &Path, source: &Path, package: &str) -> Result<LinkArchive, String> {
+    let directory = target.join("link-archives").join(package);
     std::fs::create_dir_all(&directory)
         .map_err(|error| format!("create archive directory: {error}"))?;
     let contents = std::fs::read(source)
@@ -359,12 +372,12 @@ fn retain_link_archive(source: &Path, package: &str) -> Result<LinkArchive, Stri
 
 /// Builds a release static library and retains an immutable copy under the ship-build lock.
 /// The returned lease protects the copy until the caller releases it.
-fn build_staticlib(package: &str) -> Result<LinkArchive, String> {
-    let _lock = lock_ship_build()?;
-    let target = repository_root().join("target/ship-build");
+fn build_staticlib(target: &Path, package: &str) -> Result<LinkArchive, String> {
+    let _lock = lock_ship_build(target)?;
     let mut command = cargo_command();
     command.args([
         "build",
+        "--locked",
         "--offline",
         "--release",
         "-p",
@@ -374,19 +387,19 @@ fn build_staticlib(package: &str) -> Result<LinkArchive, String> {
     ]);
     command.arg(target);
     let output = run_nested_cargo(&mut command, &format!("build {package}"))?;
-    retain_link_archive(&artifact_path(&output, package)?, package)
+    retain_link_archive(target, &artifact_path(&output, package)?, package)
 }
 
 /// Builds an immutable facade archive and retains its lease with the platform link arguments.
 ///
 /// The facade links `libloading` and the platform dynamic loader (L5), which the C link of a
 /// ship-tier program must repeat. `cargo rustc --print native-static-libs` names them.
-fn facade_link_inputs() -> Result<FacadeLinkInputs, String> {
-    let _lock = lock_ship_build()?;
-    let target = repository_root().join("target/ship-build");
+fn facade_link_inputs(target: &Path) -> Result<FacadeLinkInputs, String> {
+    let _lock = lock_ship_build(target)?;
     let mut command = cargo_command();
     command.args([
         "rustc",
+        "--locked",
         "--offline",
         "--release",
         "-p",
@@ -401,10 +414,8 @@ fn facade_link_inputs() -> Result<FacadeLinkInputs, String> {
         &mut command,
         "build facade and query native static libraries",
     )?;
-    let facade = retain_link_archive(
-        &artifact_path(&output, "subscript-typegpu-facade")?,
-        "subscript-typegpu-facade",
-    )?;
+    let package = "subscript-typegpu-facade";
+    let facade = retain_link_archive(target, &artifact_path(&output, package)?, package)?;
     for line in String::from_utf8_lossy(&output.stderr)
         .lines()
         .chain(String::from_utf8_lossy(&output.stdout).lines())
@@ -424,13 +435,21 @@ fn facade_link_inputs() -> Result<FacadeLinkInputs, String> {
     Err("cargo rustc reported no native static libraries for the facade".to_owned())
 }
 
+type DirectoryCache<T> = OnceLock<Mutex<BTreeMap<PathBuf, Result<T, String>>>>;
+
 /// Returns an immutable runtime archive path and retains its lease for the process lifetime.
-/// The first call builds the archive. Later calls reuse the same path.
+/// `SUBSCRIPT_TYPEGPU_SHIP_BUILD_DIR` selects the build directory, which defaults to `target/ship-build` below the repository root.
+/// The first call for each directory builds the archive.
 #[doc(hidden)]
 pub fn ensure_runtime_staticlib() -> Result<PathBuf, String> {
-    static RUNTIME: OnceLock<Result<LinkArchive, String>> = OnceLock::new();
+    let target = ship_build_dir()?;
+    static RUNTIME: DirectoryCache<LinkArchive> = OnceLock::new();
     RUNTIME
-        .get_or_init(|| build_staticlib("subscript-runtime"))
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .entry(target.clone())
+        .or_insert_with(|| build_staticlib(&target, "subscript-runtime"))
         .as_ref()
         .map(|archive| archive.path.clone())
         .map_err(Clone::clone)
@@ -662,11 +681,17 @@ fn facade_counting_library() -> NativeLibrary {
 }
 
 /// Returns an immutable facade archive path and its platform libraries.
-/// The first call builds the archive and retains its lease for the process lifetime.
+/// `SUBSCRIPT_TYPEGPU_SHIP_BUILD_DIR` selects the build directory, which defaults to `target/ship-build` below the repository root.
+/// The first call for each directory builds the archive and retains its lease for the process lifetime.
 pub fn ship_link_inputs() -> Result<Vec<String>, String> {
-    static INPUTS: OnceLock<Result<FacadeLinkInputs, String>> = OnceLock::new();
+    let target = ship_build_dir()?;
+    static INPUTS: DirectoryCache<FacadeLinkInputs> = OnceLock::new();
     INPUTS
-        .get_or_init(facade_link_inputs)
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .entry(target.clone())
+        .or_insert_with(|| facade_link_inputs(&target))
         .as_ref()
         .map(|inputs| inputs.inputs.clone())
         .map_err(Clone::clone)
@@ -690,6 +715,8 @@ pub fn run_dev_with_coverage(program: &Path) -> Result<(Vec<u8>, Vec<String>), S
 pub const COVERAGE_SEPARATOR: &str = "--- subscript-typegpu coverage ---";
 
 /// Runs one program through the emitted-C ship tier.
+/// A nonempty `SUBSCRIPT_TYPEGPU_SHIP_BUILD_DIR` selects the build directory.
+/// The caller sets `SUBSCRIPT_RUNTIME_STATICLIB` to the runtime archive before this call.
 pub fn run_ship(program: &Path) -> Result<Vec<u8>, String> {
     run_c_aot_with_native_libraries(&program_files(program)?, &[ship_facade_library()?])
         .map_err(|error| error.to_string())
@@ -727,6 +754,24 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn ship_build_directory_selection() {
+        let default = repository_root().join("target").join("ship-build");
+        let cwd = std::env::current_dir().expect("current directory");
+        let absolute = cwd.join("caller-build");
+        for (value, expected) in [
+            (None, &default),
+            (Some(OsStr::new("")), &default),
+            (Some(absolute.as_os_str()), &absolute),
+            (Some(OsStr::new("caller-build")), &absolute),
+        ] {
+            assert_eq!(
+                select_ship_build_dir(value).expect("ship directory"),
+                *expected
+            );
+        }
+    }
+
     fn assert_archive_unchanged(path: &Path, rebuild: impl FnOnce()) {
         let contents = std::fs::read(path).expect("read archive");
         #[cfg(unix)]
@@ -748,26 +793,27 @@ mod tests {
 
     #[test]
     fn archive_cache_retains_active_versions_and_removes_unused_versions() {
-        let _lock = lock_ship_build().expect("ship build lock");
+        let target = ship_build_dir().expect("ship directory");
+        let _lock = lock_ship_build(&target).expect("ship build lock");
         let package = "archive-cache-test";
-        let directory = repository_root()
-            .join("target/ship-build/link-archives")
-            .join(package);
-        let source = repository_root().join("target/ship-build/archive-cache-test.a");
+        let directory = target.join("link-archives").join(package);
+        let source = target.join("archive-cache-test.a");
         std::fs::write(&source, b"first build").expect("first source archive");
-        let first = retain_link_archive(&source, package).expect("first archive copy");
+        let first = retain_link_archive(&target, &source, package).expect("first archive copy");
         assert_archive_unchanged(&first.path, || {
-            let repeated = retain_link_archive(&source, package).expect("reuse archive copy");
+            let repeated =
+                retain_link_archive(&target, &source, package).expect("reuse archive copy");
             assert_eq!(first.path, repeated.path);
         });
         std::fs::write(&source, b"next build!").expect("rebuilt source archive");
-        let next = retain_link_archive(&source, package).expect("rebuilt archive copy");
+        let next = retain_link_archive(&target, &source, package).expect("rebuilt archive copy");
         assert_ne!(first.path, next.path);
         assert_eq!(std::fs::read(&first.path).unwrap(), b"first build");
         assert_eq!(std::fs::read(&next.path).unwrap(), b"next build!");
         let old_path = first.path.clone();
         drop(first);
-        let repeated = retain_link_archive(&source, package).expect("remove unused archive");
+        let repeated =
+            retain_link_archive(&target, &source, package).expect("remove unused archive");
         assert_eq!(next.path, repeated.path);
         assert!(!old_path.exists());
         assert!(!old_path.with_extension("lock").exists());
@@ -781,7 +827,7 @@ mod tests {
     fn facade_archive_survives_nested_cargo() {
         let inputs = ship_link_inputs().expect("facade link inputs");
         assert_archive_unchanged(Path::new(&inputs[0]), || {
-            facade_link_inputs().expect("repeat facade cargo command");
+            facade_link_inputs(&ship_build_dir().unwrap()).expect("repeat facade cargo command");
         });
     }
 
@@ -789,7 +835,8 @@ mod tests {
     fn runtime_archive_survives_nested_cargo() {
         let path = ensure_runtime_staticlib().expect("runtime archive");
         assert_archive_unchanged(&path, || {
-            build_staticlib("subscript-runtime").expect("repeat runtime cargo command");
+            build_staticlib(&ship_build_dir().unwrap(), "subscript-runtime")
+                .expect("repeat runtime cargo command");
         });
     }
 

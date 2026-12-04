@@ -180,6 +180,36 @@ fn run_ship(program: &Path) -> Vec<u8> {
     child_bytes(program, "ship", output)
 }
 
+#[test]
+fn ship_cli_uses_caller_directory() {
+    if !backend_is_available() {
+        return;
+    }
+    let root = repository_root();
+    let program = root.join("crates/harness/tests/fixtures/ship/hello.ts");
+    let build_dir = Path::new("target/ship-build-caller");
+    let dev = Command::new(env!("CARGO_BIN_EXE_subscript-typegpu-harness"))
+        .arg("dev")
+        .arg(&program)
+        .output()
+        .expect("run dev fixture");
+    let dev = child_bytes(&program, "dev", dev);
+    assert_eq!(dev, b"hello\n");
+    let ship = Command::new(env!("CARGO_BIN_EXE_subscript-typegpu-harness"))
+        .current_dir(&root)
+        .env("SUBSCRIPT_TYPEGPU_SHIP_BUILD_DIR", build_dir)
+        .arg("ship")
+        .arg(&program)
+        .output()
+        .expect("run ship fixture");
+    assert_eq!(child_bytes(&program, "ship", ship), dev);
+    let build_dir = root.join(build_dir);
+    assert!(build_dir.join("link-archives.lock").is_file());
+    for package in ["subscript-runtime", "subscript-typegpu-facade"] {
+        assert!(build_dir.join("link-archives").join(package).is_dir());
+    }
+}
+
 fn run_suite() -> Vec<ProgramOutput> {
     let programs = programs();
     assert!(!programs.is_empty(), "differential program list is empty");

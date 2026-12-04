@@ -3,7 +3,8 @@
 P0 contract. Rev 0, 2026-08-22. Rev 1 (T1: application modules),
 2026-11-23. Rev 2 (T1: module directories), 2026-11-23. Rev 3 (T14
 Rev 1 and T24: the lockfile audit), 2026-11-29. Rev 4 (T1: module
-goldens, T25: resolved import specifiers), 2026-12-04. CLAUDE.md "Build time" and "Core
+goldens, T25: resolved import specifiers), 2026-12-04. Rev 5 (T26: the
+ship build directory), 2026-12-04. CLAUDE.md "Build time" and "Core
 principles" govern this block.
 
 ## Programs
@@ -342,3 +343,55 @@ principles" govern this block.
   same file. The hygiene test rejects two `..` segments in a comment.
   The test source builds these strings at run time, so it holds no
   such text. No tool in `tools/` needs an interpreter other than `sh`.
+- **T26 — The caller chooses the ship build directory.** Rev 1,
+  2026-12-04. Source: a request of 2026-12-04 from a downstream
+  project. It uses `subscript-typegpu-harness` as a git dependency,
+  and its sandbox denies writes to the Cargo git checkout. The ship
+  build directory holds the nested build output, `link-archives.lock`,
+  and `link-archives/`.
+  1. The harness reads `SUBSCRIPT_TYPEGPU_SHIP_BUILD_DIR`. If the
+     variable is set and not empty, its path is the ship build
+     directory. A relative path resolves against the current directory
+     of the process. If the variable is absent or empty, the directory
+     is `target/ship-build` below the repository root, as before this
+     rule. `run_ship`, `ensure_runtime_staticlib`, `ship_link_inputs`,
+     and the harness CLI use this selection. If the directory does not
+     exist, the harness makes it.
+  2. One function selects the directory. No other code in the harness
+     names `target/ship-build`.
+  3. A cached build result belongs to one directory. A run with one
+     directory never returns an archive from another directory. The
+     code structure carries this rule: each cache is a map keyed by
+     the selected path. No test builds two directories in one process.
+  4. The nested cargo commands pass `--locked` and `--offline`. They
+     run in the repository root and write nothing there. With a
+     caller directory, a run adds no file below the repository root.
+  5. The dependency closure of the harness does not change.
+  `subscript-codegen` reads the runtime archive from
+  `SUBSCRIPT_RUNTIME_STATICLIB` and writes its C build below the
+  temporary directory of the process. The caller of `run_ship` sets
+  `SUBSCRIPT_RUNTIME_STATICLIB`, as the harness CLI does. A public function that
+  takes the directory as an argument needs a codegen entry that takes
+  these two inputs as values. That is a subscript change, so this
+  rule has no such function.
+  Tests: a harness test runs the harness CLI as a child process with
+  `SUBSCRIPT_TYPEGPU_SHIP_BUILD_DIR=target/ship-build-caller` on a
+  program that prints `hello`. It compares the bytes
+  `68 65 6c 6c 6f 0a` with the dev tier, and checks that the
+  directory holds `link-archives.lock` and `link-archives/`. A unit
+  test covers rule 1 through the selection function, with the value
+  passed in as an argument, so no test changes the process
+  environment.
+  The gate does not test a read-only copy of the repository root.
+  `repository_root()` comes from `CARGO_MANIFEST_DIR` at compile time,
+  so a copy needs a second build of the harness. In the gate, the
+  caller directory is below the repository root, so the gate cannot
+  show that the root gains no file. Rule 4 rests on `--locked` and
+  `--target-dir`. The downstream run closes the request's criteria 1
+  and 2: a read-only Cargo git checkout, a caller directory inside
+  the downstream repository, and the `hello` bytes on both tiers.
+  This repository does not verify them. The nested cargo also takes
+  the locks of `CARGO_HOME`. A downstream sandbox must allow them.
+  Rev 0 also had `run_ship_in(program, build_dir)`. Its implementation
+  built and started a second harness binary per directory (1.2 GiB
+  for one directory) to pass the codegen inputs. Rev 1 removes it.

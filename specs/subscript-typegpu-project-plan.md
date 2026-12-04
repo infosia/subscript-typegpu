@@ -1092,6 +1092,20 @@ Kill: subscript cannot check a program whose application modules
 import their own poisoned support keys. If that happens, the phase
 stops. A subscript change request records the evidence.
 
+### P26 — the ship build directory (after P25)
+
+A downstream project uses the harness as a git dependency, and its
+sandbox denies writes to the Cargo git checkout. `testing.md` T26 is
+the contract. The record is `specs/tracking/p26-ship-build-dir.md`.
+
+Exit:
+
+- gate-green, with no change in the test count other than the T26
+  tests;
+- the T26 tests green, and `hello` byte-identical on both tiers with
+  a caller directory;
+- a phase review with no open CRITICAL or MAJOR.
+
 ### U0–U4 — the immediate-mode GUI (branch `imgui`, after P16)
 
 Owner decision 2026-09-05: an immediate-mode GUI authored in
