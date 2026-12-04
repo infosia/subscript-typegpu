@@ -930,3 +930,26 @@ Evidence: `tools/gate.sh --require-backend` green, 677 s, 450 passed,
 1 ignored (live). The previous row is 536 s. The run compiled the
 subscript crates at the new pin, and a second cargo process ran at
 its start. `tools/live.sh` on Metal: 1 passed, 221 s.
+
+### Re-pin to `0f0c1e58` (2026-12-04)
+
+The pin moves over §362 to §400. Two sections change the crates that
+this project uses.
+
+- §387 adds the field `reference_writes: Vec<String>` to
+  `hir::ExprKind::Call`. The field lists the bindings that a called
+  lambda writes. The generators do not use it. All 49 `ExprKind::Call`
+  patterns in the workspace now name it as `reference_writes: _`.
+  Before the change, 33 patterns failed with E0027 (26 in
+  `crates/typegpu-gen/src`, 7 in `crates/harness/tests`).
+- §364 to §369 give a mirror constant the type of its C declaration.
+  At `0f0c1e58`, the checker rejected the 31 integer constants of
+  `lib/subscript-typegpu.generated.d.ts` with S100. The regenerated
+  mirror declares each one as `declare const X: T & V;`. The names
+  and values do not change.
+
+No output golden and no WGSL golden moved. The `Cargo.lock` diff moves
+only the five subscript packages.
+Evidence: `tools/gate.sh --require-backend` green, 727 s, 454 passed,
+1 ignored (live). The previous row is 677 s. The run compiled the
+subscript crates at the new pin.

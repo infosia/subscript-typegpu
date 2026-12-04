@@ -1145,7 +1145,7 @@ fn multi_argument_array_push_lowers_to_seq() {
     assert_eq!(effects.len(), 1);
     for expression in [&effects[0], value.as_ref()] {
         assert!(
-            matches!(&expression.kind, ExprKind::Call { callee: subscript_compiler::hir::Callee::Method { name, .. }, .. } if name.source_name() == "push")
+            matches!(&expression.kind, ExprKind::Call { callee: subscript_compiler::hir::Callee::Method { name, .. }, args: _, reference_writes: _ } if name.source_name() == "push")
         );
     }
 }

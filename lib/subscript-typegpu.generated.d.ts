@@ -860,44 +860,44 @@ declare function subscript_typegpu_device_release(device: SubscriptTypegpuDevice
 declare function subscript_typegpu_adapter_release(adapter: SubscriptTypegpuAdapter): void;
 
 type SubscriptTypegpuBufferUsage = u64;
-declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_NONE = 0;
-declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_MAP_READ = 1;
-declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_MAP_WRITE = 2;
-declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_COPY_SRC = 4;
-declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_COPY_DST = 8;
-declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_INDEX = 16;
-declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_VERTEX = 32;
-declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_UNIFORM = 64;
-declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_STORAGE = 128;
-declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_INDIRECT = 256;
-declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_QUERY_RESOLVE = 512;
+declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_NONE: SubscriptTypegpuBufferUsage & 0;
+declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_MAP_READ: SubscriptTypegpuBufferUsage & 1;
+declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_MAP_WRITE: SubscriptTypegpuBufferUsage & 2;
+declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_COPY_SRC: SubscriptTypegpuBufferUsage & 4;
+declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_COPY_DST: SubscriptTypegpuBufferUsage & 8;
+declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_INDEX: SubscriptTypegpuBufferUsage & 16;
+declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_VERTEX: SubscriptTypegpuBufferUsage & 32;
+declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_UNIFORM: SubscriptTypegpuBufferUsage & 64;
+declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_STORAGE: SubscriptTypegpuBufferUsage & 128;
+declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_INDIRECT: SubscriptTypegpuBufferUsage & 256;
+declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_QUERY_RESOLVE: SubscriptTypegpuBufferUsage & 512;
 
 type SubscriptTypegpuMapMode = u64;
-declare const SUBSCRIPT_TYPEGPU_MAP_MODE_NONE = 0;
-declare const SUBSCRIPT_TYPEGPU_MAP_MODE_READ = 1;
-declare const SUBSCRIPT_TYPEGPU_MAP_MODE_WRITE = 2;
+declare const SUBSCRIPT_TYPEGPU_MAP_MODE_NONE: SubscriptTypegpuMapMode & 0;
+declare const SUBSCRIPT_TYPEGPU_MAP_MODE_READ: SubscriptTypegpuMapMode & 1;
+declare const SUBSCRIPT_TYPEGPU_MAP_MODE_WRITE: SubscriptTypegpuMapMode & 2;
 
 type SubscriptTypegpuTextureUsage = u64;
-declare const SUBSCRIPT_TYPEGPU_TEXTURE_USAGE_NONE = 0;
-declare const SUBSCRIPT_TYPEGPU_TEXTURE_USAGE_COPY_SRC = 1;
-declare const SUBSCRIPT_TYPEGPU_TEXTURE_USAGE_COPY_DST = 2;
-declare const SUBSCRIPT_TYPEGPU_TEXTURE_USAGE_TEXTURE_BINDING = 4;
-declare const SUBSCRIPT_TYPEGPU_TEXTURE_USAGE_STORAGE_BINDING = 8;
-declare const SUBSCRIPT_TYPEGPU_TEXTURE_USAGE_RENDER_ATTACHMENT = 16;
-declare const SUBSCRIPT_TYPEGPU_TEXTURE_USAGE_TRANSIENT_ATTACHMENT = 32;
+declare const SUBSCRIPT_TYPEGPU_TEXTURE_USAGE_NONE: SubscriptTypegpuTextureUsage & 0;
+declare const SUBSCRIPT_TYPEGPU_TEXTURE_USAGE_COPY_SRC: SubscriptTypegpuTextureUsage & 1;
+declare const SUBSCRIPT_TYPEGPU_TEXTURE_USAGE_COPY_DST: SubscriptTypegpuTextureUsage & 2;
+declare const SUBSCRIPT_TYPEGPU_TEXTURE_USAGE_TEXTURE_BINDING: SubscriptTypegpuTextureUsage & 4;
+declare const SUBSCRIPT_TYPEGPU_TEXTURE_USAGE_STORAGE_BINDING: SubscriptTypegpuTextureUsage & 8;
+declare const SUBSCRIPT_TYPEGPU_TEXTURE_USAGE_RENDER_ATTACHMENT: SubscriptTypegpuTextureUsage & 16;
+declare const SUBSCRIPT_TYPEGPU_TEXTURE_USAGE_TRANSIENT_ATTACHMENT: SubscriptTypegpuTextureUsage & 32;
 
 type SubscriptTypegpuShaderStage = u64;
-declare const SUBSCRIPT_TYPEGPU_SHADER_STAGE_NONE = 0;
-declare const SUBSCRIPT_TYPEGPU_SHADER_STAGE_VERTEX = 1;
-declare const SUBSCRIPT_TYPEGPU_SHADER_STAGE_FRAGMENT = 2;
-declare const SUBSCRIPT_TYPEGPU_SHADER_STAGE_COMPUTE = 4;
+declare const SUBSCRIPT_TYPEGPU_SHADER_STAGE_NONE: SubscriptTypegpuShaderStage & 0;
+declare const SUBSCRIPT_TYPEGPU_SHADER_STAGE_VERTEX: SubscriptTypegpuShaderStage & 1;
+declare const SUBSCRIPT_TYPEGPU_SHADER_STAGE_FRAGMENT: SubscriptTypegpuShaderStage & 2;
+declare const SUBSCRIPT_TYPEGPU_SHADER_STAGE_COMPUTE: SubscriptTypegpuShaderStage & 4;
 
 type SubscriptTypegpuColorWriteMask = u64;
-declare const SUBSCRIPT_TYPEGPU_COLOR_WRITE_MASK_NONE = 0;
-declare const SUBSCRIPT_TYPEGPU_COLOR_WRITE_MASK_RED = 1;
-declare const SUBSCRIPT_TYPEGPU_COLOR_WRITE_MASK_GREEN = 2;
-declare const SUBSCRIPT_TYPEGPU_COLOR_WRITE_MASK_BLUE = 4;
-declare const SUBSCRIPT_TYPEGPU_COLOR_WRITE_MASK_ALPHA = 8;
-declare const SUBSCRIPT_TYPEGPU_COLOR_WRITE_MASK_ALL = 15;
+declare const SUBSCRIPT_TYPEGPU_COLOR_WRITE_MASK_NONE: SubscriptTypegpuColorWriteMask & 0;
+declare const SUBSCRIPT_TYPEGPU_COLOR_WRITE_MASK_RED: SubscriptTypegpuColorWriteMask & 1;
+declare const SUBSCRIPT_TYPEGPU_COLOR_WRITE_MASK_GREEN: SubscriptTypegpuColorWriteMask & 2;
+declare const SUBSCRIPT_TYPEGPU_COLOR_WRITE_MASK_BLUE: SubscriptTypegpuColorWriteMask & 4;
+declare const SUBSCRIPT_TYPEGPU_COLOR_WRITE_MASK_ALPHA: SubscriptTypegpuColorWriteMask & 8;
+declare const SUBSCRIPT_TYPEGPU_COLOR_WRITE_MASK_ALL: SubscriptTypegpuColorWriteMask & 15;
 
 type SubscriptTypegpuFutureId = u64;

@@ -75,7 +75,8 @@ fn inspect_expr(
     if expression.pos.file == source_name {
         if let ExprKind::Call {
             callee: Callee::Method { recv, name },
-            ..
+            args: _,
+            reference_writes: _,
         } = &expression.kind
         {
             let name = name.source_name();
@@ -122,7 +123,11 @@ fn inspect_expr(
             visit!(left);
             visit!(right);
         }
-        ExprKind::Call { callee, args } => {
+        ExprKind::Call {
+            callee,
+            args,
+            reference_writes: _,
+        } => {
             match callee {
                 Callee::Value(value) => visit!(value),
                 Callee::Method { recv, .. } => visit!(recv),

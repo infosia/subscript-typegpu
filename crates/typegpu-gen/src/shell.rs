@@ -274,7 +274,11 @@ fn visit_expr(module: &Module, expr: &Expr, diagnostics: &mut Vec<Diagnostic>, l
                 visit_expr(module, item, diagnostics, location);
             }
         }
-        ExprKind::Call { callee, args } => {
+        ExprKind::Call {
+            callee,
+            args,
+            reference_writes: _,
+        } => {
             if let Callee::Func(name) = callee {
                 if library_call(module, name, "wgslShell") {
                     diagnostics.push(diagnostic(
@@ -444,7 +448,8 @@ pub(crate) fn discover(module: &Module) -> Result<ShellProgram, Vec<Diagnostic>>
             &global.init.kind,
             ExprKind::Call {
                 callee: Callee::Func(callee),
-                ..
+                args: _,
+                reference_writes: _,
             } if library_call(module, callee, "wgslShell")
         );
         if !direct_shell {
@@ -462,7 +467,8 @@ pub(crate) fn discover(module: &Module) -> Result<ShellProgram, Vec<Diagnostic>>
             Stmt::Expr(Expr {
                 kind: ExprKind::Call {
                     callee: Callee::Func(callee),
-                    ..
+                    args: _,
+                    reference_writes: _,
                 },
                 ..
             }) if library_call(module, callee, "wgslDeclarations")
@@ -483,6 +489,7 @@ pub(crate) fn discover(module: &Module) -> Result<ShellProgram, Vec<Diagnostic>>
         let ExprKind::Call {
             callee: Callee::Func(callee),
             args,
+            reference_writes: _,
         } = &global.init.kind
         else {
             continue;
@@ -530,6 +537,7 @@ pub(crate) fn discover(module: &Module) -> Result<ShellProgram, Vec<Diagnostic>>
                 ExprKind::Call {
                     callee: Callee::Func(callee),
                     args,
+                    reference_writes: _,
                 },
             pos,
             ..

@@ -913,6 +913,7 @@ pub(crate) fn named_entry<'a>(module: &Module, expr: &'a Expr) -> Option<&'a Sym
     let ExprKind::Call {
         callee: Callee::Func(symbol),
         args,
+        reference_writes: _,
     } = &call.kind
     else {
         return None;
@@ -988,11 +989,11 @@ fn compute_arity(module: &Module, name: &Symbol) -> Option<usize> {
 fn call_in_expr(module: &Module, expr: &Expr) -> bool {
     match &expr.kind {
         ExprKind::Seq { effects, value } => effects.iter().chain(std::iter::once(value.as_ref())).any(|item| call_in_expr(module, item)),
-        ExprKind::Call { callee: Callee::Func(name), .. } if compute_arity(module, name).is_some() => true,
+        ExprKind::Call { callee: Callee::Func(name), args: _, reference_writes: _ } if compute_arity(module, name).is_some() => true,
         ExprKind::AbsenceTest { value: operand, .. } | ExprKind::Unary { operand, .. } | ExprKind::Cast(operand) | ExprKind::Length(operand) => call_in_expr(module, operand),
         ExprKind::Binary { left, right, .. } => call_in_expr(module, left) || call_in_expr(module, right),
         ExprKind::Assign { target, value, .. } => call_in_expr(module, target) || call_in_expr(module, value),
-        ExprKind::Call { callee, args } => {
+        ExprKind::Call { callee, args, reference_writes: _ } => {
             matches!(callee, Callee::Value(value) if call_in_expr(module, value))
                 || matches!(callee, Callee::Method { recv, .. } if call_in_expr(module, recv))
                 || args.iter().any(|arg| call_in_expr(module, arg))
@@ -1105,6 +1106,7 @@ pub(crate) fn discover(
         let ExprKind::Call {
             callee: Callee::Func(callee),
             args,
+            reference_writes: _,
         } = &global.init.kind
         else {
             continue;

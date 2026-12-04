@@ -114,6 +114,7 @@ fn visit_expr(
             ExprKind::Call {
                 callee: Callee::Method { name, .. },
                 args,
+                reference_writes: _,
             } if name.source_name() == "pushErrorScope"
                 && matches!(args.as_slice(), [filter] if is_validation_filter(module, filter)) =>
             {
@@ -125,11 +126,13 @@ fn visit_expr(
             } if name.source_name() == "popErrorScope" => calls.push(ProgramCall::Pop),
             ExprKind::Call {
                 callee: Callee::Func(name),
-                ..
+                args: _,
+                reference_writes: _,
             } if is_library_creation(module, name) => calls.push(ProgramCall::Creation),
             ExprKind::Call {
                 callee: Callee::Method { recv, name },
-                ..
+                args: _,
+                reference_writes: _,
             } if is_device_creation(module, recv, &name.source_name()) => {
                 calls.push(ProgramCall::Creation)
             }
@@ -168,7 +171,11 @@ fn visit_expr(
             visit!(left);
             visit!(right);
         }
-        ExprKind::Call { callee, args } => {
+        ExprKind::Call {
+            callee,
+            args,
+            reference_writes: _,
+        } => {
             match callee {
                 Callee::Value(value) => visit!(value),
                 Callee::Method { recv, .. } => visit!(recv),

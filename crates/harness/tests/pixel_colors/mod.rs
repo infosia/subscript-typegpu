@@ -122,7 +122,8 @@ fn inspect_expr(
             &expression.kind,
             ExprKind::Call {
                 callee: Callee::Method { name, .. },
-                ..
+                args: _,
+                reference_writes: _,
             } if name.source_name() == "copyTextureToBuffer"
         ) {
             inspection.pixel_oracle = true;
@@ -179,7 +180,11 @@ fn inspect_expr(
             visit!(left);
             visit!(right);
         }
-        ExprKind::Call { callee, args } => {
+        ExprKind::Call {
+            callee,
+            args,
+            reference_writes: _,
+        } => {
             match callee {
                 Callee::Value(value) => visit!(value),
                 Callee::Method { recv, .. } => visit!(recv),

@@ -532,10 +532,12 @@ fn declared_call<'a>(module: &'a Module, expr: &Expr) -> Option<(&'a Function, u
         ExprKind::Call {
             callee: Callee::Func(name),
             args,
+            reference_writes: _,
         } => (crate::pipeline::function(module, name)?, args.len()),
         ExprKind::Call {
             callee: Callee::Method { recv, name },
             args,
+            reference_writes: _,
         } => {
             let Type::Class(id) = recv.ty else {
                 return None;
@@ -568,7 +570,13 @@ fn expanded_call(module: &Module, expr: &Expr) -> Option<Expr> {
         return None;
     }
     let mut call = expr.clone();
-    let (ExprKind::Call { args, .. } | ExprKind::New { args, .. }) = &mut call.kind else {
+    let (ExprKind::Call {
+        args,
+        callee: _,
+        reference_writes: _,
+    }
+    | ExprKind::New { args, .. }) = &mut call.kind
+    else {
         return None;
     };
     args.extend(
@@ -799,6 +807,7 @@ fn globals_for_symbols(
             ExprKind::Call {
                 callee: Callee::Func(name),
                 args,
+                reference_writes: _,
             } if function_declared_in(module, name, "typegpu.ts") => {
                 Some((crate::base_name(name), args.as_slice()))
             }
@@ -964,7 +973,11 @@ fn expression_blocks_host(module: &Module, expression: &Expr) -> Result<bool, Di
             value: right,
             ..
         } => expression_blocks_host(module, left)? || expression_blocks_host(module, right)?,
-        ExprKind::Call { callee, args } => {
+        ExprKind::Call {
+            callee,
+            args,
+            reference_writes: _,
+        } => {
             let callee_blocks = match callee {
                 Callee::Func(name) => {
                     matches!(
@@ -1724,6 +1737,7 @@ fn fold_constant_expr(
         ExprKind::Call {
             callee: Callee::Func(name),
             args,
+            reference_writes: _,
         } if function_declared_in(module, name, "typegpu-types.ts") => {
             let constructor = mapping::free_function(&crate::base_name(name)).ok_or_else(|| {
                 diagnostic(
@@ -1939,6 +1953,7 @@ fn constant_snippet(
         ExprKind::Call {
             callee: Callee::Func(name),
             args,
+            reference_writes: _,
         } if function_declared_in(module, name, "typegpu-types.ts") => {
             let Some(factory) = mapping::free_function(&crate::base_name(name)) else {
                 return Err(diagnostic(
@@ -2095,6 +2110,7 @@ fn barrier_call(module: &Module, expr: &Expr) -> Option<String> {
     let ExprKind::Call {
         callee: Callee::Func(name),
         args,
+        reference_writes: _,
     } = &expr.kind
     else {
         return None;
@@ -2634,7 +2650,8 @@ impl<'a> Emitter<'a> {
             ExprKind::Field { obj, .. } | ExprKind::Index { obj, .. } => self.binding_root(obj),
             ExprKind::Call {
                 callee: Callee::Method { recv, .. },
-                ..
+                args: _,
+                reference_writes: _,
             } => self.binding_root(recv),
             _ => None,
         }
@@ -2651,6 +2668,7 @@ impl<'a> Emitter<'a> {
             ExprKind::Call {
                 callee: Callee::Method { recv, name },
                 args,
+                reference_writes: _,
             } if (name.source_name() == "$" && args.is_empty())
                 || (name.source_name() == "get" && args.len() == 1) =>
             {
@@ -2717,6 +2735,7 @@ impl<'a> Emitter<'a> {
             ExprKind::Call {
                 callee: Callee::Method { recv, name },
                 args,
+                reference_writes: _,
             } if self.binding_ref(recv).is_some() || self.wrapper_ref(recv).is_some() => {
                 match (name.source_name().as_str(), args.as_slice()) {
                     ("$", []) => return self.place(recv),
@@ -2953,6 +2972,7 @@ impl<'a> Emitter<'a> {
                 ExprKind::Call {
                     callee: Callee::Math(function),
                     args,
+                    reference_writes: _,
                 },
                 _,
             ) if mapping::math(*function).is_some() => {
@@ -3007,7 +3027,8 @@ impl<'a> Emitter<'a> {
             }
             ExprKind::Call {
                 callee: Callee::Func(symbol),
-                ..
+                args: _,
+                reference_writes: _,
             } => {
                 if function_declared_in(self.module, symbol, "typegpu-types.ts")
                     && mapping::free_function(&crate::base_name(symbol)).is_some()
@@ -3019,7 +3040,8 @@ impl<'a> Emitter<'a> {
             }
             ExprKind::Call {
                 callee: Callee::Method { recv, name },
-                ..
+                args: _,
+                reference_writes: _,
             } => {
                 let name = name.source_name();
                 if self.wrapper_ref(recv).is_some() || self.binding_ref(recv).is_some() {
@@ -3065,7 +3087,7 @@ impl<'a> Emitter<'a> {
             }
             let fround_to_f32 = matches!(
                 &value.kind,
-                ExprKind::Call { callee: Callee::Math(function), .. }
+                ExprKind::Call { callee: Callee::Math(function), args: _, reference_writes: _ }
                     if mapping::math(*function).is_some() && expr.ty == Type::F32
             );
             if !fround_to_f32
@@ -3184,6 +3206,7 @@ impl<'a> Emitter<'a> {
                 if let ExprKind::Call {
                     callee: Callee::Math(function),
                     args,
+                    reference_writes: _,
                 } = &value.kind
                 {
                     if mapping::math(*function).is_some() && expr.ty == Type::F32 {
@@ -3256,7 +3279,11 @@ impl<'a> Emitter<'a> {
                     eval,
                 })
             }
-            ExprKind::Call { callee, args } => self.call(expr, callee, args),
+            ExprKind::Call {
+                callee,
+                args,
+                reference_writes: _,
+            } => self.call(expr, callee, args),
             ExprKind::New { class, args } => {
                 let class = crate::class(self.module, class.0, "kernel::snippet", &expr.pos)?;
                 if !class.is_value {
@@ -4329,7 +4356,7 @@ impl<'a> Emitter<'a> {
                 };
                 let synthetic_default = exhaustive && cases.last().is_some_and(|case| {
                     case.test.is_none() && case.pos == *pos && matches!(case.body.as_slice(),
-                        [Stmt::Expr(Expr { kind: ExprKind::Call { callee: Callee::Ambient(subscript_compiler::hir::AmbientFn::Unreachable), args }, .. })] if args.is_empty())
+                        [Stmt::Expr(Expr { kind: ExprKind::Call { callee: Callee::Ambient(subscript_compiler::hir::AmbientFn::Unreachable), args, reference_writes: _ }, .. })] if args.is_empty())
                 });
                 let cases = if synthetic_default {
                     cases.split_last().map(|(_, rest)| rest).ok_or_else(|| {
@@ -4614,7 +4641,11 @@ impl<'emitter, 'module> BarrierValidator<'emitter, 'module> {
                     assignment_target_taint(self, target).merge(value)
                 }
             }
-            ExprKind::Call { callee, args } => match callee {
+            ExprKind::Call {
+                callee,
+                args,
+                reference_writes: _,
+            } => match callee {
                 Callee::Func(name)
                     if function_declared_in(self.emitter.module, name, "typegpu.ts")
                         || function_declared_in(self.emitter.module, name, "typegpu-types.ts") =>
@@ -5319,13 +5350,15 @@ fn called_functions(module: &Module, function: &Function) -> Result<BTreeSet<Sym
             match &expr.kind {
                 ExprKind::Call {
                     callee: Callee::Func(name),
-                    ..
+                    args: _,
+                    reference_writes: _,
                 } => {
                     calls.insert(name.clone());
                 }
                 ExprKind::Call {
                     callee: Callee::Method { recv, .. },
-                    ..
+                    args: _,
+                    reference_writes: _,
                 } => {
                     if let Type::Class(id) = recv.ty {
                         if let Some((method, _)) = declared_call(module, expr) {
@@ -5414,7 +5447,11 @@ fn collect_schema_expr(
             collect_schema_expr(module, target, seen, out)?;
             collect_schema_expr(module, value, seen, out)?;
         }
-        ExprKind::Call { callee, args } => {
+        ExprKind::Call {
+            callee,
+            args,
+            reference_writes: _,
+        } => {
             if let Callee::Value(value) = callee {
                 collect_schema_expr(module, value, seen, out)?;
             }
