@@ -62,3 +62,50 @@ A no-context reviewer read the change. Result: no CRITICAL, 1 MAJOR,
 | MINOR 4: the second build directory adds build time and memory. | Recorded above: 20 s and 239 MB cold. |
 | MINOR 5: two STE defects in T26. | Fixed. |
 | MINOR 6: two public doc comments did not name the variable. | Fixed. |
+
+# P27 — the runtime archive of `run_ship`
+
+## The request (2026-12-04, revision `5c40dab`)
+
+A downstream runner removed its call of `ensure_runtime_staticlib`,
+because the function is `#[doc(hidden)]`. `run_ship` still passed.
+Codegen built `target/debug/libsubscript_runtime.a` (57,873,400 bytes)
+in the downstream repository, through its fallback (subscript
+`codegen/src/ship.rs`, `runtime_build_command`, at `b714788d`): a
+debug build without `--locked`, in the subscript checkout, against
+the subscript lockfile. That lockfile records `displaydoc 0.2.6`,
+`litemap 0.8.2`, `potential_utf 0.1.5`, and `num-integer 0.1.46`.
+The subscript-typegpu lockfile at `5c40dab` records none of them, so
+a clean registry cache fails the offline fallback. `RunConfig` at
+`b714788d` has no field for the runtime archive. `testing.md` T27 is
+the contract.
+
+## Evidence
+
+Red, at `5c40dab` with only the T27 unit test added:
+`cargo test -p subscript-typegpu-harness --offline --lib
+tests::ship_requires_runtime_staticlib -- --exact` exited 101 in
+2.23 s, zero tests. The first error was E0425, "cannot find function
+`check_runtime_staticlib` in this scope".
+
+Green: `tools/gate.sh --require-backend` green, 488 s, 471 passed,
+1 ignored (live). The previous row is 491 s (P26). The new unit test
+is the only change in the count.
+
+The first Codex run of this phase read a stale `HANDOFF.md` (the P26
+text). It was stopped. A later run started from the P27 text and
+found the P27 code already in the tree. No run records which run
+wrote it. The code meets T27, and the diff holds no P26 change.
+
+## Phase review (2026-12-04)
+
+A no-context reviewer read the change. Result: no CRITICAL, 1 MAJOR,
+4 MINOR.
+
+| Finding | Disposition |
+| --- | --- |
+| MAJOR 1: this record had no red and no gate citation. | Fixed in this record. |
+| MINOR 1: the plan said the downstream project cannot call the function. It is `pub`. The downstream contract forbids `#[doc(hidden)]` items. | Fixed in the plan. |
+| MINOR 2: T27 said the existing test covers rule 1. It covers the build only. | Fixed in T27: the review checks the visibility and the doc comment. |
+| MINOR 3: two doc comments said "before the first call". `run_ship` checks the variable on every call. | Fixed: "before each call". |
+| MINOR 4: a passive sentence in T27 with a known agent. | Fixed. |

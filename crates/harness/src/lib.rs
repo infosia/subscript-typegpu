@@ -28,7 +28,9 @@ use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use subscript_codegen::{run_c_aot_with_native_libraries, NativeLibrary, RunError};
+use subscript_codegen::{
+    run_c_aot_with_native_libraries, NativeLibrary, RunError, RUNTIME_STATICLIB_ENV,
+};
 use subscript_compiler::SourceFile;
 
 /// Entry argument accepted by a live development session.
@@ -437,10 +439,10 @@ fn facade_link_inputs(target: &Path) -> Result<FacadeLinkInputs, String> {
 
 type DirectoryCache<T> = OnceLock<Mutex<BTreeMap<PathBuf, Result<T, String>>>>;
 
-/// Returns an immutable runtime archive path and retains its lease for the process lifetime.
+/// Returns the release runtime archive path and retains its lease for the process lifetime.
 /// `SUBSCRIPT_TYPEGPU_SHIP_BUILD_DIR` selects the build directory, which defaults to `target/ship-build` below the repository root.
-/// The first call for each directory builds the archive.
-#[doc(hidden)]
+/// The first call for each directory builds the immutable archive with `--release --offline --locked`.
+/// Before each call to [`run_ship`], `SUBSCRIPT_RUNTIME_STATICLIB` must name the returned path.
 pub fn ensure_runtime_staticlib() -> Result<PathBuf, String> {
     let target = ship_build_dir()?;
     static RUNTIME: DirectoryCache<LinkArchive> = OnceLock::new();
@@ -714,10 +716,22 @@ pub fn run_dev_with_coverage(program: &Path) -> Result<(Vec<u8>, Vec<String>), S
 /// Separates a dev program's stderr from its facade coverage report.
 pub const COVERAGE_SEPARATOR: &str = "--- subscript-typegpu coverage ---";
 
+fn check_runtime_staticlib(value: Option<&OsStr>) -> Result<(), String> {
+    if value.is_some_and(|path| !path.is_empty()) {
+        Ok(())
+    } else {
+        Err(format!(
+            "set {RUNTIME_STATICLIB_ENV} to the path returned by ensure_runtime_staticlib()"
+        ))
+    }
+}
+
 /// Runs one program through the emitted-C ship tier.
 /// A nonempty `SUBSCRIPT_TYPEGPU_SHIP_BUILD_DIR` selects the build directory.
-/// The caller sets `SUBSCRIPT_RUNTIME_STATICLIB` to the runtime archive before this call.
+/// Before each call, `SUBSCRIPT_RUNTIME_STATICLIB` must name the path from [`ensure_runtime_staticlib`].
+/// If the variable is absent or empty, this function returns an error before code generation.
 pub fn run_ship(program: &Path) -> Result<Vec<u8>, String> {
+    check_runtime_staticlib(std::env::var_os(RUNTIME_STATICLIB_ENV).as_deref())?;
     run_c_aot_with_native_libraries(&program_files(program)?, &[ship_facade_library()?])
         .map_err(|error| error.to_string())
 }
@@ -753,6 +767,19 @@ mod tests {
     )]
 
     use super::*;
+
+    #[test]
+    fn ship_requires_runtime_staticlib() {
+        for value in [None, Some(OsStr::new(""))] {
+            let error = check_runtime_staticlib(value).expect_err("missing runtime archive");
+            assert!(error.contains("SUBSCRIPT_RUNTIME_STATICLIB"), "{error}");
+            assert!(error.contains("ensure_runtime_staticlib"), "{error}");
+        }
+        assert_eq!(
+            check_runtime_staticlib(Some(OsStr::new("libsubscript_runtime.a"))),
+            Ok(())
+        );
+    }
 
     #[test]
     fn ship_build_directory_selection() {

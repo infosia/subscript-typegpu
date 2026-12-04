@@ -1106,6 +1106,19 @@ Exit:
   a caller directory;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P27 — the runtime archive of `run_ship` (after P26)
+
+The contract of the downstream project of P26 forbids
+`#[doc(hidden)]` harness items, and `ensure_runtime_staticlib` is one. Without it, codegen builds its own
+debug runtime. `testing.md` T27 is the contract. The record is the
+P27 section of `specs/tracking/p26-ship-build-dir.md`.
+
+Exit:
+
+- gate-green, with the T27 tests as the only change in the count;
+- a recorded red for T27 rule 2;
+- a phase review with no open CRITICAL or MAJOR.
+
 ### U0–U4 — the immediate-mode GUI (branch `imgui`, after P16)
 
 Owner decision 2026-09-05: an immediate-mode GUI authored in

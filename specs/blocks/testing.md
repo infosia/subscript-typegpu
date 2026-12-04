@@ -4,7 +4,8 @@ P0 contract. Rev 0, 2026-08-22. Rev 1 (T1: application modules),
 2026-11-23. Rev 2 (T1: module directories), 2026-11-23. Rev 3 (T14
 Rev 1 and T24: the lockfile audit), 2026-11-29. Rev 4 (T1: module
 goldens, T25: resolved import specifiers), 2026-12-04. Rev 5 (T26: the
-ship build directory), 2026-12-04. CLAUDE.md "Build time" and "Core
+ship build directory), 2026-12-04. Rev 6 (T27: the runtime archive of
+`run_ship`), 2026-12-04. CLAUDE.md "Build time" and "Core
 principles" govern this block.
 
 ## Programs
@@ -395,3 +396,35 @@ principles" govern this block.
   Rev 0 also had `run_ship_in(program, build_dir)`. Its implementation
   built and started a second harness binary per directory (1.2 GiB
   for one directory) to pass the codegen inputs. Rev 1 removes it.
+- **T27 — A `run_ship` caller gets the runtime archive from the
+  harness.** Rev 0, 2026-12-04. Source: a request of 2026-12-04 from
+  the downstream project of T26. `subscript-codegen` links the runtime
+  archive that `SUBSCRIPT_RUNTIME_STATICLIB` names. If the variable is
+  absent, codegen builds a debug archive itself, without `--locked`,
+  against the subscript lockfile, into the `target/debug/` of the
+  caller. That build fails offline when the registry cache lacks the
+  versions of the subscript lockfile. When it passes, the ship tier
+  links a runtime that this gate never tests.
+  1. `ensure_runtime_staticlib` is public API. It builds the release
+     runtime archive in the T26 directory with `--release`,
+     `--offline`, and `--locked`, and returns its path. Its doc comment
+     names it as the setup step of `run_ship`: before each `run_ship`
+     call, `SUBSCRIPT_RUNTIME_STATICLIB` must name the returned path.
+  2. If `SUBSCRIPT_RUNTIME_STATICLIB` is absent or empty, `run_ship`
+     returns an error before codegen runs. The error names
+     `SUBSCRIPT_RUNTIME_STATICLIB` and `ensure_runtime_staticlib`. So
+     the codegen fallback build never runs through the harness.
+  3. The harness CLI keeps its setup: it sets the variable from
+     `ensure_runtime_staticlib` before `run_ship`.
+  `run_ship` does not set the variable itself. A library that changes
+  the process environment races with other threads of the caller. A
+  `run_ship` that needs no setup needs a codegen entry that takes the
+  runtime archive as a value (T26 has the same dependency).
+  Tests: a unit test covers rule 2 through a check function that takes
+  the variable value as an argument, so no test changes the process
+  environment. The existing unit test that calls
+  `ensure_runtime_staticlib` covers the build of rule 1. The phase
+  review checks its visibility and its doc comment. The differential
+  and live tests run the CLI and cover rule 3. The downstream project
+  checks the request's criteria 1 and 2. This gate cannot check them,
+  because it has no caller outside the workspace.
