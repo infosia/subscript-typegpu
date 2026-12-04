@@ -953,3 +953,11 @@ only the five subscript packages.
 Evidence: `tools/gate.sh --require-backend` green, 727 s, 454 passed,
 1 ignored (live). The previous row is 677 s. The run compiled the
 subscript crates at the new pin.
+
+### Re-pin to `b714788d` (2026-12-04)
+
+The pin moves over §401 to §405. No section changes the HIR or the
+bindgen output, and no source change is needed here. The `Cargo.lock`
+diff moves only the five subscript packages.
+Evidence: `tools/gate.sh --require-backend` green, 518 s, 468 passed,
+1 ignored (live). The previous row is 741 s (the P25 close).
