@@ -59,6 +59,9 @@ pub(crate) fn export_names(plan: &Plan) -> Vec<String> {
             Chunk::ShaderWgsl(item) => names.push(item.subscript_typegpu_fn.clone()),
             Chunk::Label(item) => names.push(item.subscript_typegpu_fn.clone()),
             Chunk::BytePair(item) => names.push(item.subscript_typegpu_fn.clone()),
+            Chunk::WriteBufferRange => {
+                names.push(crate::patterns::write_buffer_range::NAME.to_owned())
+            }
             Chunk::TypedPair(item) => names.push(item.subscript_typegpu_fn.clone()),
             Chunk::Array(item) => names.push(item.subscript_typegpu_fn.clone()),
             Chunk::MapAsync(item) => {

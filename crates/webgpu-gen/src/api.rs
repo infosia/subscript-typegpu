@@ -406,6 +406,7 @@ enum MethodPlan {
         read: String,
         write: String,
     },
+    WriteBufferRange,
     TypedWriteF32 {
         function: String,
     },
@@ -440,6 +441,76 @@ enum MethodPlan {
         seed_values: Vec<String>,
         success: RecordFillSuccess,
     },
+}
+
+/// Joins the IDL's optional source range with the whole-write and A6 exports.
+fn build_write_buffer_range(
+    mirror: &MirrorModel,
+    member: &IdlMember,
+) -> Result<MethodPlan, ApiPolicyError> {
+    let required_handle = |name: &str| IdlType::Named {
+        name: name.to_owned(),
+        nullable: false,
+    };
+    let size64 = IdlType::Scalar("u64".into());
+    let expected = [
+        ("buffer", &required_handle("GPUBuffer"), false, None),
+        ("bufferOffset", &size64, false, None),
+        (
+            "data",
+            &required_handle("AllowSharedBufferSource"),
+            false,
+            None,
+        ),
+        ("dataOffset", &size64, true, Some("0")),
+        ("size", &size64, true, None),
+    ];
+    if !matches!(&member.kind,
+        IdlMemberKind::Operation { return_type: IdlType::Undefined, arguments }
+        if arguments.iter().map(|arg| (arg.name.as_str(), &arg.ty, arg.optional, arg.default.as_deref())).eq(expected))
+    {
+        return Err(ApiPolicyError::Invalid {
+            entry: member.key(),
+            message: "expected the IDL writeBuffer operation with optional dataOffset and size"
+                .into(),
+        });
+    }
+
+    let prefix = [
+        ("queue", "SubscriptTypegpuQueue"),
+        ("buffer", "SubscriptTypegpuBuffer"),
+        ("bufferOffset", "u64"),
+    ];
+    for (name, extra, result) in [
+        ("subscript_typegpu_queue_write_buffer", &[][..], "void"),
+        (
+            crate::patterns::write_buffer_range::NAME,
+            &[("dataOffset", "u64"), ("size", "u64")][..],
+            "i32",
+        ),
+    ] {
+        let function = mirror
+            .functions
+            .get(name)
+            .ok_or_else(|| unknown(&format!("mirror.{name}")))?;
+        let expected = prefix
+            .into_iter()
+            .chain(extra.iter().copied())
+            .chain([("data", "u8[]")]);
+        if function.return_type != result
+            || !function
+                .params
+                .iter()
+                .map(|p| (p.name.as_str(), p.ty.as_str()))
+                .eq(expected)
+        {
+            return Err(ApiPolicyError::Invalid {
+                entry: format!("mirror.{name}"),
+                message: "unexpected queue write signature".into(),
+            });
+        }
+    }
+    Ok(MethodPlan::WriteBufferRange)
 }
 
 /// Builds the mapped-range read and write pair from the IDL `getMappedRange` operation.
@@ -543,6 +614,7 @@ impl MethodPlan {
             MethodPlan::RecordDrain { result_class, .. }
             | MethodPlan::RecordFill { result_class, .. } => Some(result_class),
             MethodPlan::MappedRange { .. }
+            | MethodPlan::WriteBufferRange
             | MethodPlan::TypedWriteF32 { .. }
             | MethodPlan::TypedReadF32 { .. }
             | MethodPlan::ErrorScopePop { .. } => None,
@@ -1652,6 +1724,11 @@ fn validate_pattern(
         (IdlMemberKind::DictionaryField { .. }, "binding-resource") if deviation => true,
         (IdlMemberKind::NamespaceConstant { .. }, "namespace-constant") if !deviation => true,
         (IdlMemberKind::EnumValue, "enum-value") if !deviation => true,
+        (IdlMemberKind::Operation { .. }, "write-buffer-range")
+            if deviation && member.key() == "GPUQueue.writeBuffer" =>
+        {
+            true
+        }
         (IdlMemberKind::Operation { .. }, "mapped-range") if deviation => true,
         (IdlMemberKind::Attribute { .. }, "label-method") if deviation => true,
         (IdlMemberKind::Attribute { .. }, "result-record-field") => true,
@@ -4184,6 +4261,7 @@ fn build_method(
             descriptors,
             enums,
         ),
+        "write-buffer-range" => build_write_buffer_range(mirror, member),
         "mapped-range" => build_mapped_range_method(mirror, member, receiver),
         "label-method" => build_label_method(mirror, member, receiver),
         "error-scope-pop" => build_error_scope_pop_method(mirror, member, receiver, result_records),
@@ -5909,6 +5987,7 @@ fn method_params(method: &MethodPlan) -> &[MethodParamPlan] {
         MethodPlan::Async { params, .. } | MethodPlan::Operation { params, .. } => params,
         MethodPlan::Attribute { .. }
         | MethodPlan::MappedRange { .. }
+        | MethodPlan::WriteBufferRange
         | MethodPlan::TypedWriteF32 { .. }
         | MethodPlan::TypedReadF32 { .. }
         | MethodPlan::ErrorScopePop { .. }
@@ -6446,6 +6525,13 @@ fn render_interface(
     interface: &InterfacePlan,
     needs: &BTreeMap<&str, bool>,
 ) -> Result<(), ApiPolicyError> {
+    if interface
+        .methods
+        .iter()
+        .any(|method| matches!(method, MethodPlan::WriteBufferRange))
+    {
+        out.push_str("const WRITE_BUFFER_WHOLE_SIZE: u64 = 0xFFFFFFFFFFFFFFFF;\n\n");
+    }
     if interface.host_owned {
         render_device_creation(out, interface);
     }
@@ -6718,6 +6804,7 @@ fn render_interface_class(
             MethodPlan::MappedRange { read, write } => {
                 render_mapped_range_methods(out, interface, read, write)
             }
+            MethodPlan::WriteBufferRange => out.push_str(WRITE_BUFFER_RANGE_METHOD),
             MethodPlan::TypedWriteF32 { function } => {
                 render_typed_write_f32(out, interface, function)
             }
@@ -6914,6 +7001,23 @@ fn render_mapped_range_methods(
     ));
     out.push_str("  }\n\n");
 }
+
+/// J15 keeps the caller's byte array intact on both paths.
+const WRITE_BUFFER_RANGE_METHOD: &str = r#"  writeBuffer(
+    buffer: GPUBuffer, bufferOffset: u64, data: u8[],
+    dataOffset: u64 = 0, size: u64 = WRITE_BUFFER_WHOLE_SIZE,
+  ): boolean {
+    if (dataOffset == 0 && size == WRITE_BUFFER_WHOLE_SIZE) {
+      subscript_typegpu_queue_write_buffer(this.queue, buffer.buffer, bufferOffset, data);
+      return true;
+    }
+    const length: u64 = data.length as u64;
+    if (dataOffset > length) return false;
+    const count: u64 = size == WRITE_BUFFER_WHOLE_SIZE ? length - dataOffset : size;
+    return subscript_typegpu_queue_write_buffer_range(this.queue, buffer.buffer, bufferOffset, dataOffset, count, data) == 1;
+  }
+
+"#;
 
 /// Renders the typed f32 buffer write (S3).
 ///

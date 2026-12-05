@@ -45,6 +45,8 @@ pub(crate) struct Policy {
     /// S3 typed siblings derived from selected F20 byte-pair methods.
     #[serde(default)]
     pub typed_pairs: Vec<TypedPairRow>,
+    /// A6 range sibling of the selected queue byte write.
+    pub write_buffer_range: Option<WriteBufferRangeRow>,
     /// API-layer subset and J9 trichotomy policy.
     #[serde(default)]
     pub api: Option<ApiSection>,
@@ -490,6 +492,14 @@ pub(crate) struct ChainFlatteningRow {
     /// Extension fields exposed directly on the public descriptor.
     pub fields: Vec<String>,
     /// Why the extension fields belong on the public descriptor (F12).
+    pub reason: String,
+}
+
+/// `[write_buffer_range]` row (A6).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WriteBufferRangeRow {
+    pub source: String,
     pub reason: String,
 }
 

@@ -10,6 +10,7 @@ use subscript_typegpu_gen::registered_library;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ProgramCall {
     Creation,
+    BufferWrite,
     Push,
     Pop,
 }
@@ -136,6 +137,19 @@ fn visit_expr(
                 && matches!(args.as_slice(), [filter] if is_validation_filter(module, filter)) =>
             {
                 calls.push(ProgramCall::Push);
+            }
+            ExprKind::Call {
+                callee: Callee::Method { name, recv },
+                ..
+            } if name.source_name() == "writeBuffer"
+                && matches!(&recv.ty, Type::Class(id) if module.classes[id.0].name == "GPUQueue"
+                    && registered_library(module, &module.classes[id.0].pos.file) == Some("webgpu.ts"))
+                && matches!(
+                    calls.last(),
+                    Some(ProgramCall::Push | ProgramCall::BufferWrite)
+                ) =>
+            {
+                calls.push(ProgramCall::BufferWrite);
             }
             ExprKind::AsyncCall {
                 callee: AsyncCallee::Method { name, .. },
@@ -354,10 +368,16 @@ fn scope_failure(program: &Path) -> Option<String> {
         .filter(|call| **call == ProgramCall::Creation)
         .count();
     if creations == 0 {
-        return (!calls.is_empty()).then(|| {
-            format!(
-                "{program_name}: expected no validation scope without a creation call, found {calls:?}"
-            )
+        let valid = matches!(
+            calls.as_slice(),
+            [] | [
+                ProgramCall::Push,
+                ProgramCall::BufferWrite,
+                ProgramCall::Pop
+            ]
+        );
+        return (!valid).then(|| {
+            format!("{program_name}: expected no scope or one scoped buffer write, found {calls:?}")
         });
     }
     let valid = calls.first() == Some(&ProgramCall::Push)

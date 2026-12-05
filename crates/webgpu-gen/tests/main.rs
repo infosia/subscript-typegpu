@@ -43,3 +43,5 @@ mod rule_ids;
 mod support;
 #[path = "cases/typed_pair_red.rs"]
 mod typed_pair_red;
+#[path = "cases/write_buffer_range_red.rs"]
+mod write_buffer_range_red;

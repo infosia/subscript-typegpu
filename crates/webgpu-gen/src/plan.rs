@@ -477,6 +477,7 @@ pub(crate) enum Chunk {
     Label(LabelOp),
     BytePair(BytePairOp),
     TypedPair(TypedPairOp),
+    WriteBufferRange,
     Array(ArrayOp),
     MapAsync(MapAsyncOp),
     WriteTexture(WriteTextureOp),
@@ -722,6 +723,32 @@ pub(crate) fn build(yml: &Yml, policy: &Policy) -> Result<Plan, PolicyError> {
     }
     for row in &policy.typed_pairs {
         ledger.add(format!("typed-pair:{}", row.source));
+    }
+
+    let has_range_deviation = policy.api.as_ref().is_some_and(|api| {
+        api.deviations
+            .iter()
+            .any(|row| row.member == "GPUQueue.writeBuffer" && row.pattern == "write-buffer-range")
+    });
+    if let Some(range) = &policy.write_buffer_range {
+        if range.source != "queue.write_buffer" || range.reason.trim().is_empty() {
+            return Err(PolicyError::Invalid {
+                entry: "write_buffer_range".into(),
+                message: "expected source queue.write_buffer and a nonempty reason".into(),
+            });
+        }
+        if !has_range_deviation {
+            return Err(PolicyError::Invalid {
+                entry: "write_buffer_range".into(),
+                message: "requires the GPUQueue.writeBuffer range deviation".into(),
+            });
+        }
+        ledger.add(format!("range:{}", range.source));
+    } else if has_range_deviation {
+        return Err(PolicyError::Invalid {
+            entry: "GPUQueue.writeBuffer".into(),
+            message: "write-buffer-range requires the write_buffer_range policy row".into(),
+        });
     }
 
     if !policy.slice.objects.contains(&policy.slice.future_anchor) {
@@ -1013,6 +1040,14 @@ pub(crate) fn build(yml: &Yml, policy: &Policy) -> Result<Plan, PolicyError> {
                         yml, policy, object, function, typed,
                     )?));
                     ledger.consume(&format!("typed-pair:{}", typed.source));
+                }
+                if policy
+                    .write_buffer_range
+                    .as_ref()
+                    .is_some_and(|range| range.source == row.method)
+                {
+                    chunks.push(Chunk::WriteBufferRange);
+                    ledger.consume(&format!("range:{}", row.method));
                 }
             }
             "array" | "empty-array" => {

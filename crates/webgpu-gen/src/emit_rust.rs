@@ -459,7 +459,7 @@ pub(crate) fn render(
             Chunk::ShaderWgsl(op) => declarations.push_str(&shader_wgsl::rust_extern(op)),
             Chunk::Label(op) => declarations.push_str(&label::rust_extern(op)),
             Chunk::BytePair(op) => declarations.push_str(&byte_pair::rust_extern(op)),
-            Chunk::TypedPair(_) => {}
+            Chunk::TypedPair(_) | Chunk::WriteBufferRange => {}
             Chunk::Array(op) => declarations.push_str(&handle_array::rust_extern(op)?),
             Chunk::MapAsync(op) => declarations.push_str(&map_async::rust_extern(op)),
             Chunk::WriteTexture(op) => {
@@ -664,6 +664,10 @@ pub(crate) fn render(
             Chunk::BytePair(op) => {
                 out.push('\n');
                 out.push_str(&byte_pair::rust_export(op));
+            }
+            Chunk::WriteBufferRange => {
+                out.push('\n');
+                out.push_str(crate::patterns::write_buffer_range::RUST_EXPORT);
             }
             Chunk::TypedPair(op) => {
                 out.push('\n');

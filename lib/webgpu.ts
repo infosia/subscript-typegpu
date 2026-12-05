@@ -32,7 +32,7 @@
 // - GPUBuffer.mapAsync: the facade accepts explicit offset and size values and exposes mapping completion as Promise<boolean> while encapsulating future polling
 // - GPUBuffer.getMappedRange: ArrayBuffer and raw pointers are unavailable, so readMappedRange(offset, size) and writeMappedRange(offset, data) require explicit ranges. Failed reads return an empty u8[] indistinguishable from zero-size success
 // - GPUBuffer.readMappedRangeF32: the IDL spells this element type as Float32Array inside BufferSource, and subscript has no typed-array view. Offset counts bytes and count counts elements
-// - GPUQueue.writeBuffer: the facade accepts a complete byte array and drops IDL's dataOffset and size arguments
+// - GPUQueue.writeBuffer: J15 accepts byte arrays with dataOffset: u64 = 0 and size: u64 = WRITE_BUFFER_WHOLE_SIZE. An explicit maximum u64 size selects the rest of data, where JavaScript throws. JavaScript returns undefined and throws OperationError for a range outside data. This method returns a boolean and returns false without writing for an invalid source range.
 // - GPUQueue.writeBufferF32: the IDL spells this element type as Float32Array inside BufferSource, and subscript has no typed-array view. BufferOffset counts bytes and data length counts elements
 // - GPUQueue.onSubmittedWorkDone: the facade exposes completion status as Promise<boolean> while encapsulating future polling
 // - GPUAdapter.features: the IDL GPUSupportedFeatures setlike attribute becomes hasFeature(name). Without a set type or facade enumeration, callers lose the stable set object, iteration, size, and features.has(name) spelling
@@ -2409,6 +2409,8 @@ export class GPUBuffer {
   }
 }
 
+const WRITE_BUFFER_WHOLE_SIZE: u64 = 0xFFFFFFFFFFFFFFFF;
+
 export class GPUQueue {
   instance: SubscriptTypegpuInstance;
   queue: SubscriptTypegpuQueue;
@@ -2438,8 +2440,18 @@ export class GPUQueue {
     return status == 1;
   }
 
-  writeBuffer(buffer: GPUBuffer, bufferOffset: u64, data: u8[]): void {
-    subscript_typegpu_queue_write_buffer(this.queue, buffer.buffer, bufferOffset, data);
+  writeBuffer(
+    buffer: GPUBuffer, bufferOffset: u64, data: u8[],
+    dataOffset: u64 = 0, size: u64 = WRITE_BUFFER_WHOLE_SIZE,
+  ): boolean {
+    if (dataOffset == 0 && size == WRITE_BUFFER_WHOLE_SIZE) {
+      subscript_typegpu_queue_write_buffer(this.queue, buffer.buffer, bufferOffset, data);
+      return true;
+    }
+    const length: u64 = data.length as u64;
+    if (dataOffset > length) return false;
+    const count: u64 = size == WRITE_BUFFER_WHOLE_SIZE ? length - dataOffset : size;
+    return subscript_typegpu_queue_write_buffer_range(this.queue, buffer.buffer, bufferOffset, dataOffset, count, data) == 1;
   }
 
   // bufferOffset counts bytes; data length counts f32 elements.

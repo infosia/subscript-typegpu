@@ -140,6 +140,31 @@ letter with this block, so the pipelines area uses `PL`.
 - **A5 — Buffer state getters.** The size getter and the usage getter
   return `u64`. The map-state getter returns the pinned enum value
   per F16.
+- **A6 — The range write.** Rev 0, 2026-12-05. Source: a request of
+  2026-12-05 from a downstream renderer. It keeps one byte array per
+  record table and uploads only the changed records. The whole-array
+  export forces a new array and a copy for each write.
+  1. The facade has one export
+     `subscript_typegpu_queue_write_buffer_range(queue, buffer,
+     bufferOffset, dataOffset, size, dataCount, data) -> int32_t`.
+     `bufferOffset`, `dataOffset`, and `size` are `uint64_t` byte
+     counts. The F20 byte pair comes last. It has no `webgpu.yml`
+     counterpart, so one policy row with a reason creates it, as for
+     S3.
+  2. If a handle is null, if `dataCount` is not 0 and `data` is null,
+     or if `dataOffset + size` overflows or exceeds `dataCount`, the
+     export returns 2 (`WGPUStatus_Error`) and calls nothing. It never
+     reads outside the array.
+  3. Otherwise it calls `wgpuQueueWriteBuffer` with `data + dataOffset`
+     and `size`, and returns 1 (`WGPUStatus_Success`). The backend
+     validates the buffer side, for example the buffer range and the
+     alignment of 4. A violation there is a validation error of the
+     device, as for the whole-array export.
+  4. The whole-array export and its `f32` sibling stay unchanged.
+  Tests: a generator test rejects a row with another `source`, a row
+  without the `GPUQueue.writeBuffer` deviation row, and the deviation
+  row without the A6 row. b36 reaches the A6 range check and the
+  `checked_add` overflow check.
 
 ## 10. Textures
 

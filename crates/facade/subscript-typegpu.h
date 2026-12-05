@@ -1027,6 +1027,9 @@ void subscript_typegpu_queue_write_buffer(SubscriptTypegpuQueue queue, Subscript
 /* bufferOffsetBytes counts bytes; dataCount counts float elements. */
 void subscript_typegpu_queue_write_buffer_f32(SubscriptTypegpuQueue queue, SubscriptTypegpuBuffer buffer, uint64_t bufferOffsetBytes, size_t dataCount, const float* data);
 
+/* bufferOffset, dataOffset, and size count bytes. Returns 1 on success and 2 for an invalid source range. */
+int32_t subscript_typegpu_queue_write_buffer_range(SubscriptTypegpuQueue queue, SubscriptTypegpuBuffer buffer, uint64_t bufferOffset, uint64_t dataOffset, uint64_t size, size_t dataCount, const uint8_t* data);
+
 void subscript_typegpu_queue_write_texture(SubscriptTypegpuQueue queue, const SubscriptTypegpuTexelCopyTextureInfo* dst, const SubscriptTypegpuTexelCopyBufferLayout* layout, const SubscriptTypegpuExtent3D* extent, size_t dataCount, const uint8_t* data);
 
 void subscript_typegpu_queue_set_label(SubscriptTypegpuQueue queue, SubscriptTypegpuStringView label);

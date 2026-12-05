@@ -27,7 +27,7 @@ mod window;
 
 // Re-pin with specs/subscript-typegpu-project-plan.md section 5,
 // "The substrate generator".
-const FACADE_EXPORT_COUNT: usize = 157;
+const FACADE_EXPORT_COUNT: usize = 158;
 
 fn repository_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

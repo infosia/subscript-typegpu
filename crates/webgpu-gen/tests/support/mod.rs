@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::sync::{Once, OnceLock};
 
-fn repo_file(relative: &str) -> String {
+pub(crate) fn repo_file(relative: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(2)

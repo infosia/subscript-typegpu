@@ -1,7 +1,8 @@
 # Block: API layer (J-rules)
 
 P0 contract. Rev 0, 2026-08-22. Rev 1 (the host-owned device caches its
-queue, `GPUDeviceCreation`), 2026-10-30. These rules come from the proof of
+queue, `GPUDeviceCreation`), 2026-10-30. Rev 2 (J15: the range form of
+`writeBuffer`), 2026-12-05. These rules come from the proof of
 concept at <https://github.com/infosia/subscript-gpu>, restated as
 first-party rules. The API generator, the `[api]` policy section, and
 `lib/webgpu.ts` cite them by id.
@@ -79,3 +80,46 @@ carried a slice name carries an area name instead:
 Q32, Q33, R11, R16, R19, and every other Q- or R-id name a subscript
 language feature or a subscript change request. They resolve in the
 subscript repository.
+
+## 5. Queue writes
+
+- **J15 — `writeBuffer` takes an optional source range.** Rev 0,
+  2026-12-05. The WebGPU method is
+  `writeBuffer(buffer, bufferOffset, data, dataOffset?, size?)`. For a
+  byte array, `dataOffset` and `size` count bytes.
+  1. The API method is
+     `writeBuffer(buffer: GPUBuffer, bufferOffset: u64, data: u8[], dataOffset: u64 = 0, size: u64 = <whole>): boolean`.
+     `<whole>` is the largest `u64` value, spelled as one named
+     constant of `lib/webgpu.ts`. It stands for an absent `size`, as
+     `WGPU_WHOLE_SIZE` does in webgpu.h. It never crosses the facade
+     (F15). The subscript checker rejects the two other spellings:
+     `dataOffset?: u64` with S012, and `u64 | null` with S011 ("unions
+     are limited to `Ref | null`"). The method keeps no state between
+     calls.
+  2. If `dataOffset` is 0 and `size` is `<whole>`, the method calls
+     the whole-array export and returns `true`. The bytes that reach
+     the backend do not change. An explicit `dataOffset` of 0 has the
+     meaning of an absent one, so no other check is necessary.
+  3. Otherwise, if `dataOffset` exceeds `data.length`, the method
+     returns `false` and calls nothing. A `size` of `<whole>` becomes
+     `data.length - dataOffset`. Then the method calls the A6 export
+     and returns whether the status is 1.
+  4. The method makes no copy of `data`.
+  5. The deviation row of `GPUQueue.writeBuffer` states the
+     differences from JavaScript. JavaScript throws an
+     `OperationError` for a range outside `data`, and this method
+     returns `false` and writes nothing. JavaScript returns
+     `undefined`, and this method returns a `boolean`. An explicit
+     `size` equal to `<whole>` means "the rest of `data`", where
+     JavaScript throws.
+  Tests: `programs/b36-write-buffer-range.ts` runs headless under dev
+  and ship. A storage buffer holds three 16-byte records, each
+  `(9, 9, 9, 9)`. A byte array holds `(1, 2, 3, 4)`, `(5, 6, 7, 8)`,
+  and `(10, 11, 12, 13)`. After `writeBuffer(buffer, 16, bytes, 16, 32)`,
+  a copy readback prints `(9, 9, 9, 9)`, `(5, 6, 7, 8)`,
+  `(10, 11, 12, 13)`. The program also prints the result of a
+  four-argument call, of a range outside the array (`false`, buffer
+  unchanged), and of a range outside the buffer (the validation error
+  of an error scope). `programs/x33-live-write-buffer-range.ts` runs
+  the first case on a device and reads the records back through a
+  compute kernel.

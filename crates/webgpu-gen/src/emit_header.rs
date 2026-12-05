@@ -201,6 +201,10 @@ pub(crate) fn render(
             Chunk::BytePair(op) => {
                 chunks.push(vec![Item::new(None, byte_pair::c_decl(op))]);
             }
+            Chunk::WriteBufferRange => chunks.push(vec![Item::new(
+                Some(line_comment("bufferOffset, dataOffset, and size count bytes. Returns 1 on success and 2 for an invalid source range.")),
+                crate::patterns::write_buffer_range::C_DECL.to_owned(),
+            )]),
             Chunk::TypedPair(op) => {
                 chunks.push(vec![Item::new(
                     Some(typed_pair::c_comment(op)),

@@ -1144,6 +1144,22 @@ Exit:
 - a recorded red for the T29 golden test;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P30 — the range form of `writeBuffer` (after P29)
+
+`writeBuffer` uploads a whole byte array. A renderer that keeps one
+array per record table must copy each changed range into a new array.
+`facade-generator.md` A6 and `api-layer.md` J15 are the contract. The
+record is `specs/tracking/p30-write-buffer-range.md`.
+
+Exit:
+
+- gate-green, with b36 and the J15 and A6 tests as the change in the
+  count;
+- `tools/live.sh` green with x33;
+- a recorded red: b36 against the three-argument `writeBuffer`;
+- a recorded red for each A6 policy rejection of the generator;
+- a phase review with no open CRITICAL or MAJOR.
+
 ### U0–U4 — the immediate-mode GUI (branch `imgui`, after P16)
 
 Owner decision 2026-09-05: an immediate-mode GUI authored in

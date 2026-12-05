@@ -290,6 +290,10 @@ method = "buffer.write_mapped_range"
 pattern = "byte-pair"
 reason = "F20 reorders webgpu.h's size-last bytes to dataCount/data"
 
+[write_buffer_range]
+source = "queue.write_buffer"
+reason = "A6 uploads a byte range of an existing array without copying changed records"
+
 [[typed_pairs]]
 source = "queue.write_buffer"
 element = "float"
@@ -2181,10 +2185,8 @@ reason = "the IDL spells this element type as Float32Array inside BufferSource, 
 
 [[api.deviations]]
 member = "GPUQueue.writeBuffer"
-pattern = "operation"
-drop_arguments = ["dataOffset", "size"]
-boundary_arguments = ["data=data"]
-reason = "the facade accepts a complete byte array and drops IDL's dataOffset and size arguments"
+pattern = "write-buffer-range"
+reason = "J15 accepts byte arrays with dataOffset: u64 = 0 and size: u64 = WRITE_BUFFER_WHOLE_SIZE. An explicit maximum u64 size selects the rest of data, where JavaScript throws. JavaScript returns undefined and throws OperationError for a range outside data. This method returns a boolean and returns false without writing for an invalid source range."
 
 [[api.deviations]]
 member = "GPUQueue.writeBufferF32"

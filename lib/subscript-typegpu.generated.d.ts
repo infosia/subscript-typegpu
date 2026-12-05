@@ -87,6 +87,7 @@
 // @subscript-c-scalar-pair function="subscript_typegpu_queue_submit" parameter="commands" element="SubscriptTypegpuCommandBuffer" const=true
 // @subscript-c-scalar-pair function="subscript_typegpu_queue_write_buffer" parameter="data" element="uint8_t" const=true
 // @subscript-c-scalar-pair function="subscript_typegpu_queue_write_buffer_f32" parameter="data" element="float" const=true
+// @subscript-c-scalar-pair function="subscript_typegpu_queue_write_buffer_range" parameter="data" element="uint8_t" const=true
 // @subscript-c-scalar-pair function="subscript_typegpu_queue_write_texture" parameter="data" element="uint8_t" const=true
 // @subscript-c-parameter function="subscript_typegpu_queue_write_texture" parameter="dst" const=true
 // @subscript-c-parameter function="subscript_typegpu_queue_write_texture" parameter="layout" const=true
@@ -744,6 +745,7 @@ declare function subscript_typegpu_queue_submit(queue: SubscriptTypegpuQueue, co
 declare function subscript_typegpu_queue_on_submitted_work_done(instance: SubscriptTypegpuInstance, queue: SubscriptTypegpuQueue): SubscriptTypegpuFutureId;
 declare function subscript_typegpu_queue_write_buffer(queue: SubscriptTypegpuQueue, buffer: SubscriptTypegpuBuffer, bufferOffset: u64, data: u8[]): void;
 declare function subscript_typegpu_queue_write_buffer_f32(queue: SubscriptTypegpuQueue, buffer: SubscriptTypegpuBuffer, bufferOffsetBytes: u64, data: f32[]): void;
+declare function subscript_typegpu_queue_write_buffer_range(queue: SubscriptTypegpuQueue, buffer: SubscriptTypegpuBuffer, bufferOffset: u64, dataOffset: u64, size: u64, data: u8[]): i32;
 declare function subscript_typegpu_queue_write_texture(queue: SubscriptTypegpuQueue, dst: SubscriptTypegpuTexelCopyTextureInfo | null, layout: SubscriptTypegpuTexelCopyBufferLayout | null, extent: SubscriptTypegpuExtent3D | null, data: u8[]): void;
 declare function subscript_typegpu_queue_set_label(queue: SubscriptTypegpuQueue, label: string): void;
 declare function subscript_typegpu_buffer_map_async(buffer: SubscriptTypegpuBuffer, mode: SubscriptTypegpuMapMode, offset: u64, size: u64): SubscriptTypegpuFutureId;
