@@ -1173,6 +1173,24 @@ Exit:
 - a recorded red: the new b36 golden against the Rev 0 method;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P32 — a library directory that two entry directories share (after P31)
+
+A downstream renderer keeps its library modules in `lib/` and its
+entries in `fixtures/` and `app/`. LB5 Rev 2 keyed the registered
+modules in the entry's directory, so `lib/` had no path to them that
+was correct for both entries. `library.md` LB5 Rev 3 lets the caller
+name the directory of the registered modules. The record is
+`specs/tracking/p32-shared-library.md`.
+
+Exit:
+
+- gate-green, with the LB5 Rev 3 tests as the change in the count;
+- `tools/live.sh` green with the two shared-library entries;
+- each program of this repository gives its golden with no module
+  directory named;
+- a recorded red: the two entries against Rev 2;
+- a phase review with no open CRITICAL or MAJOR.
+
 ### U0–U4 — the immediate-mode GUI (branch `imgui`, after P16)
 
 Owner decision 2026-09-05: an immediate-mode GUI authored in

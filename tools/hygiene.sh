@@ -62,7 +62,7 @@ while IFS= read -r file; do
 
     pattern=$forbidden_paths
     case "$file" in
-        programs/*.ts)
+        programs/*.ts|crates/harness/tests/fixtures/shared-library/*.ts)
             pattern=$local_paths
             if grep -Ev "$relative_import" "$file" | grep -Eq '\.\./\.\.'; then
                 echo "hygiene: forbidden parent segments in $file" >&2

@@ -581,17 +581,20 @@ fn ship_facade_library() -> Result<NativeLibrary, String> {
 ///
 /// Returns a rejection that carries the rendered diagnostics when a check or the generation
 /// fails.
-fn prepare_program(program: &Path) -> Result<Vec<SourceFile>, ProgramLoadError> {
-    let mut files =
-        subscript_typegpu_gen::load_program_files(&repository_root().join("lib"), program)
-            .map_err(|error| match error {
-                subscript_typegpu_gen::LibraryLoadError::Read(message) => {
-                    ProgramLoadError::message(message)
-                }
-                subscript_typegpu_gen::LibraryLoadError::Parse { file, diagnostics } => {
-                    ProgramLoadError::rejected(&[file], diagnostics)
-                }
-            })?;
+fn prepare_program(program: &Path, modules: &Path) -> Result<Vec<SourceFile>, ProgramLoadError> {
+    let mut files = subscript_typegpu_gen::load_program_files_in(
+        &repository_root().join("lib"),
+        program,
+        modules,
+    )
+    .map_err(|error| match error {
+        subscript_typegpu_gen::LibraryLoadError::Read(message) => {
+            ProgramLoadError::message(message)
+        }
+        subscript_typegpu_gen::LibraryLoadError::Parse { file, diagnostics } => {
+            ProgramLoadError::rejected(&[file], diagnostics)
+        }
+    })?;
     let support = subscript_typegpu_gen::program_support(&files)
         .map_err(|diagnostics| ProgramLoadError::rejected(&files, diagnostics))?;
     files.extend(support);
@@ -600,7 +603,16 @@ fn prepare_program(program: &Path) -> Result<Vec<SourceFile>, ProgramLoadError> 
 
 /// Loads the library and application modules, the entry, and its generated support module.
 pub fn program_files(program: &Path) -> Result<Vec<SourceFile>, String> {
-    prepare_program(program).map_err(|error| error.to_string())
+    program_files_in(program, subscript_typegpu_gen::entry_directory(program))
+}
+
+/// Returns the sources and generated support for `program` with registered modules at `modules`.
+///
+/// # Errors
+///
+/// Returns a load error or rendered diagnostics if the program or its dependencies are rejected.
+pub fn program_files_in(program: &Path, modules: &Path) -> Result<Vec<SourceFile>, String> {
+    prepare_program(program, modules).map_err(|error| error.to_string())
 }
 
 /// Returns the WGSL files of [`subscript_typegpu_gen::generate_files`] for one program.
@@ -610,15 +622,29 @@ pub fn program_files(program: &Path) -> Result<Vec<SourceFile>, String> {
 /// [`run_on_compiler_stack`]. If the load, generation, or check fails, returns the error text of
 /// `generate_files`.
 pub fn generated_wgsl(program: &Path) -> Result<Vec<(PathBuf, String)>, String> {
-    Ok(subscript_typegpu_gen::generate_files(&repository_root().join("lib"), program)?.wgsl)
+    generated_wgsl_in(program, subscript_typegpu_gen::entry_directory(program))
+}
+
+/// Returns the relative WGSL paths and shader sources of `program` with registered modules at
+/// `modules`. Call on the compiler stack.
+///
+/// # Errors
+///
+/// Returns an error if loading, checking, or shader generation fails.
+pub fn generated_wgsl_in(program: &Path, modules: &Path) -> Result<Vec<(PathBuf, String)>, String> {
+    Ok(
+        subscript_typegpu_gen::generate_files_in(&repository_root().join("lib"), program, modules)?
+            .wgsl,
+    )
 }
 
 /// Compiles one program into a development session against `library`.
 fn load_program_with_library(
     program: &Path,
+    modules: &Path,
     library: NativeLibrary,
 ) -> Result<ReloadSession, ProgramLoadError> {
-    load_program_with_exports_and_library(program, library).map(|(session, _)| session)
+    load_program_with_exports_and_library(program, modules, library).map(|(session, _)| session)
 }
 
 /// Compiles one program and returns the session with the host entry names of the program.
@@ -627,9 +653,10 @@ fn load_program_with_library(
 /// entry module, declares. A library export never appears.
 fn load_program_with_exports_and_library(
     program: &Path,
+    modules: &Path,
     library: NativeLibrary,
 ) -> Result<(ReloadSession, Vec<String>), ProgramLoadError> {
-    let files = prepare_program(program)?;
+    let files = prepare_program(program, modules)?;
     let module = subscript_compiler::check_program(&files)
         .map_err(|diagnostics| ProgramLoadError::rejected(&files, diagnostics))?;
     // The result lists the entries in export order, which is their source order.
@@ -647,14 +674,35 @@ fn load_program_with_exports_and_library(
 
 /// Generates, checks, and compiles one program into a development session.
 pub fn load_program(program: &Path) -> Result<ReloadSession, ProgramLoadError> {
-    load_program_with_library(program, facade_library())
+    load_program_in(program, subscript_typegpu_gen::entry_directory(program))
+}
+
+/// Compiles `program` with registered modules at `modules` and returns its development session.
+///
+/// # Errors
+///
+/// Reports source-loading, generator, checker, and JIT errors.
+pub fn load_program_in(program: &Path, modules: &Path) -> Result<ReloadSession, ProgramLoadError> {
+    load_program_with_library(program, modules, facade_library())
 }
 
 /// Loads a development session and returns its checked entry function names.
 pub fn load_program_with_exports(
     program: &Path,
 ) -> Result<(ReloadSession, Vec<String>), ProgramLoadError> {
-    load_program_with_exports_and_library(program, facade_library())
+    load_program_with_exports_in(program, subscript_typegpu_gen::entry_directory(program))
+}
+
+/// Compiles `program` with registered modules at `modules` and returns its session and host exports.
+///
+/// # Errors
+///
+/// Reports source-loading, generator, checker, and JIT errors.
+pub fn load_program_with_exports_in(
+    program: &Path,
+    modules: &Path,
+) -> Result<(ReloadSession, Vec<String>), ProgramLoadError> {
+    load_program_with_exports_and_library(program, modules, facade_library())
 }
 
 /// Calls `main`, steps the session until no async work is pending, and returns the raw output.
@@ -716,13 +764,34 @@ pub fn ship_link_inputs() -> Result<Vec<String>, String> {
 
 /// Runs one program through the development JIT.
 pub fn run_dev(program: &Path) -> Result<Vec<u8>, String> {
-    run_session(load_program(program).map_err(|error| error.to_string())?)
+    run_dev_in(program, subscript_typegpu_gen::entry_directory(program))
+}
+
+/// Runs `program` on the development tier with registered modules at `modules` and returns stdout.
+///
+/// # Errors
+///
+/// Returns a load, compilation, or execution error if the program cannot finish.
+pub fn run_dev_in(program: &Path, modules: &Path) -> Result<Vec<u8>, String> {
+    run_session(load_program_in(program, modules).map_err(|error| error.to_string())?)
 }
 
 /// Runs one program through the development JIT and returns the facade exports reached.
 pub fn run_dev_with_coverage(program: &Path) -> Result<(Vec<u8>, Vec<String>), String> {
+    run_dev_with_coverage_in(program, subscript_typegpu_gen::entry_directory(program))
+}
+
+/// Runs `program` with registered modules at `modules` and returns stdout and the facade exports called.
+///
+/// # Errors
+///
+/// Reports failures from coverage collection, loading, compilation, or execution.
+pub fn run_dev_with_coverage_in(
+    program: &Path,
+    modules: &Path,
+) -> Result<(Vec<u8>, Vec<String>), String> {
     coverage_reset()?;
-    let session = load_program_with_library(program, facade_counting_library())
+    let session = load_program_with_library(program, modules, facade_counting_library())
         .map_err(|error| error.to_string())?;
     let bytes = run_session(session)?;
     Ok((bytes, coverage_reached()?))
@@ -746,9 +815,22 @@ fn check_runtime_staticlib(value: Option<&OsStr>) -> Result<(), String> {
 /// Before each call, `SUBSCRIPT_RUNTIME_STATICLIB` must name the path from [`ensure_runtime_staticlib`].
 /// If the variable is absent or empty, this function returns an error before code generation.
 pub fn run_ship(program: &Path) -> Result<Vec<u8>, String> {
+    run_ship_in(program, subscript_typegpu_gen::entry_directory(program))
+}
+
+/// Compiles and runs `program` on the ship tier with registered modules at `modules` and returns stdout.
+/// Set `SUBSCRIPT_RUNTIME_STATICLIB` to the path from [`ensure_runtime_staticlib`].
+///
+/// # Errors
+///
+/// Reports missing runtime configuration, source-loading, compilation, linking, or execution errors.
+pub fn run_ship_in(program: &Path, modules: &Path) -> Result<Vec<u8>, String> {
     check_runtime_staticlib(std::env::var_os(RUNTIME_STATICLIB_ENV).as_deref())?;
-    run_c_aot_with_native_libraries(&program_files(program)?, &[ship_facade_library()?])
-        .map_err(|error| error.to_string())
+    run_c_aot_with_native_libraries(
+        &program_files_in(program, modules)?,
+        &[ship_facade_library()?],
+    )
+    .map_err(|error| error.to_string())
 }
 
 /// Returns the existing backend shared library named by the process environment.

@@ -22,7 +22,10 @@ mod schema;
 mod shell;
 
 /// `load_program_files` and its library loader `read_libraries` report failures through `LibraryLoadError`.
-pub use library::{load_program_files, registered_library, support_module_key, LibraryLoadError};
+pub use library::{
+    entry_directory, load_program_files, load_program_files_in, registered_library,
+    support_module_key, LibraryLoadError,
+};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -178,9 +181,8 @@ impl Generated {
 
 /// The files that the generator produces for one program.
 ///
-/// Each path is relative to the module root of the program. The module root is the directory
-/// of the program. If an import key that starts with `..` reaches a file outside that directory,
-/// the root moves up. To compare a file with a committed file, join its path onto the module root.
+/// Paths are relative to the module root shared by the entry, the registered modules, and
+/// the reachable application sources (LB5).
 #[derive(Debug)]
 pub struct GeneratedFiles {
     /// The support modules in the order of [`Generated::support_files`]: the application support
@@ -202,7 +204,22 @@ pub struct GeneratedFiles {
 /// If the load fails, returns the load error text. If generation or the check fails, returns
 /// the rendered diagnostics.
 pub fn generate_files(library: &Path, program: &Path) -> Result<GeneratedFiles, String> {
-    let mut files = load_program_files(library, program).map_err(|error| error.to_string())?;
+    generate_files_in(library, program, entry_directory(program))
+}
+
+/// Returns the checked support and WGSL files for `program`. The sources in `library`
+/// supply the registered modules at `modules`. Output paths are relative to the module root.
+///
+/// # Errors
+///
+/// Returns a load error or rendered diagnostics if loading, generation, or checking fails.
+pub fn generate_files_in(
+    library: &Path,
+    program: &Path,
+    modules: &Path,
+) -> Result<GeneratedFiles, String> {
+    let mut files =
+        load_program_files_in(library, program, modules).map_err(|error| error.to_string())?;
     let entry = files.last().ok_or("missing program entry")?;
     let stem = module_key(&entry.name);
     let generated = generate(&files)
@@ -357,17 +374,25 @@ fn discovery_options(files: &[SourceFile]) -> Result<(String, CheckOptions), Vec
         .filter(|file| !file.dts && file.name.ends_with(".ts"))
         .map(|file| (file, module_key(&file.name)))
         .collect::<Vec<_>>();
+    let mirror_prefix = files
+        .iter()
+        .filter(|file| file.dts)
+        .find_map(|file| library::mirror_prefix(&file.name));
     let explicit = ordinary.iter().find(|(file, _)| file.entry);
     let entry = explicit.or_else(|| {
-        ordinary
-            .iter()
-            .find(|(_, key)| library::registered(library::directory_prefix(key), key).is_none())
+        ordinary.iter().find(|(_, key)| {
+            library::registered(
+                mirror_prefix.unwrap_or_else(|| library::directory_prefix(key)),
+                key,
+            )
+            .is_none()
+        })
     });
     let mut options = CheckOptions::default();
     let Some((_, entry)) = entry else {
         return Ok((String::new(), options));
     };
-    let prefix = library::directory_prefix(entry);
+    let prefix = mirror_prefix.unwrap_or_else(|| library::directory_prefix(entry));
     for (file, key) in &ordinary {
         if library::registered(prefix, key).is_some() {
             continue;
@@ -795,6 +820,8 @@ fn generate_checked(entry: &str, module: Module) -> Result<Generated, Vec<Diagno
     let mut application_support = BTreeMap::new();
     let mut support_module = String::new();
     let mut missing = Vec::new();
+    let module_prefix =
+        library::checked_mirror_prefix(&module).unwrap_or_else(|| library::directory_prefix(entry));
     for owner in declarations.into_keys() {
         let compute = pipeline_definitions
             .iter()
@@ -815,7 +842,7 @@ fn generate_checked(entry: &str, module: Module) -> Result<Generated, Vec<Diagno
             &wgsl_structs,
             &compute,
             &render,
-            &library::relative_library_prefix(&owner, entry),
+            &library::relative_library_prefix(&owner, module_prefix),
             |name| {
                 owner == entry
                     || imported

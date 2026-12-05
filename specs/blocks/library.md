@@ -4,7 +4,8 @@ P15 contract. Rev 0, 2026-09-01. Rev 1 (LB1, LB3: the ui module),
 2026-09-05. Rev 2 (LB1: import-reachable loading), 2026-09-05. Rev 3
 (LB5: application modules), 2026-11-23. Rev 4 (LB5 Rev 1: one
 flat directory), 2026-11-23. Rev 5 (LB5 Rev 2: module paths), 2026-11-23. Rev 6 (LB6: pipeline
-declarations in application modules), 2026-12-04. Plan §8 P10 slice 2, §8 P15, and §8 U1 govern the
+declarations in application modules), 2026-12-04. Rev 7 (LB5 Rev 3:
+the caller names the module directory), 2026-12-05. Plan §8 P10 slice 2, §8 P15, and §8 U1 govern the
 module set. Kernel-subset rules are `kernel.md`
 (K-rules).
 
@@ -24,7 +25,7 @@ module set. Kernel-subset rules are `kernel.md`
   existed. Measured cause (U2, `specs/tracking/build-time.md`): with
   every module loaded, the ui module doubled the per-program compile
   on both tiers.
-- **LB5 — Application modules load from disk.** Rev 2, 2026-11-23.
+- **LB5 — Application modules load from disk.** Rev 3, 2026-12-05.
   An application module is a source file that the program reaches
   through a relative import and that is not a registered module.
   The loaders (the harness and the generator) collect the
@@ -44,19 +45,55 @@ module set. Kernel-subset rules are `kernel.md`
      walk ends, no key starts with `..`. This is the root rule of
      subscript §354 rule 8, so `subscript run` and these loaders give
      one program the same names.
-  3. **The entry's directory.** Let `<dir>` be the entry's directory
-     relative to the root, with a trailing `/`, or empty when the root
-     is the entry's directory. The entry's name is `<dir><stem>.ts`.
-     The registered modules (LB1) and the entry's support module sit
-     in the entry's directory: the key of a registered module is
-     `<dir>` followed by its `LIBRARY_ORDER` name without `.ts`, and
-     the support key is `<dir><stem>.typegpu`. A resolved key equal
-     to one of these keys never reads the disk. The registered module
-     wins over a file with the same key. A file in another directory
-     reaches them through the path to the entry's directory, for
-     example `../typegpu` from `world/chunk.ts` when the entry is
-     `main.ts`. Every check that identifies a registered module or the
-     support module compares these keys.
+  3. **The module directory.** Rev 3, 2026-12-05. A loader takes an
+     optional module directory `M`, a directory on disk. If the caller
+     names no `M`, `M` is the entry's directory. If `M` is not a
+     directory, the loader returns an error that names it. The
+     registered modules (LB1) sit in `M`. The loader canonicalizes
+     `M` and the entry's directory. If `M` is outside the entry's
+     tree, the keys hold the path from their deepest common
+     ancestor.
+     - The walk of rule 2 starts at the deepest directory that holds
+       both the entry's directory and `M`. Then the root moves up by
+       rule 2.
+     - Let `<m>` be `M` relative to the root, and `<dir>` the entry's
+       directory relative to the root. Each has a trailing `/`, or is
+       empty when it is the root. The entry's name is `<dir><stem>.ts`.
+     - The key of a registered module is `<m>` followed by its
+       `LIBRARY_ORDER` name without `.ts`. The support key of the
+       entry is `<dir><stem>.typegpu`.
+     - A resolved key equal to one of these keys never reads the
+       disk. The registered module wins over a file with the same key.
+       Every check that identifies a registered module or the support
+       module compares these keys.
+     - Each file reaches the registered modules through the path from
+       its own directory to `M`. For example, if `M` is the parent of
+       `lib`, `lib/unlit.ts` writes `../typegpu`, and `lib/a/n.ts`
+       writes two parent segments before `typegpu`. The path depends on the location of the
+       file and on `M` only. An import that moves the root changes the
+       prefix of each key, not a specifier.
+     - If the caller names no `M`, the keys are the keys of Rev 2. No
+       program of this repository changes.
+     - Rev 2 put the registered modules in the entry's directory. A
+       library directory that two entry directories share then had no
+       path to them that was correct for both. The source is a
+       downstream request of 2026-12-05. subscript declined a bare specifier
+       (`language-request.md`), because the host selects the name of
+       each file (subscript §354.4 item 2). A key at the root of rule
+       2 does not meet the request, because that root moves with the
+       imports of the program.
+  3a. **The inputs.** Each public loader that takes a program path has
+     a sibling with the suffix `_in` that also takes `M`:
+     `subscript_typegpu_gen::load_program_files_in` and
+     `generate_files_in`, and the harness functions `program_files_in`,
+     `generated_wgsl_in`, `load_program_in`,
+     `load_program_with_exports_in`, `run_dev_in`,
+     `run_dev_with_coverage_in`, and `run_ship_in`.
+     `subscript_typegpu_gen::entry_directory` returns the directory of
+     an entry path, or `.` for a bare file name. The function with no suffix calls its sibling with
+     the entry's directory. The generator CLI and the harness binary
+     take `--modules <dir>`. The window host takes the same option
+     where it takes a program path.
   4. A specifier that is not relative, a key whose file does not
      exist, or a key that names a directory adds no file. The
      compiler then reports S100 at the import site.
@@ -114,6 +151,39 @@ module set. Kernel-subset rules are `kernel.md`
   pipeline. K14 reds cover an entry helper and a module helper with
   one name, and an alias that equals another WGSL name.
 
+  Rev 3 tests. The fixture directory
+  `crates/harness/tests/fixtures/shared-library` is `M` for each test
+  below. It holds `lib/unlit.ts`, `lib/a/n.ts`, `fixtures/x.ts`,
+  `app/main.ts`, `app/bare.ts`, `app/missing.ts`, and a file
+  `typegpu.ts` that does not check. `lib/unlit.ts` imports
+  `../typegpu`, `../typegpu-types`, and `../webgpu`. It declares one
+  `@ValueType` record and one render pipeline (LB6) that draws a quad.
+  `lib/a/n.ts` imports `typegpu-types` through two parent segments. Each of `fixtures/x.ts`
+  and `app/main.ts` imports `../lib/unlit`, `../lib/a/n`, and
+  `../typegpu`. `app/bare.ts` imports only `../typegpu`.
+  `app/missing.ts` imports `../lib/missing`.
+  1. A headless test: for each entry, `program_files_in` gives the
+     keys `lib/unlit.ts` and `lib/a/n.ts` and the registered keys with
+     no prefix. Each entry, `app/bare.ts` included, compiles in the
+     development tier. The registered module wins over `typegpu.ts`.
+  2. A headless test: `generated_wgsl_in` gives the same relative
+     paths and the same bytes for the two entries. `generate_files_in`
+     gives the same support module of `lib/unlit.ts` for the two
+     entries, and that module imports `../typegpu`.
+  3. A headless test: `app/missing.ts` fails with S100 at the import
+     site, and the diagnostic names `../lib/missing`.
+  4. A headless test: a missing `M` gives the loader error that names
+     it.
+  5. The live test runs `fixtures/x.ts` and `app/main.ts` with `M`
+     under dev and ship. Each reads back the drawn pixels and prints
+     `PASS` when they match.
+  6. Each function and option of rule 3a has a direct test.
+  7. Red at Rev 2, measured. `../typegpu` from an entry resolves to
+     the file `typegpu.ts` of the fixture, so the Rev 2 loader reads
+     it as an application module and reports its type error. Without
+     that file, each entry fails with S100 at `../typegpu` in
+     `lib/unlit.ts`.
+
   Rev 1 measurement (2026-11-23, subscript `31e14f1c`): the checker
   keyed a module by its base name, so `./sub/a` was S100 and the
   importer's directory was not read. Rev 1 loaded `./<name>` files
@@ -168,7 +238,7 @@ module set. Kernel-subset rules are `kernel.md`
      `<Layout>Resources` class.
   8. **The support module's imports.** A support module imports the
      registered modules through the relative path from the directory
-     of its key to the entry's directory. The resolver
+     of its key to the module directory (LB5 Rev 3 rule 3). The resolver
      (`resolve_module_specifier`) gives the LB5 rule 3 key for each
      path.
   9. **Files.** The WGSL golden of the declaration `<name>` in the

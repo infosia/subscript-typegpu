@@ -41,8 +41,8 @@ fn live_programs() -> Vec<PathBuf> {
     programs
 }
 
-fn run_dev(program: &Path) -> String {
-    let files = subscript_typegpu_harness::program_files(program)
+fn run_dev(program: &Path, modules: &Path) -> String {
+    let files = subscript_typegpu_harness::program_files_in(program, modules)
         .unwrap_or_else(|error| panic!("load {}: {error}", program.display()));
     let libraries = [subscript_typegpu_harness::facade_library()];
     let mut session = ReloadSession::new_with_native_libraries(&files, &libraries)
@@ -72,10 +72,12 @@ fn ship_output(program: &Path, output: Output) -> String {
         .unwrap_or_else(|error| panic!("{} ship output is not UTF-8: {error}", program.display()))
 }
 
-fn run_ship(program: &Path) -> String {
+fn run_ship(program: &Path, modules: &Path) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_subscript-typegpu-harness"))
         .arg("ship")
         .arg(program)
+        .arg("--modules")
+        .arg(modules)
         .output()
         .unwrap_or_else(|error| panic!("spawn {} ship: {error}", program.display()));
     ship_output(program, output)
@@ -106,10 +108,16 @@ fn live_tool_removes_the_default_backend_request() {
 fn every_x_program_passes_on_a_real_adapter() {
     let programs = live_programs();
     assert!(!programs.is_empty(), "no live programs");
-    for program in programs {
-        let dev = run_dev(&program);
+    let modules = crate::library::shared_library();
+    let suite = programs.into_iter().map(|program| {
+        let modules = subscript_typegpu_gen::entry_directory(&program).to_owned();
+        (program, modules)
+    });
+    let shared = crate::library::DRAW_ENTRIES.map(|name| (modules.join(name), modules.clone()));
+    for (program, modules) in suite.chain(shared) {
+        let dev = run_dev(&program, &modules);
         assert_pass(&program, "dev", &dev);
-        let ship = run_ship(&program);
+        let ship = run_ship(&program, &modules);
         assert_pass(&program, "ship", &ship);
     }
 }

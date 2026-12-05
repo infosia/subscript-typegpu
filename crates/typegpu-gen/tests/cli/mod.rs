@@ -169,3 +169,28 @@ fn entry_without_ts_suffix_reports_usage() {
     assert_eq!(result.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&result.stderr).starts_with("usage:"));
 }
+
+#[test]
+fn module_directory_cli_option() {
+    let root = support::root();
+    let modules = root.join("crates/harness/tests/fixtures/shared-library");
+    let output = TempDir::new("cli-modules");
+    let result = Command::new(env!("CARGO_BIN_EXE_subscript-typegpu-gen"))
+        .arg("gen")
+        .arg(modules.join("app/main.ts"))
+        .arg("--lib")
+        .arg(root.join("lib"))
+        .arg("-o")
+        .arg(&output.0)
+        .arg("--modules")
+        .arg(&modules)
+        .output()
+        .expect("generate with module directory");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(output.0.join("lib/unlit.surface.wgsl").is_file());
+    assert!(support::read(&output.0.join("lib/unlit.typegpu.ts")).contains("from \"../typegpu\""));
+}

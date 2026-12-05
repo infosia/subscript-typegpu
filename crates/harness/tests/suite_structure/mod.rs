@@ -53,15 +53,15 @@ fn every_suite_module_is_reached_by_its_program() {
 }
 
 /// Resolves suite imports with the same module keys as the compiler (T25).
-fn check_import_paths(source: &SourceFile) -> Result<(), String> {
+fn check_import_paths(source: &SourceFile, directory: &str) -> Result<(), String> {
     let imports = parse_import_specifiers(source).map_err(|errors| {
         subscript_compiler::render_diagnostics(std::slice::from_ref(source), &errors)
     })?;
     for specifier in imports {
         if let Some(key) = resolve_module_specifier(&source.name, &specifier) {
-            if !key.starts_with("programs/") {
+            if !key.starts_with(directory) {
                 return Err(format!(
-                    "{}: import leaves programs/: {specifier}",
+                    "{}: import leaves {directory}: {specifier}",
                     source.name
                 ));
             }
@@ -71,19 +71,21 @@ fn check_import_paths(source: &SourceFile) -> Result<(), String> {
 }
 
 #[test]
-fn every_relative_import_stays_in_programs() {
+fn relative_imports_stay_in_the_suite_or_fixture() {
     let root = repository_root();
-    let mut files = Vec::new();
-    collect_ts_files(&root.join("programs"), true, &mut files);
-    for path in files {
-        let name = path
-            .strip_prefix(&root)
-            .unwrap()
-            .to_str()
-            .unwrap()
-            .replace(std::path::MAIN_SEPARATOR, "/");
-        let source = SourceFile::new(name, std::fs::read_to_string(path).unwrap());
-        check_import_paths(&source).unwrap();
+    for directory in ["programs/", "crates/harness/tests/fixtures/shared-library/"] {
+        let mut files = Vec::new();
+        collect_ts_files(&root.join(directory), true, &mut files);
+        for path in files {
+            let name = path
+                .strip_prefix(&root)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .replace(std::path::MAIN_SEPARATOR, "/");
+            let source = SourceFile::new(name, std::fs::read_to_string(path).unwrap());
+            check_import_paths(&source, directory).unwrap();
+        }
     }
 }
 
@@ -91,10 +93,10 @@ fn every_relative_import_stays_in_programs() {
 fn material_imports_resolve_from_the_importing_directory() {
     let file = "programs/m35/a/b.ts";
     let check = |specifier: &str| {
-        check_import_paths(&SourceFile::new(
-            file,
-            format!("import {{ gpu }} from '{specifier}';"),
-        ))
+        check_import_paths(
+            &SourceFile::new(file, format!("import {{ gpu }} from '{specifier}';")),
+            "programs/",
+        )
     };
     let inside = ["..", "..", "typegpu"].join("/");
     assert_eq!(check(&inside), Ok(()));

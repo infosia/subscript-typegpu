@@ -85,6 +85,36 @@ fn outside_module_reaches_the_entry_once() {
 }
 
 #[test]
+fn entry_directory_returns_the_parent_or_dot() {
+    use subscript_typegpu_gen::entry_directory;
+    assert_eq!(entry_directory(Path::new("app/main.ts")), Path::new("app"));
+    assert_eq!(entry_directory(Path::new("main.ts")), Path::new("."));
+}
+
+#[test]
+fn registered_library_uses_the_facade_mirror_directory() {
+    let scratch = TempDir::new("registered-mirror");
+    let modules = scratch.0.join("sdk");
+    std::fs::create_dir(&modules).expect("create module directory");
+    let entry = scratch.write("main.ts", r#"import { Uniform } from "./sdk/typegpu";"#);
+    let files = subscript_typegpu_gen::load_program_files_in(
+        &support::root().join("lib"),
+        &entry,
+        &modules,
+    )
+    .expect("load entry and registered modules");
+    let module = subscript_compiler::check_program(&files).expect("check entry with facade mirror");
+    assert_eq!(
+        subscript_typegpu_gen::registered_library(&module, "sdk/typegpu.ts"),
+        Some("typegpu.ts")
+    );
+    assert_eq!(
+        subscript_typegpu_gen::registered_library(&module, "typegpu.ts"),
+        None
+    );
+}
+
+#[test]
 fn registered_and_support_keys_use_the_entry_directory() {
     let entry = SourceFile::entry("sub/main.ts", "");
     assert_eq!(
@@ -800,4 +830,61 @@ const ui: RenderPipelineSpec = renderPipelineL<UiRenderLayout, UiVertex, UiVaryi
     assert!(wgsl.contains("fn uiFragment("));
     assert!(wgsl.contains("textureSample("));
     validate(wgsl);
+}
+
+#[test]
+fn module_directory_keeps_its_identity_when_an_import_moves_the_root() {
+    let scratch = TempDir::new("moving-modules");
+    for dir in ["site/app", "site/lib", "site/sdk"] {
+        std::fs::create_dir_all(scratch.0.join(dir)).unwrap();
+    }
+    let modules = scratch.0.join("site/sdk");
+    let library = support::root().join("lib");
+    let material = support::read(
+        &support::root().join("crates/harness/tests/fixtures/shared-library/lib/unlit.ts"),
+    );
+    scratch.write(
+        "site/lib/unlit.ts",
+        &material.replace("from \"../", "from \"../sdk/"),
+    );
+    scratch.write("site/sdk/typegpu.ts", "invalid TypeScript!");
+    scratch.write(
+        "site/app/typegpu.ts",
+        "export function local(): u32 { return 1; }",
+    );
+    let entry = scratch.write(
+        "site/app/main.ts",
+        r#"
+        import { drawUnlit } from "../lib/unlit";
+        import { local } from "./typegpu";
+        import { value } from "../extra";
+        export function main(): void { print(`${local() + value()}`); }
+    "#,
+    );
+    scratch.write(
+        "site/extra.ts",
+        "export function value(): u32 { return 2; }",
+    );
+    let generate = |prefix: &str| {
+        let generated = subscript_typegpu_gen::generate_files_in(&library, &entry, &modules)
+            .expect("generate shared material");
+        let (path, support) = &generated.support[0];
+        assert_eq!(path, Path::new(&format!("{prefix}lib/unlit.typegpu.ts")));
+        assert!(support.contains("from \"../sdk/typegpu\""), "{support}");
+        assert_eq!(
+            generated.support[1].0,
+            Path::new(&format!("{prefix}app/main.typegpu.ts"))
+        );
+        let (path, wgsl) = &generated.wgsl[0];
+        assert_eq!(path, Path::new(&format!("{prefix}lib/unlit.surface.wgsl")));
+        (support.clone(), wgsl.clone())
+    };
+    let before = generate("");
+    scratch.write("outer.ts", "export function outer(): u32 { return 3; }");
+    scratch.write(
+        "site/extra.ts",
+        r#"import { outer } from "../outer";
+        export function value(): u32 { return outer(); }"#,
+    );
+    assert_eq!(generate("site/"), before);
 }

@@ -89,9 +89,9 @@ pub(crate) fn directory_prefix(key: &str) -> &str {
 }
 
 /// Spells an import from the support directory to the registered library directory.
-pub(crate) fn relative_library_prefix(owner: &str, entry: &str) -> String {
+pub(crate) fn relative_library_prefix(owner: &str, modules: &str) -> String {
     let mut from = directory_prefix(owner).split_terminator('/').peekable();
-    let mut to = directory_prefix(entry).split_terminator('/').peekable();
+    let mut to = modules.split_terminator('/').peekable();
     while from.peek().is_some() && from.peek() == to.peek() {
         from.next();
         to.next();
@@ -107,7 +107,7 @@ pub(crate) fn relative_library_prefix(owner: &str, entry: &str) -> String {
     path
 }
 
-/// Returns the registered library name for a key in the entry's directory.
+/// Returns the registered library name for a key in the module directory.
 pub(crate) fn registered(prefix: &str, key: &str) -> Option<&'static str> {
     let local = key.strip_prefix(prefix)?;
     LIBRARY_ORDER
@@ -115,15 +115,30 @@ pub(crate) fn registered(prefix: &str, key: &str) -> Option<&'static str> {
         .find(|name| name.strip_suffix(".ts") == Some(local))
 }
 
+/// Returns the directory prefix of the facade's ambient mirror, or `None` for other source names.
+pub(crate) fn mirror_prefix(name: &str) -> Option<&str> {
+    let prefix = name.strip_suffix("subscript-typegpu.generated.d.ts")?;
+    (prefix.is_empty() || prefix.ends_with('/')).then_some(prefix)
+}
+
+/// Locates the registered module directory when the checked program includes the facade mirror.
+pub(crate) fn checked_mirror_prefix(module: &subscript_compiler::hir::Module) -> Option<&str> {
+    module
+        .foreign_mirrors
+        .iter()
+        .find_map(|mirror| mirror_prefix(&mirror.source_name))
+}
+
 /// Returns the registered library name for a declaring file in the checked program (LB5).
 pub fn registered_library(
     module: &subscript_compiler::hir::Module,
     file: &str,
 ) -> Option<&'static str> {
-    registered(
-        directory_prefix(&module_key(&module.entry_pos.file)),
-        &module_key(file),
-    )
+    let key = module_key(file);
+    match checked_mirror_prefix(module) {
+        Some(prefix) => registered(prefix, &key),
+        None => registered(directory_prefix(&module_key(&module.entry_pos.file)), &key),
+    }
 }
 
 /// Returns the generated support key for the entry's compiler source name (LB5).
@@ -159,9 +174,9 @@ fn read_libraries(
 struct ApplicationModules<'a> {
     /// The current root for module keys.
     directory: &'a Path,
-    /// The directory that holds the entry on disk.
-    entry_directory: &'a Path,
-    /// The entry directory relative to the current root, with its final slash.
+    /// The directory where the registered modules are visible.
+    module_directory: &'a Path,
+    /// The module directory relative to the current root, with its final slash.
     prefix: &'a str,
     /// The largest number of parent segments required by an import in this walk.
     climb: usize,
@@ -194,7 +209,7 @@ impl ApplicationModules<'_> {
             })?;
         let tail = key.trim_start_matches("../");
         let path = root.join(format!("{tail}.ts"));
-        let reserved = path.parent() == Some(self.entry_directory)
+        let reserved = path.parent() == Some(self.module_directory)
             && path
                 .file_name()
                 .and_then(|name| name.to_str())
@@ -275,6 +290,30 @@ impl ApplicationModules<'_> {
     }
 }
 
+/// Returns the parent directory of a program path, or `.` for a bare file name.
+pub fn entry_directory(entry: &Path) -> &Path {
+    entry
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+
+/// Returns a directory's compiler path relative to its ancestor, with a trailing slash.
+fn relative_prefix(root: &Path, directory: &Path) -> Result<String, LibraryLoadError> {
+    let relative = directory
+        .strip_prefix(root)
+        .map_err(|error| LibraryLoadError::Read(error.to_string()))?;
+    let mut prefix = String::new();
+    for component in relative.iter() {
+        let segment = component.to_str().ok_or_else(|| {
+            LibraryLoadError::Read(format!("invalid module directory: {}", directory.display()))
+        })?;
+        prefix.push_str(segment);
+        prefix.push('/');
+    }
+    Ok(prefix)
+}
+
 /// Loads the registered libraries, application modules, and entry in compiler order (LB5).
 ///
 /// # Errors
@@ -283,6 +322,20 @@ impl ApplicationModules<'_> {
 pub fn load_program_files(
     library: &Path,
     entry: &Path,
+) -> Result<Vec<SourceFile>, LibraryLoadError> {
+    load_program_files_in(library, entry, entry_directory(entry))
+}
+
+/// Loads the registered sources from `library` at their virtual location `modules`, then the
+/// application sources reachable from `entry`, in compiler order.
+///
+/// # Errors
+///
+/// Reports an invalid module directory, unreadable source, invalid syntax, or invalid module path.
+pub fn load_program_files_in(
+    library: &Path,
+    entry: &Path,
+    modules: &Path,
 ) -> Result<Vec<SourceFile>, LibraryLoadError> {
     let name = entry
         .file_name()
@@ -295,21 +348,40 @@ pub fn load_program_files(
         })?;
     let source = std::fs::read_to_string(entry)
         .map_err(|error| LibraryLoadError::Read(format!("read {}: {error}", entry.display())))?;
-    let parent = entry
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
+    let parent = entry_directory(entry);
     let entry_directory = parent.canonicalize().map_err(|error| {
         LibraryLoadError::Read(format!("resolve {}: {error}", parent.display()))
     })?;
-    let mut root = entry_directory.as_path();
-    let mut prefix = String::new();
+    let module_directory = modules.canonicalize().map_err(|error| {
+        LibraryLoadError::Read(format!(
+            "resolve module directory {}: {error}",
+            modules.display()
+        ))
+    })?;
+    if !module_directory.is_dir() {
+        return Err(LibraryLoadError::Read(format!(
+            "not a module directory: {}",
+            modules.display()
+        )));
+    }
+    let mut root = entry_directory
+        .ancestors()
+        .find(|root| module_directory.starts_with(root))
+        .ok_or_else(|| {
+            LibraryLoadError::Read(format!(
+                "no common root for {} and {}",
+                parent.display(),
+                modules.display()
+            ))
+        })?;
     loop {
+        let prefix = relative_prefix(root, &entry_directory)?;
+        let module_prefix = relative_prefix(root, &module_directory)?;
         let entry_name = format!("{prefix}{name}");
         let mut application = ApplicationModules {
             directory: root,
-            entry_directory: &entry_directory,
-            prefix: &prefix,
+            module_directory: &module_directory,
+            prefix: &module_prefix,
             climb: 0,
             outside_support: Vec::new(),
             seen: HashSet::from([module_key(&entry_name)]),
@@ -327,22 +399,13 @@ pub fn load_program_files(
             }
         }
         if application.climb == 0 {
-            let mut files = read_libraries(library, &prefix, application.libraries)?;
+            let mut files = read_libraries(library, &module_prefix, application.libraries)?;
             files.extend(application.files);
             return Ok(files);
         }
-        for _ in 0..application.climb {
-            let segment = root
-                .file_name()
-                .and_then(|name| name.to_str())
-                .ok_or_else(|| {
-                    LibraryLoadError::Read(format!("invalid module directory: {}", root.display()))
-                })?;
-            prefix.insert(0, '/');
-            prefix.insert_str(0, segment);
-            root = root
-                .parent()
-                .ok_or_else(|| LibraryLoadError::Read("module root has no parent".into()))?;
-        }
+        root = root
+            .ancestors()
+            .nth(application.climb)
+            .ok_or_else(|| LibraryLoadError::Read("module root has no parent".into()))?;
     }
 }

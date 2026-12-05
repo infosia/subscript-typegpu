@@ -86,3 +86,200 @@ fn outside_fixture_uses_one_root_for_all_sources() {
         ]
     );
 }
+
+pub(super) fn shared_library() -> std::path::PathBuf {
+    crate::repository_root().join("crates/harness/tests/fixtures/shared-library")
+}
+
+pub(super) const DRAW_ENTRIES: [&str; 2] = ["fixtures/x.ts", "app/main.ts"];
+
+#[test]
+fn module_directory_compiles_shared_entries() {
+    subscript_typegpu_harness::run_on_compiler_stack(|| {
+        let modules = shared_library();
+        for relative in DRAW_ENTRIES.into_iter().chain(["app/bare.ts"]) {
+            let entry = modules.join(relative);
+            let files = subscript_typegpu_harness::program_files_in(&entry, &modules)
+                .unwrap_or_else(|error| panic!("{relative}: {error}"));
+            assert!(
+                files.iter().all(|file| file.name != "typegpu-ui.ts"),
+                "{relative} unexpectedly loaded typegpu-ui"
+            );
+            let names: Vec<_> = files
+                .iter()
+                .take_while(|file| !file.entry)
+                .map(|file| file.name.as_str())
+                .collect();
+            let mut expected = vec![
+                "subscript-typegpu.generated.d.ts",
+                "wire-enum-aliases.generated.d.ts",
+                "webgpu.ts",
+                "typegpu-types.ts",
+                "typegpu.ts",
+            ];
+            if relative != "app/bare.ts" {
+                expected.extend(["lib/unlit.ts", "lib/a/n.ts"]);
+            }
+            assert_eq!(names, expected, "{relative}");
+            let entry_names: Vec<_> = files
+                .iter()
+                .filter(|file| file.entry)
+                .map(|file| file.name.as_str())
+                .collect();
+            assert_eq!(entry_names, [relative]);
+            let _session = subscript_codegen::ReloadSession::new_with_native_libraries(
+                &files,
+                &[subscript_typegpu_harness::facade_library()],
+            )
+            .unwrap_or_else(|error| panic!("compile {relative}: {error}"));
+        }
+    })
+    .expect("compiler thread");
+}
+
+#[test]
+fn module_directory_shares_generated_files() {
+    subscript_typegpu_harness::run_on_compiler_stack(|| {
+        let modules = shared_library();
+        let library = crate::repository_root().join("lib");
+        let outputs = DRAW_ENTRIES.map(|relative| {
+            let entry = modules.join(relative);
+            let wgsl = subscript_typegpu_harness::generated_wgsl_in(&entry, &modules)
+                .expect("generate WGSL");
+            assert_eq!(wgsl.len(), 1);
+            assert_eq!(wgsl[0].0, std::path::Path::new("lib/unlit.surface.wgsl"));
+            let generated = subscript_typegpu_gen::generate_files_in(&library, &entry, &modules)
+                .expect("generate CLI files");
+            assert_eq!(wgsl, generated.wgsl);
+            let (_, support) = generated
+                .support
+                .into_iter()
+                .find(|(path, _)| path == std::path::Path::new("lib/unlit.typegpu.ts"))
+                .expect("library support");
+            assert!(support.contains("from \"../typegpu\""), "{support}");
+            (wgsl, support)
+        });
+        assert_eq!(outputs[0], outputs[1]);
+    })
+    .expect("compiler thread");
+}
+
+#[test]
+fn module_directory_reports_missing_import() {
+    let modules = shared_library();
+    let error =
+        subscript_typegpu_harness::program_files_in(&modules.join("app/missing.ts"), &modules)
+            .expect_err("missing import");
+    assert!(
+        error.contains("error[S100]")
+            && error.contains("app/missing.ts:1:")
+            && error.contains("../lib/missing"),
+        "{error}"
+    );
+}
+
+#[test]
+fn module_directory_must_exist_and_be_a_directory() {
+    let modules = shared_library();
+    let entry = modules.join("app/bare.ts");
+    for invalid in [modules.join("absent-directory"), entry.clone()] {
+        let error = subscript_typegpu_gen::load_program_files_in(
+            &crate::repository_root().join("lib"),
+            &entry,
+            &invalid,
+        )
+        .expect_err("invalid module directory")
+        .to_string();
+        assert!(error.contains(invalid.to_str().unwrap()), "{error}");
+    }
+}
+
+#[test]
+fn module_directory_runs_bare_entry() {
+    subscript_typegpu_harness::run_on_compiler_stack(|| {
+        let modules = shared_library();
+        let entry = modules.join("app/bare.ts");
+        let _session =
+            subscript_typegpu_harness::load_program_in(&entry, &modules).expect("load dev session");
+        assert_eq!(
+            subscript_typegpu_harness::run_dev_in(&entry, &modules).expect("run dev"),
+            b"bare=7\n"
+        );
+    })
+    .expect("compiler thread");
+}
+
+#[test]
+fn module_directory_loads_host_exports() {
+    subscript_typegpu_harness::run_on_compiler_stack(|| {
+        let modules = shared_library();
+        let (_session, exports) = subscript_typegpu_harness::load_program_with_exports_in(
+            &modules.join("app/bare.ts"),
+            &modules,
+        )
+        .expect("load bare entry and its exports");
+        assert_eq!(exports, ["main"]);
+    })
+    .expect("compiler thread");
+}
+
+#[test]
+fn module_directory_runs_dev_with_coverage() {
+    subscript_typegpu_harness::run_on_compiler_stack(|| {
+        let modules = shared_library();
+        let (output, reached) = subscript_typegpu_harness::run_dev_with_coverage_in(
+            &modules.join("app/bare.ts"),
+            &modules,
+        )
+        .expect("run bare entry with coverage");
+        assert_eq!(output, b"bare=7\n");
+        assert!(!reached.is_empty(), "expected a reached facade export");
+    })
+    .expect("compiler thread");
+}
+
+#[test]
+fn module_directory_runs_ship_entry() {
+    // Supply the runtime archive to this test in its own process.
+    if std::env::var_os(subscript_codegen::RUNTIME_STATICLIB_ENV).is_none() {
+        let runtime = subscript_typegpu_harness::ensure_runtime_staticlib().expect("ship runtime");
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "library::module_directory_runs_ship_entry"])
+            .env(subscript_codegen::RUNTIME_STATICLIB_ENV, runtime)
+            .output()
+            .expect("run ship test");
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stdout)
+        );
+        return;
+    }
+    subscript_typegpu_harness::run_on_compiler_stack(|| {
+        let modules = shared_library();
+        assert_eq!(
+            subscript_typegpu_harness::run_ship_in(&modules.join("app/bare.ts"), &modules)
+                .expect("run ship"),
+            b"bare=7\n"
+        );
+    })
+    .expect("compiler thread");
+}
+
+#[test]
+fn module_directory_harness_option() {
+    let modules = shared_library();
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_subscript-typegpu-harness"))
+        .arg("dev")
+        .arg(modules.join("app/bare.ts"))
+        .arg("--modules")
+        .arg(&modules)
+        .output()
+        .expect("run harness");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, b"bare=7\n");
+}

@@ -794,20 +794,30 @@ impl ApplicationHandler for Host {
     }
 }
 
-/// Reads the program path and the optional frame limit from the command line (W11).
+/// Reads the program path, module directory, and optional frame limit from the command line (W11).
 ///
 /// The path defaults to the example program. A repeated `--frames`, an unknown argument, or a
 /// missing count returns the usage line.
-fn arguments() -> Result<(PathBuf, Option<u64>), String> {
+fn arguments() -> Result<(PathBuf, Option<PathBuf>, Option<u64>), String> {
     let mut arguments = std::env::args_os().skip(1);
     let program = arguments
         .next()
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("examples/window-triangle/main.ts"));
+    let mut modules = None;
     let mut frame_limit = None;
     while let Some(argument) = arguments.next() {
+        if argument == "--modules" && modules.is_none() {
+            modules = Some(PathBuf::from(
+                arguments.next().ok_or("--modules requires a directory")?,
+            ));
+            continue;
+        }
         if argument != "--frames" || frame_limit.is_some() {
-            return Err("usage: subscript-typegpu-window <program.ts> [--frames <n>]".to_owned());
+            return Err(
+                "usage: subscript-typegpu-window <program.ts> [--frames <n>] [--modules <dir>]"
+                    .to_owned(),
+            );
         }
         let value = arguments
             .next()
@@ -819,7 +829,7 @@ fn arguments() -> Result<(PathBuf, Option<u64>), String> {
                 .map_err(|_| "--frames requires a non-negative integer".to_owned())?,
         );
     }
-    Ok((program, frame_limit))
+    Ok((program, modules, frame_limit))
 }
 
 /// Builds the event loop on Windows, where the host runs on a thread with the compiler's stack.
@@ -843,9 +853,14 @@ fn event_loop() -> Result<EventLoop<()>, winit::error::EventLoopError> {
 /// A compile failure carries its diagnostics, which the exit path prints before the one host line
 /// (W8). The returned error is the result that the host recorded.
 fn run() -> Result<(), WindowError> {
-    let (program, frame_limit) = arguments()?;
-    let (session, exports) = subscript_typegpu_harness::load_program_with_exports(&program)
-        .map_err(WindowError::Compile)?;
+    let (program, modules, frame_limit) = arguments()?;
+    let (session, exports) = match modules {
+        Some(modules) => {
+            subscript_typegpu_harness::load_program_with_exports_in(&program, &modules)
+        }
+        None => subscript_typegpu_harness::load_program_with_exports(&program),
+    }
+    .map_err(WindowError::Compile)?;
     let instance = facade::subscript_typegpu_create_instance();
     if instance.is_null() {
         return Err("instance creation returned null".to_owned().into());

@@ -13,9 +13,9 @@ use std::time::Instant;
 ///
 /// Returns the program's raw output. The measurement line goes to stderr, so it never reaches a
 /// golden. An output whose last line is not `PASS` returns an error.
-fn measure_map_async(program: &Path) -> Result<Vec<u8>, String> {
-    let mut session =
-        subscript_typegpu_harness::load_program(program).map_err(|error| error.to_string())?;
+fn measure_map_async(program: &Path, modules: &Path) -> Result<Vec<u8>, String> {
+    let mut session = subscript_typegpu_harness::load_program_in(program, modules)
+        .map_err(|error| error.to_string())?;
     session
         .call_export("enableMapAsyncMeasurement")
         .map_err(|error| error.to_string())?;
@@ -65,31 +65,39 @@ fn measure_map_async(program: &Path) -> Result<Vec<u8>, String> {
 /// argument returns the usage line. The ship tier rejects both extra modes.
 fn run() -> Result<Vec<u8>, String> {
     const USAGE: &str =
-        "usage: subscript-typegpu-harness <dev|ship> <program> [--coverage|--measure-map-async]";
+        "usage: subscript-typegpu-harness <dev|ship> <program> [--modules <dir>] [--coverage|--measure-map-async]";
     let mut arguments = std::env::args_os().skip(1);
     let tier = arguments.next().ok_or_else(|| USAGE.to_owned())?;
     let program = arguments.next().ok_or_else(|| USAGE.to_owned())?;
-    let mode = match arguments.next() {
-        Some(argument) if argument == "--coverage" => "coverage",
-        Some(argument) if argument == "--measure-map-async" => "measure-map-async",
-        Some(_) => return Err(USAGE.to_owned()),
-        None => "run",
-    };
-    if arguments.next().is_some() {
-        return Err(USAGE.to_owned());
+    let program = Path::new(&program);
+    let mut modules = None;
+    let mut mode = "run";
+    while let Some(option) = arguments.next() {
+        match option.to_str() {
+            Some("--modules") if modules.is_none() => {
+                modules = Some(arguments.next().ok_or(USAGE)?)
+            }
+            Some("--coverage") if mode == "run" => mode = "coverage",
+            Some("--measure-map-async") if mode == "run" => mode = "measure-map-async",
+            _ => return Err(USAGE.to_owned()),
+        }
     }
+    let modules = modules
+        .as_deref()
+        .map(Path::new)
+        .unwrap_or_else(|| subscript_typegpu_gen::entry_directory(program));
     match tier.to_str() {
         Some("dev") if mode == "coverage" => {
             let (bytes, names) =
-                subscript_typegpu_harness::run_dev_with_coverage(Path::new(&program))?;
+                subscript_typegpu_harness::run_dev_with_coverage_in(program, modules)?;
             eprintln!("{}", subscript_typegpu_harness::COVERAGE_SEPARATOR);
             for name in names {
                 eprintln!("coverage:{name}");
             }
             Ok(bytes)
         }
-        Some("dev") if mode == "measure-map-async" => measure_map_async(Path::new(&program)),
-        Some("dev") => subscript_typegpu_harness::run_dev(Path::new(&program)),
+        Some("dev") if mode == "measure-map-async" => measure_map_async(program, modules),
+        Some("dev") => subscript_typegpu_harness::run_dev_in(program, modules),
         Some("ship") if mode != "run" => {
             Err("measurement and coverage modes require the dev tier".to_owned())
         }
@@ -98,7 +106,7 @@ fn run() -> Result<Vec<u8>, String> {
             // code generator.
             let runtime = subscript_typegpu_harness::ensure_runtime_staticlib()?;
             std::env::set_var(subscript_codegen::RUNTIME_STATICLIB_ENV, runtime);
-            subscript_typegpu_harness::run_ship(Path::new(&program))
+            subscript_typegpu_harness::run_ship_in(program, modules)
         }
         _ => Err("tier must be `dev` or `ship`".to_owned()),
     }

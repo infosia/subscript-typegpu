@@ -1,6 +1,6 @@
 //! The command-line driver of the TypeGPU generator.
 //!
-//! `gen <program.ts> --lib <dir> -o <dir>` writes the support module and one `.wgsl` file per
+//! `gen <program.ts> --lib <dir> -o <dir> [--modules <dir>]` writes the support module and one `.wgsl` file per
 //! pipeline declaration. The harness calls the library in process.
 
 use std::path::PathBuf;
@@ -13,7 +13,8 @@ use std::process::ExitCode;
 /// If an argument is absent or unexpected, returns the usage line. If a read, a check, or a write
 /// fails, returns the rendered diagnostics or the failure message.
 fn run() -> Result<(), String> {
-    const USAGE: &str = "usage: subscript-typegpu-gen gen <program.ts> --lib <dir> -o <dir>";
+    const USAGE: &str =
+        "usage: subscript-typegpu-gen gen <program.ts> --lib <dir> -o <dir> [--modules <dir>]";
     let mut arguments = std::env::args_os().skip(1);
     let command = arguments.next();
     if command.as_deref() != Some(std::ffi::OsStr::new("gen")) {
@@ -23,27 +24,27 @@ fn run() -> Result<(), String> {
         .next()
         .map(PathBuf::from)
         .ok_or_else(|| USAGE.to_owned())?;
-    if arguments.next().as_deref() != Some(std::ffi::OsStr::new("--lib")) {
-        return Err(USAGE.to_owned());
+    let mut library = None;
+    let mut output = None;
+    let mut modules = None;
+    while let Some(option) = arguments.next() {
+        let destination = match option.to_str() {
+            Some("--lib") if library.is_none() => &mut library,
+            Some("-o") if output.is_none() => &mut output,
+            Some("--modules") if modules.is_none() => &mut modules,
+            _ => return Err(USAGE.to_owned()),
+        };
+        *destination = Some(PathBuf::from(arguments.next().ok_or(USAGE)?));
     }
-    let library = arguments
-        .next()
-        .map(PathBuf::from)
-        .ok_or_else(|| USAGE.to_owned())?;
-    if arguments.next().as_deref() != Some(std::ffi::OsStr::new("-o")) {
-        return Err(USAGE.to_owned());
-    }
-    let output = arguments
-        .next()
-        .map(PathBuf::from)
-        .ok_or_else(|| USAGE.to_owned())?;
-    if arguments.next().is_some() {
-        return Err(USAGE.to_owned());
-    }
+    let library = library.ok_or(USAGE)?;
+    let output = output.ok_or(USAGE)?;
+    let modules = modules
+        .as_deref()
+        .unwrap_or_else(|| subscript_typegpu_gen::entry_directory(&program));
     if program.extension() != Some(std::ffi::OsStr::new("ts")) {
         return Err(USAGE.to_owned());
     }
-    let files = subscript_typegpu_gen::generate_files(&library, &program)?;
+    let files = subscript_typegpu_gen::generate_files_in(&library, &program, modules)?;
     for (path, text) in files.support.into_iter().chain(files.wgsl) {
         let destination = output.join(path);
         let directory = destination.parent().ok_or("missing output directory")?;
