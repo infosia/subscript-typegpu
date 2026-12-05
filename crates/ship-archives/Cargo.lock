@@ -215,7 +215,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 [[package]]
 name = "subscript-runtime"
 version = "0.1.0"
-source = "git+https://github.com/infosia/subscript.git?rev=b714788d#b714788da5b6c4fb3784f4d052de4e25e05465c6"
+source = "git+https://github.com/infosia/subscript.git?rev=525f516d#525f516db4a07ffaac0f411b38c89ecfc5460621"
 dependencies = [
  "icu_normalizer",
  "num-bigint",

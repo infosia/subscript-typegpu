@@ -968,7 +968,9 @@ Filed in the subscript repository as a request report. At `b714788d`,
 `size?: u64` fails with S012, and `size: u64 | null = null` fails with
 S011 ("unions are limited to `Ref | null`"). `GPUQueue.writeBuffer`
 (J15) uses a sentinel default for `size` until the language accepts
-one of the two spellings. Open.
+one of the two spellings. Closed by §406 at `525f516d`: the optional
+parameter `size?: u64` with the presence test `size === undefined`.
+`T | null` for a value type stays S011. J15 Rev 1 adopts the form.
 
 ### Request: a bare specifier for a host-registered module (2026-12-05)
 
@@ -978,4 +980,20 @@ applications share cannot import the registered modules, because
 §354 rule 3 resolves no bare specifier and LB5 rule 3 keys the
 registered modules in the entry directory. The proposal: the host
 registers bare names, and a registered bare specifier names the file
-with that key from every directory. LB5 waits for the answer. Open.
+with that key from every directory.
+
+The subscript side declined the request at `b714788d`. A relative
+specifier resolves against the importer (§354 rule 2), and the host
+selects the name of each file (§354.4 item 2). So a loader that keys
+the registered modules in one fixed directory gives one relative path
+from each library directory. A bare specifier also fails `tsc` with
+TS2307. LB5 adopts the fixed directory. Closed.
+
+### Re-pin to `525f516d` (2026-12-05)
+
+The pin moves over §406, an optional parameter of a value type. No
+source change is needed here, and no output golden or WGSL golden
+moved. The `Cargo.lock` diff moves only the five subscript packages,
+and `tools/regen.sh` moves the same packages in the archive lock.
+Evidence: `tools/gate.sh --require-backend` green, 527 s, 480 passed,
+1 ignored (live). The previous row is 559 s (the P30 close).
