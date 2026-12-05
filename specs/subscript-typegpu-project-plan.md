@@ -1160,6 +1160,19 @@ Exit:
 - a recorded red for each A6 policy rejection of the generator;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P31 — `writeBuffer` takes optional parameters (after P30)
+
+subscript §406 accepts an optional parameter of a value type.
+`api-layer.md` J15 Rev 1 removes the sentinel default of P30. The
+record is `specs/tracking/p31-write-buffer-optional.md`.
+
+Exit:
+
+- gate-green, with the two new b36 calls as the change in the golden;
+- `tools/live.sh` green with x33;
+- a recorded red: the new b36 golden against the Rev 0 method;
+- a phase review with no open CRITICAL or MAJOR.
+
 ### U0–U4 — the immediate-mode GUI (branch `imgui`, after P16)
 
 Owner decision 2026-09-05: an immediate-mode GUI authored in

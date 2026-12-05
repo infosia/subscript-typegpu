@@ -44,6 +44,10 @@ export async function main(): Promise<void> {
     print(`pastEnd=${pastEnd}`);
     const overflow = queue.writeBuffer(buffer, 0, bytes, 16, 0xFFFFFFFFFFFFFFFE);
     print(`overflow=${overflow}`);
+    const maxSize = queue.writeBuffer(buffer, 0, bytes, 16, 0xFFFFFFFFFFFFFFFF);
+    print(`maxSize=${maxSize}`);
+    const empty = queue.writeBuffer(buffer, 0, bytes, 16, 0);
+    print(`empty=${empty}`);
     printRecords(await records.read(device, 0, 12));
 
     device.pushErrorScope("validation");

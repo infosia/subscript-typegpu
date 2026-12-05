@@ -2,7 +2,8 @@
 
 P0 contract. Rev 0, 2026-08-22. Rev 1 (the host-owned device caches its
 queue, `GPUDeviceCreation`), 2026-10-30. Rev 2 (J15: the range form of
-`writeBuffer`), 2026-12-05. These rules come from the proof of
+`writeBuffer`), 2026-12-05. Rev 3 (J15 Rev 1: optional parameters),
+2026-12-05. These rules come from the proof of
 concept at <https://github.com/infosia/subscript-gpu>, restated as
 first-party rules. The API generator, the `[api]` policy section, and
 `lib/webgpu.ts` cite them by id.
@@ -84,34 +85,32 @@ subscript repository.
 ## 5. Queue writes
 
 - **J15 — `writeBuffer` takes an optional source range.** Rev 0,
-  2026-12-05. The WebGPU method is
+  2026-12-05. Rev 1, 2026-12-05: subscript §406 accepts an optional
+  parameter of a value type. Rev 1 removes the sentinel `<whole>` of
+  Rev 0 and its named constant. The WebGPU method is
   `writeBuffer(buffer, bufferOffset, data, dataOffset?, size?)`. For a
   byte array, `dataOffset` and `size` count bytes.
   1. The API method is
-     `writeBuffer(buffer: GPUBuffer, bufferOffset: u64, data: u8[], dataOffset: u64 = 0, size: u64 = <whole>): boolean`.
-     `<whole>` is the largest `u64` value, spelled as one named
-     constant of `lib/webgpu.ts`. It stands for an absent `size`, as
-     `WGPU_WHOLE_SIZE` does in webgpu.h. It never crosses the facade
-     (F15). The subscript checker rejects the two other spellings:
-     `dataOffset?: u64` with S012, and `u64 | null` with S011 ("unions
-     are limited to `Ref | null`"). The method keeps no state between
-     calls.
-  2. If `dataOffset` is 0 and `size` is `<whole>`, the method calls
-     the whole-array export and returns `true`. The bytes that reach
-     the backend do not change. An explicit `dataOffset` of 0 has the
-     meaning of an absent one, so no other check is necessary.
-  3. Otherwise, if `dataOffset` exceeds `data.length`, the method
-     returns `false` and calls nothing. A `size` of `<whole>` becomes
-     `data.length - dataOffset`. Then the method calls the A6 export
-     and returns whether the status is 1.
+     `writeBuffer(buffer: GPUBuffer, bufferOffset: u64, data: u8[], dataOffset?: u64, size?: u64): boolean`.
+     The body tests presence with `== undefined` or `!= undefined`
+     (§406 rule 3). `lib/webgpu.ts` declares no sentinel constant for
+     this method. The method keeps no state between calls.
+  2. If `dataOffset` and `size` are both absent, the method calls the
+     whole-array export and returns `true`. The bytes that reach the
+     backend do not change.
+  3. Otherwise, an absent `dataOffset` is 0. A call cannot pass
+     `size` without `dataOffset`, because §406 rejects an `undefined`
+     argument. If `dataOffset` exceeds
+     `data.length`, the method returns `false` and calls nothing. An
+     absent `size` is `data.length - dataOffset`. Each passed value,
+     the largest `u64` included, goes to the A6 export unchanged. The
+     method returns whether the status is 1.
   4. The method makes no copy of `data`.
   5. The deviation row of `GPUQueue.writeBuffer` states the
      differences from JavaScript. JavaScript throws an
      `OperationError` for a range outside `data`, and this method
      returns `false` and writes nothing. JavaScript returns
-     `undefined`, and this method returns a `boolean`. An explicit
-     `size` equal to `<whole>` means "the rest of `data`", where
-     JavaScript throws.
+     `undefined`, and this method returns a `boolean`.
   Tests: `programs/b36-write-buffer-range.ts` runs headless under dev
   and ship. A storage buffer holds three 16-byte records, each
   `(9, 9, 9, 9)`. A byte array holds `(1, 2, 3, 4)`, `(5, 6, 7, 8)`,
@@ -120,6 +119,10 @@ subscript repository.
   `(10, 11, 12, 13)`. The program also prints the result of a
   four-argument call, of a range outside the array (`false`, buffer
   unchanged), and of a range outside the buffer (the validation error
-  of an error scope). `programs/x33-live-write-buffer-range.ts` runs
+  of an error scope). Rev 1 adds two calls. A `size` of the largest
+  `u64` with a `dataOffset` of 16 prints `false`, and the readback
+  after it shows no change. A `size` of 0 prints `true`. Red at Rev 0:
+  the first call prints `true` and writes the rest of the array.
+  `programs/x33-live-write-buffer-range.ts` runs
   the first case on a device and reads the records back through a
   compute kernel.

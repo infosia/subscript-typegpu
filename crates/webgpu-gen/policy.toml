@@ -2186,7 +2186,7 @@ reason = "the IDL spells this element type as Float32Array inside BufferSource, 
 [[api.deviations]]
 member = "GPUQueue.writeBuffer"
 pattern = "write-buffer-range"
-reason = "J15 accepts byte arrays with dataOffset: u64 = 0 and size: u64 = WRITE_BUFFER_WHOLE_SIZE. An explicit maximum u64 size selects the rest of data, where JavaScript throws. JavaScript returns undefined and throws OperationError for a range outside data. This method returns a boolean and returns false without writing for an invalid source range."
+reason = "J15 accepts byte arrays with dataOffset?: u64 and size?: u64. JavaScript returns undefined and throws OperationError for a range outside data. This method returns a boolean and returns false without writing for an invalid source range."
 
 [[api.deviations]]
 member = "GPUQueue.writeBufferF32"

@@ -6525,13 +6525,6 @@ fn render_interface(
     interface: &InterfacePlan,
     needs: &BTreeMap<&str, bool>,
 ) -> Result<(), ApiPolicyError> {
-    if interface
-        .methods
-        .iter()
-        .any(|method| matches!(method, MethodPlan::WriteBufferRange))
-    {
-        out.push_str("const WRITE_BUFFER_WHOLE_SIZE: u64 = 0xFFFFFFFFFFFFFFFF;\n\n");
-    }
     if interface.host_owned {
         render_device_creation(out, interface);
     }
@@ -7003,18 +6996,16 @@ fn render_mapped_range_methods(
 }
 
 /// J15 keeps the caller's byte array intact on both paths.
-const WRITE_BUFFER_RANGE_METHOD: &str = r#"  writeBuffer(
-    buffer: GPUBuffer, bufferOffset: u64, data: u8[],
-    dataOffset: u64 = 0, size: u64 = WRITE_BUFFER_WHOLE_SIZE,
-  ): boolean {
-    if (dataOffset == 0 && size == WRITE_BUFFER_WHOLE_SIZE) {
+const WRITE_BUFFER_RANGE_METHOD: &str = r#"  writeBuffer(buffer: GPUBuffer, bufferOffset: u64, data: u8[], dataOffset?: u64, size?: u64): boolean {
+    if (dataOffset == undefined && size == undefined) {
       subscript_typegpu_queue_write_buffer(this.queue, buffer.buffer, bufferOffset, data);
       return true;
     }
     const length: u64 = data.length as u64;
-    if (dataOffset > length) return false;
-    const count: u64 = size == WRITE_BUFFER_WHOLE_SIZE ? length - dataOffset : size;
-    return subscript_typegpu_queue_write_buffer_range(this.queue, buffer.buffer, bufferOffset, dataOffset, count, data) == 1;
+    const offset: u64 = dataOffset != undefined ? dataOffset : 0;
+    if (offset > length) return false;
+    const count: u64 = size != undefined ? size : length - offset;
+    return subscript_typegpu_queue_write_buffer_range(this.queue, buffer.buffer, bufferOffset, offset, count, data) == 1;
   }
 
 "#;
