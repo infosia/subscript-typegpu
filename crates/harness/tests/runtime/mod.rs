@@ -127,7 +127,7 @@ fn owned_device_queue_survives_guarded_pipeline_disposal() {
     let program = directory.join("queue-ownership.ts");
     let source = r#"
 import { BindGroupLayoutSpec, Buffer, createComputePipeline, createBuffer } from "./typegpu";
-import { GPUBufferUsage, GPUDevice, GPUShaderStage, GPUHostOwnedDevice } from "./webgpu";
+import { gpu, GPUBufferUsage, GPUDevice, GPUShaderStage, GPUHostOwnedDevice } from "./webgpu";
 export function main(): void {
   const device = new GPUDevice(test_instance(), test_device());
   const target = device.createBuffer({ size: 4, usage: GPUBufferUsage.COPY_DST });
@@ -152,6 +152,12 @@ export function main(): void {
   buffer.write(device.queue, 1, [2, 0, 0, 0]);
   print(`host=${buffer.elementSize},${buffer.count},${buffer.usage},writes=${test_queue_writes()}`);
   host.dispose();
+  host.dispose();
+  print(`owners=${host.disposed},${device.disposed},queues=${host.queue.disposed},${device.queue.disposed}`);
+  const rejected = host.createBuffer({ size: 4, usage: GPUBufferUsage.COPY_DST });
+  print(`rejected=${rejected.disposed}`);
+  const error = gpu.nextUsageError();
+  print(error == null ? "missing usage error" : error);
 }
 "#;
     std::fs::write(&program, "export function main(): void {}\n")
@@ -252,7 +258,7 @@ export function main(): void {
     std::fs::remove_file(&program).expect("remove queue ownership test program");
     std::fs::remove_dir(&directory).expect("remove queue ownership test directory");
     assert_eq!(
-        output, "writes=1\nsame-queue=true\nhost=4,2,8,writes=2\n",
+        output, "writes=1\nsame-queue=true\nhost=4,2,8,writes=2\nowners=true,false,queues=true,false\nrejected=true\nGPUHostOwnedDevice.createBuffer: GPUHostOwnedDevice is disposed\n",
         "queue write did not reach the live buffer: {output}"
     );
     assert_eq!(

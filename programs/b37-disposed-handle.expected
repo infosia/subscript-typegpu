@@ -1,0 +1,31 @@
+new.disposed=false
+disposed=true
+pass.setVertexBuffer returned
+pass.setIndexBuffer returned
+GPURenderPassEncoder.setVertexBuffer: GPUBuffer is disposed
+GPURenderPassEncoder.setIndexBuffer: GPUBuffer is disposed
+size=0
+GPUBuffer.size: GPUBuffer is disposed
+mapState=unmapped
+GPUBuffer.mapState: GPUBuffer is disposed
+mapAsync=false
+GPUBuffer.mapAsync: GPUBuffer is disposed
+failedGroup.disposed=true
+GPUDevice.createBindGroup: GPUBuffer is disposed
+pass.setPipeline returned
+GPURenderPassEncoder.setPipeline: GPURenderPipeline is disposed
+pass.setBindGroup returned
+GPURenderPassEncoder.setBindGroup: GPUBindGroup is disposed
+failedPass.disposed=true
+GPUCommandEncoder.beginRenderPass: GPUTextureView is disposed
+failedPass.setPipeline returned
+GPURenderPassEncoder.setPipeline: GPURenderPassEncoder is disposed
+queue.submit returned
+GPUQueue.submit: GPUCommandBuffer is disposed
+secondDispose=true
+null
+submitted=true
+copy=17,34,51,68
+overflow.count=64
+GPUBuffer.label: GPUBuffer is disposed
+null

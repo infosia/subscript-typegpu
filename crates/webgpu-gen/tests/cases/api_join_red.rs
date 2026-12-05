@@ -44,6 +44,7 @@ declare function subscript_typegpu_create_instance(): SubscriptTypegpuInstance;
 declare function subscript_typegpu_instance_process_events(instance: SubscriptTypegpuInstance): void;
 declare function subscript_typegpu_future_status(instance: SubscriptTypegpuInstance, future: SubscriptTypegpuFutureId): i32;
 declare function subscript_typegpu_future_drop(instance: SubscriptTypegpuInstance, future: SubscriptTypegpuFutureId): void;
+declare function subscript_typegpu_{boundary_snake}_null(): SubscriptTypegpu{boundary};
 declare function subscript_typegpu_{boundary_snake}_release(value: SubscriptTypegpu{boundary}): void;
 {extra}
 "#
@@ -706,6 +707,7 @@ dictionary GPUThingDescriptor {
     );
     let mirror = format!(
         "{}\ninterface SubscriptTypegpuItem {{\n  readonly brand: never;\n}}\n\
+         declare function subscript_typegpu_item_null(): SubscriptTypegpuItem;\n\
          declare function subscript_typegpu_item_release(value: SubscriptTypegpuItem): void;\n\
          declare class SubscriptTypegpuThingDescriptor {{\n  items: SubscriptTypegpuItem[];\n  constructor(items: SubscriptTypegpuItem[]);\n}}\n",
         mirror("Thing", "")
@@ -1031,6 +1033,7 @@ dictionary GPUThingDescriptor {
     );
     let mirror = format!(
         "{}\ninterface SubscriptTypegpuItem {{\n  readonly brand: never;\n}}\n\
+         declare function subscript_typegpu_item_null(): SubscriptTypegpuItem;\n\
          declare function subscript_typegpu_item_release(value: SubscriptTypegpuItem): void;\n\
          declare class SubscriptTypegpuThingDescriptor {{\n  items: SubscriptTypegpuItem[];\n  constructor(items: SubscriptTypegpuItem[]);\n}}\n",
         mirror("Thing", "")
@@ -1206,6 +1209,7 @@ dictionary GPUThingDescriptor {
     );
     let mirror = format!(
         "{}\ninterface SubscriptTypegpuPipelineLayout {{\n  readonly brand: never;\n}}\n\
+         declare function subscript_typegpu_pipeline_layout_null(): SubscriptTypegpuPipelineLayout;\n\
          declare function subscript_typegpu_pipeline_layout_release(value: SubscriptTypegpuPipelineLayout): void;\n\
          declare class SubscriptTypegpuThingDescriptor {{\n  layout: SubscriptTypegpuPipelineLayout | null;\n  constructor(layout: SubscriptTypegpuPipelineLayout | null);\n}}\n",
         mirror("Thing", "")
@@ -1310,6 +1314,7 @@ dictionary GPUThingDescriptor {
     );
     let mirror = format!(
         "{}\ninterface SubscriptTypegpuPipelineLayout {{\n  readonly brand: never;\n}}\n\
+         declare function subscript_typegpu_pipeline_layout_null(): SubscriptTypegpuPipelineLayout;\n\
          declare function subscript_typegpu_pipeline_layout_release(value: SubscriptTypegpuPipelineLayout): void;\n\
          declare class SubscriptTypegpuThingDescriptor {{\n  layout: SubscriptTypegpuPipelineLayout | null;\n  constructor(layout: SubscriptTypegpuPipelineLayout | null);\n}}\n",
         mirror("Thing", "")
@@ -1531,6 +1536,7 @@ fn nullable_layout_fixture_mirror(nullable: bool) -> String {
 interface SubscriptTypegpuPipelineLayout {{
   readonly brand: never;
 }}
+declare function subscript_typegpu_pipeline_layout_null(): SubscriptTypegpuPipelineLayout;
 declare function subscript_typegpu_pipeline_layout_release(value: SubscriptTypegpuPipelineLayout): void;
 declare class SubscriptTypegpuThingDescriptor {{
   layout: {layout_type};

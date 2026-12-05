@@ -575,6 +575,7 @@ pub(crate) fn render(
         out.push_str(&sync::rust_sync_export(op, has_async));
     }
     out.push('\n');
+    out.push_str(&handles::rust_null_export(&plan.anchor));
     if has_async {
         out.push_str(&future_poll::rust_anchor_release_export(&plan.anchor));
     } else {
@@ -746,6 +747,7 @@ pub(crate) fn render(
         .filter(|object| **object != plan.anchor)
     {
         out.push('\n');
+        out.push_str(&handles::rust_null_export(object));
         out.push_str(&handles::rust_release_export(object, plan.device_events));
     }
     Ok(out)

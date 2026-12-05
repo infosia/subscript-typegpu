@@ -1191,6 +1191,25 @@ Exit:
 - a recorded red: the two entries against Rev 2;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P33 — a disposed wrapper never reaches the backend (after P32)
+
+A downstream renderer passed a disposed buffer to a render pass. The
+facade forwarded the released handle, and the process ended with no
+message. `api-layer.md` J16 adds a disposed state and a guard to each
+generated class. `facade-generator.md` A7 adds the null handle. The
+record is `specs/tracking/p33-disposed-handle.md`.
+
+Exit:
+
+- gate-green, with b37 and the A7 unit test as the change in the
+  count;
+- `tools/live.sh` green;
+- each other golden unchanged;
+- a recorded red: the reproducer of the report against the API layer
+  without J16;
+- the cost of the guard for one draw call, measured and recorded;
+- a phase review with no open CRITICAL or MAJOR.
+
 ### U0–U4 — the immediate-mode GUI (branch `imgui`, after P16)
 
 Owner decision 2026-09-05: an immediate-mode GUI authored in

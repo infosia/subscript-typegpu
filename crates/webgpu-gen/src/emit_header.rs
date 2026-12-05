@@ -127,7 +127,7 @@ pub(crate) fn render(
     for op in &plan.anchor_syncs {
         creation.push(Item::new(None, sync::c_sync_decl(op)));
     }
-    creation.push(Item::new(None, handles::c_release_decl(&plan.anchor)));
+    creation.push(Item::new(None, handles::c_lifetime_decls(&plan.anchor)));
     chunks.push(creation);
 
     for chunk in &plan.chunks {
@@ -276,7 +276,7 @@ pub(crate) fn render(
         .iter()
         .rev()
         .filter(|object| **object != plan.anchor)
-        .map(|object| Item::new(None, handles::c_release_decl(object)))
+        .map(|object| Item::new(None, handles::c_lifetime_decls(object)))
         .collect();
     if !releases.is_empty() {
         chunks.push(releases);

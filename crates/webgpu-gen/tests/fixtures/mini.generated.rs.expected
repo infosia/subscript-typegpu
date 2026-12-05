@@ -424,6 +424,12 @@ pub extern "C" fn subscript_typegpu_hub_pump(hub: SubscriptTypegpuHub) {
     release_deferred_handles();
 }
 
+/// Returns a null hub handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_hub_null() -> SubscriptTypegpuHub {
+    std::ptr::null_mut()
+}
+
 /// `subscript-typegpu.h`: releases the hub and every remaining future slot.
 #[no_mangle]
 pub extern "C" fn subscript_typegpu_hub_release(hub: SubscriptTypegpuHub) {
@@ -533,6 +539,12 @@ pub extern "C" fn subscript_typegpu_gizmo_write_part(
     }
 }
 
+/// Returns a null part handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_part_null() -> SubscriptTypegpuPart {
+    std::ptr::null_mut()
+}
+
 /// `subscript-typegpu.h`: releases the part handle.
 #[no_mangle]
 pub extern "C" fn subscript_typegpu_part_release(part: SubscriptTypegpuPart) {
@@ -542,6 +554,12 @@ pub extern "C" fn subscript_typegpu_part_release(part: SubscriptTypegpuPart) {
     runtime::release_handle_instance(part as usize);
     // SAFETY: non-null handle owned by the caller.
     unsafe { wgpuPartRelease(part.cast()) }
+}
+
+/// Returns a null gizmo handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_gizmo_null() -> SubscriptTypegpuGizmo {
+    std::ptr::null_mut()
 }
 
 /// `subscript-typegpu.h`: releases the gizmo handle.

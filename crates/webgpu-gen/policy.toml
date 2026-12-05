@@ -1049,7 +1049,7 @@ singleton_interface = "GPU"
 singleton_name = "gpu"
 singleton_boundary = "Instance"
 singleton_reason = "the exported gpu constant replaces navigator.gpu because the DOM surface is excluded"
-manual_dispose_reason = "J7 replaces JavaScript garbage-collection lifetime with explicit dispose()"
+manual_dispose_reason = "J7 replaces JavaScript garbage-collection lifetime with explicit dispose(). J16 exposes disposed and records rejected uses for gpu.nextUsageError()."
 
 [[api.enum_mappings]]
 enum_name = "GPUBufferMapState"

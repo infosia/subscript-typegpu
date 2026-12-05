@@ -165,6 +165,21 @@ letter with this block, so the pipelines area uses `PL`.
   without the `GPUQueue.writeBuffer` deviation row, and the deviation
   row without the A6 row. b36 reaches the A6 range check and the
   `checked_add` overflow check.
+- **A7 — The null handle.** Rev 0, 2026-12-05. Source: `api-layer.md`
+  J16. A script cannot write a null handle, and J16 needs one for a
+  disposed wrapper.
+  1. For each object type that has a release export, the facade has
+     one export `subscript_typegpu_<object>_null() -> <Handle>` that
+     returns a null handle. It calls no webgpu.h function.
+  2. The generator emits the export beside the release export from
+     the same list. It has no `webgpu.yml` counterpart and needs no
+     policy row, as for the release export.
+  3. The existing null check of each export applies to the null
+     handle. A release export with a null handle calls nothing.
+  Tests: a facade unit test calls each null export and passes the
+  result to the release export of the same type. Two red fixtures
+  remove a null export from the mirror and change its return type.
+  The generator rejects each one.
 
 ## 10. Textures
 

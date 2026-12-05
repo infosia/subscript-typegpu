@@ -148,7 +148,7 @@ fn webgpu_api_is_current() {
         "readonly maxBufferSize: u64",
         "    index += 1;",
         "constructor(instance: SubscriptTypegpuInstance, device: SubscriptTypegpuDevice) {\n    this.instance = instance;",
-        "constructor(instance: SubscriptTypegpuInstance, queue: SubscriptTypegpuQueue) {\n    this.instance = instance;",
+        "constructor(public instance: SubscriptTypegpuInstance, public queue: SubscriptTypegpuQueue) {}",
     ] {
         assert!(api.contains(expected), "API form differs: {expected}");
     }

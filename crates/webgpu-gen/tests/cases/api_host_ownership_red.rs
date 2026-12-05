@@ -148,7 +148,7 @@ fn device_wrappers_share_creation_signatures_and_cache_their_queues() {
         assert!(class.contains("[Symbol.dispose](): void {\n    this.dispose();"));
         if name == "GPUHostOwnedDevice" {
             assert!(class.contains("private queueValue: GPUQueue;"));
-            assert!(class.contains("dispose(): void {\n    this.queueValue.dispose();\n  }"));
+            assert!(class.contains("if (this.disposedValue) return;\n    this.queueValue.dispose();\n    this.device = nullDevice;"));
             assert!(!class.contains("subscript_typegpu_device_release"));
             assert!(!class.contains("destroy():"));
         }

@@ -1,6 +1,6 @@
 //! Opaque-handle pattern (F4): subset objects become opaque typedefs
 //! in `subscript-typegpu.h`, `#[repr(C)]` zero-sized types plus pointer aliases in
-//! Rust, and Release-only wrappers (AddRef is policy-excluded).
+//! Rust, and the null and release exports.
 
 use crate::naming;
 
@@ -10,12 +10,11 @@ pub(crate) fn c_typedef(object: &str) -> String {
     format!("typedef struct {ty}Impl* {ty};")
 }
 
-/// `void subscript_typegpu_xxx_release(SubscriptTypegpuXxx xxx);`
-pub(crate) fn c_release_decl(object: &str) -> String {
+/// Declares the null and release exports for one handle type.
+pub(crate) fn c_lifetime_decls(object: &str) -> String {
     let ty = naming::subscript_typegpu_type(object);
     format!(
-        "void subscript_typegpu_{}_release({ty} {});",
-        object,
+        "{ty} subscript_typegpu_{object}_null(void);\nvoid subscript_typegpu_{object}_release({ty} {});",
         naming::camel(object)
     )
 }
@@ -115,6 +114,13 @@ pub(crate) fn rust_release_extern(object: &str) -> String {
         naming::pascal(object),
         naming::camel(object)
     )
+}
+
+/// The typed null handle used by disposed wrappers (A7).
+pub(crate) fn rust_null_export(object: &str) -> String {
+    let ty = naming::subscript_typegpu_type(object);
+    let snake = naming::snake(object);
+    format!("/// Returns a null {object} handle.\n#[no_mangle]\npub extern \"C\" fn subscript_typegpu_{snake}_null() -> {ty} {{\n    std::ptr::null_mut()\n}}\n\n")
 }
 
 /// The exported `subscript_typegpu_xxx_release` wrapper.

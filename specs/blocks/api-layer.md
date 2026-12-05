@@ -126,3 +126,67 @@ subscript repository.
   `programs/x33-live-write-buffer-range.ts` runs
   the first case on a device and reads the records back through a
   compute kernel.
+
+## 6. Disposal
+
+- **J16 — A disposed wrapper never reaches the backend.** Rev 0,
+  2026-12-05. Source: a defect report of 2026-12-05 from a downstream
+  renderer. Its program passed a disposed `GPUBuffer` to
+  `setVertexBuffer`. The facade forwarded the released handle, and
+  the process ended with `SIGABRT` and no message. webgpu.h does not
+  define a call with a released handle, so the backend cannot report
+  it. The guard is in the API layer, because only the API layer knows
+  which wrapper a program disposed. Two wrappers can hold one handle,
+  so a facade record of released handles is not correct.
+  1. Each generated class with a `dispose()` method holds a disposed
+     state. The read accessor `disposed: boolean` returns it. A new
+     wrapper is not disposed, the J13 seam included.
+  2. The first `dispose()` releases the handle, sets the handle field
+     to the A7 null handle, and sets the disposed state. A later
+     `dispose()` calls nothing and records nothing.
+  3. A generated method or accessor that calls the facade examines,
+     before the call, the receiver and each wrapper that the call
+     passes to the facade. This includes a wrapper in a descriptor
+     member and in an array element, at each depth. If one of them is
+     disposed, the method calls no facade export. It records one usage
+     error and returns the failure value of rule 5.
+  4. A usage error is the text `<Class>.<member>: <DisposedClass> is
+     disposed`. `<Class>.<member>` names the method that a program
+     called, in the API spelling. `<DisposedClass>` names the class of
+     the first disposed wrapper in the order of rule 3, receiver
+     first. `gpu.nextUsageError(): string | null` removes and returns
+     the oldest usage error, or returns `null` if none remains. Each
+     instance of the API layer module holds one queue. The queue holds
+     at most 64 usage errors. If the queue is full, a new usage error
+     replaces the oldest one. Both tiers give the same text.
+  5. The failure value depends on the result type. A `void` method
+     returns. A `boolean` returns `false`, `GPUQueue.writeBuffer`
+     included. A number returns 0, and a string returns `""`. An IDL
+     enum returns its first IDL member, for example `"unmapped"` for
+     `GPUBufferMapState`. The type of an enum alias does not change. A
+     wrapper result is a new wrapper over the A7 null handle with its
+     disposed state set. A `T | null` result is `null`. An `async`
+     method returns its failure value with no suspension.
+  6. A member that reads only script state and calls no facade export
+     has no guard, for example the cached `GPUDevice.queue`.
+  7. Outside this rule: the TypeGPU layer classes, which call the API
+     layer and get its guard. A raw handle that a host passes to the
+     facade with no wrapper. A wrapper whose parent a program
+     disposed, because webgpu.h keeps the parent alive through the
+     reference that the child holds *(docs)*. A wrapper used after
+     `gpu.dispose()` is also outside this rule.
+  Tests: `programs/b37-disposed-handle.ts` runs headless under dev and
+  ship. Each item prints the result and the usage error. The items
+  are a disposed buffer in `setVertexBuffer` and in `setIndexBuffer`,
+  a disposed buffer as a receiver (`buffer.size`), a disposed texture
+  view in a render pass descriptor, a disposed buffer in a bind group
+  descriptor, a disposed render pipeline and a disposed bind group in
+  a pass, a disposed command buffer in `submit`, and a second
+  `dispose()`. A buffer disposed after `submit` and before
+  `onSubmittedWorkDone` gives the bytes of a copy that the submit
+  holds. After the items, `gpu.nextUsageError()` prints `null`. A
+  generator test checks the guard text for a nested descriptor array,
+  and two red fixtures check the A7 mirror checks. Red: the reproducer
+  of the defect report, against the API layer without J16, ends with
+  a signal. b37 reads `disposed`, so b37 does not type-check without
+  J16.

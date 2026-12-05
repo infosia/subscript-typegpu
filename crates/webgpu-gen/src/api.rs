@@ -391,7 +391,6 @@ enum MethodPlan {
         getter: String,
         return_type: String,
         result_class: Option<String>,
-        enum_conversion: Option<String>,
     },
     Operation {
         name: String,
@@ -678,8 +677,6 @@ struct InterfacePlan {
     needs_instance: bool,
     /// The class also emits the host-owned wrapper form (J13).
     host_owned: bool,
-    /// The class tolerates a repeated `dispose()`, because a host-owned device disposes it too.
-    idempotent_dispose: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -4090,6 +4087,21 @@ fn build_interfaces(
         if !mirror.functions.contains_key(&release) {
             return Err(unknown(&format!("mirror.{release}")));
         }
+        let null_export = format!("subscript_typegpu_{}_null", naming::snake(&boundary));
+        let null = mirror
+            .functions
+            .get(&null_export)
+            .ok_or_else(|| unknown(&format!("mirror.{null_export}")))?;
+        validate_parameter_types(null, &[])?;
+        if null.return_type != handle {
+            return Err(ApiPolicyError::Invalid {
+                entry: format!("mirror.{null_export}"),
+                message: format!(
+                    "null export returns `{}`, expected `{handle}`",
+                    null.return_type
+                ),
+            });
+        }
         let mut methods = Vec::new();
         for member in ordered.get(interface).ok_or_else(|| unknown(interface))? {
             let member_key = member.key();
@@ -4136,11 +4148,6 @@ fn build_interfaces(
             methods,
             needs_instance: false,
             host_owned: interface == "GPUDevice"
-                && policy.deviations.iter().any(|row| {
-                    row.member == GPU_DEVICE_CONSTRUCTOR
-                        && row.pattern == HOST_OWNED_WRAPPER_PATTERN
-                }),
-            idempotent_dispose: interface == "GPUQueue"
                 && policy.deviations.iter().any(|row| {
                     row.member == GPU_DEVICE_CONSTRUCTOR
                         && row.pattern == HOST_OWNED_WRAPPER_PATTERN
@@ -5034,7 +5041,7 @@ fn build_attribute_accessor(
         } => enums.iter().find(|plan| plan.name == *name),
         _ => None,
     };
-    let (return_type, result_class, enum_conversion) = if let Some(enum_plan) = enum_plan {
+    let (return_type, result_class) = if let Some(enum_plan) = enum_plan {
         if function.return_type != enum_plan.mirror_name {
             return Err(ApiPolicyError::Invalid {
                 entry: member.key(),
@@ -5044,18 +5051,15 @@ fn build_attribute_accessor(
                 ),
             });
         }
-        (enum_plan.name.clone(), None, None)
+        (enum_plan.name.clone(), None)
     } else {
-        let (return_type, result_class) =
-            api_return_from_mirror(mirror, policy, &function.return_type)?;
-        (return_type, result_class, None)
+        api_return_from_mirror(mirror, policy, &function.return_type)?
     };
     Ok(MethodPlan::Attribute {
         name: member.name.clone(),
         getter,
         return_type,
         result_class,
-        enum_conversion,
     })
 }
 
@@ -5809,8 +5813,16 @@ fn render(plan: &ApiPlan) -> Result<String, ApiPolicyError> {
         .iter()
         .map(|interface| (interface.name.as_str(), interface.needs_instance))
         .collect();
+    let checks = UsageChecks::new(plan);
+    checks.render_helpers(&mut out, plan);
     for interface in &plan.interfaces {
-        render_interface(&mut out, interface, &needs)?;
+        render_interface(
+            &mut out,
+            interface,
+            &needs,
+            &checks,
+            &plan.policy.singleton_interface,
+        )?;
     }
     out.push_str(&format!(
         "export const {}: {} = new {}(subscript_typegpu_create_{}());\n",
@@ -6519,18 +6531,188 @@ fn render_namespace(out: &mut String, namespace: &NamespacePlan) {
     out.push_str("}\n\n");
 }
 
+/// The wrapper types and descriptor types that need a J16 preflight.
+struct UsageChecks<'a> {
+    enums: &'a [EnumPlan],
+    wrappers: BTreeMap<&'a str, &'a InterfacePlan>,
+    descriptors: BTreeSet<&'a str>,
+}
+
+fn element_type(ty: &str) -> &str {
+    ty.trim_end_matches(" | null").trim_end_matches("[]")
+}
+
+impl<'a> UsageChecks<'a> {
+    fn new(plan: &'a ApiPlan) -> Self {
+        let mut checks = Self {
+            enums: &plan.enums,
+            wrappers: plan
+                .interfaces
+                .iter()
+                .map(|interface| (interface.name.as_str(), interface))
+                .collect(),
+            descriptors: BTreeSet::new(),
+        };
+        loop {
+            let before = checks.descriptors.len();
+            for descriptor in &plan.descriptors {
+                if !descriptor.public_only
+                    && descriptor
+                        .fields
+                        .iter()
+                        .any(|field| checks.required(&field.ty))
+                {
+                    checks.descriptors.insert(&descriptor.name);
+                }
+            }
+            if before == checks.descriptors.len() {
+                return checks;
+            }
+        }
+    }
+
+    fn required(&self, ty: &str) -> bool {
+        let name = element_type(ty);
+        self.wrappers.contains_key(name) || self.descriptors.contains(name)
+    }
+
+    fn render_helpers(&self, out: &mut String, plan: &ApiPlan) {
+        out.push_str("const usageErrors: string[] = [];\n\n");
+        out.push_str("function recordUsageError(message: string): void {\n  if (usageErrors.length == 64) usageErrors.shift();\n  usageErrors.push(message);\n}\n\n");
+        for interface in &plan.interfaces {
+            let boundary = &interface.boundary;
+            out.push_str(&format!(
+                "const null{boundary}: SubscriptTypegpu{boundary} = subscript_typegpu_{}_null();\n",
+                naming::snake(boundary)
+            ));
+        }
+        out.push('\n');
+        for descriptor in &plan.descriptors {
+            if !self.descriptors.contains(descriptor.name.as_str()) {
+                continue;
+            }
+            out.push_str(&format!(
+                "function check{}(value: {}, member: string): boolean {{\n",
+                descriptor.name, descriptor.name
+            ));
+            for field in &descriptor.fields {
+                if self.required(&field.ty) {
+                    let expr = descriptor_raw_expression(field, descriptor, &plan.policy);
+                    let local = &field.name;
+                    out.push_str(&format!("  const {local}: {} = {expr};\n", field.ty));
+                    self.render_value(out, &field.ty, local, "member", "return false;", "  ");
+                }
+            }
+            out.push_str("  return true;\n}\n\n");
+        }
+    }
+
+    fn render_value(
+        &self,
+        out: &mut String,
+        ty: &str,
+        value: &str,
+        member: &str,
+        failure: &str,
+        indent: &str,
+    ) {
+        if !self.required(ty) {
+            return;
+        }
+        if let Some(inner) = ty.strip_suffix(" | null") {
+            out.push_str(&format!("{indent}if ({value} != null) {{\n"));
+            self.render_value(out, inner, value, member, failure, &format!("{indent}  "));
+            out.push_str(&format!("{indent}}}\n"));
+            return;
+        }
+        if let Some(element) = ty.strip_suffix("[]") {
+            let item = format!("{value}Item");
+            out.push_str(&format!("{indent}for (const {item} of {value}) {{\n"));
+            self.render_value(out, element, &item, member, failure, &format!("{indent}  "));
+            out.push_str(&format!("{indent}}}\n"));
+            return;
+        }
+        if self.wrappers.contains_key(ty) {
+            out.push_str(&format!("{indent}if ({value}.disposed) {{\n{indent}  recordUsageError({member} + \": {ty} is disposed\");\n{indent}  {failure}\n{indent}}}\n"));
+        } else {
+            out.push_str(&format!(
+                "{indent}if (!check{ty}({value}, {member})) {{\n{indent}  {failure}\n{indent}}}\n"
+            ));
+        }
+    }
+}
+
+struct MethodGuard<'a> {
+    class: &'a str,
+    checks: &'a UsageChecks<'a>,
+}
+
+impl MethodGuard<'_> {
+    fn emit<'p>(
+        &self,
+        out: &mut String,
+        name: &str,
+        params: impl IntoIterator<Item = (&'p str, &'p str)>,
+        failure: &str,
+    ) {
+        let class = self.class;
+        let member = format!("\"{class}.{name}\"");
+        out.push_str(&format!("    if (this.disposedValue) {{\n      recordUsageError(\"{class}.{name}: {class} is disposed\");\n      {failure}\n    }}\n"));
+        for (value, ty) in params {
+            self.checks
+                .render_value(out, ty, value, &member, failure, "    ");
+        }
+    }
+
+    fn failure(&self, return_type: &str) -> String {
+        if let Some(result) = self.checks.wrappers.get(return_type) {
+            let args = if result.needs_instance {
+                "this.instance"
+            } else {
+                ""
+            };
+            return format!("return {return_type}.disposedResult({args});");
+        }
+        if let Some(first) = self
+            .checks
+            .enums
+            .iter()
+            .find(|e| e.name == return_type)
+            .and_then(|e| e.members.first())
+        {
+            return format!("return {:?};", first.idl_name);
+        }
+        match return_type {
+            "string" => "return \"\";".into(),
+            "void" => "return;".into(),
+            "boolean" => "return false;".into(),
+            ty if ty.ends_with(" | null") => "return null;".into(),
+            ty if ty.ends_with("[]") => "return [];".into(),
+            _ => "return 0;".into(),
+        }
+    }
+}
+
+fn guard_params(params: &[MethodParamPlan]) -> impl Iterator<Item = (&str, &str)> {
+    params
+        .iter()
+        .map(|param| (param.name.as_str(), param.api_type.as_str()))
+}
+
 /// Renders one public class, and the host-owned wrapper beside it when the seam applies (J13).
 fn render_interface(
     out: &mut String,
     interface: &InterfacePlan,
     needs: &BTreeMap<&str, bool>,
+    checks: &UsageChecks,
+    singleton: &str,
 ) -> Result<(), ApiPolicyError> {
     if interface.host_owned {
         render_device_creation(out, interface);
     }
-    render_interface_class(out, interface, needs, false)?;
+    render_interface_class(out, interface, needs, checks, singleton, false)?;
     if interface.host_owned {
-        render_interface_class(out, interface, needs, true)?;
+        render_interface_class(out, interface, needs, checks, singleton, true)?;
     }
     Ok(())
 }
@@ -6598,6 +6780,8 @@ fn render_interface_class(
     out: &mut String,
     interface: &InterfacePlan,
     needs: &BTreeMap<&str, bool>,
+    checks: &UsageChecks,
+    singleton: &str,
     host_owned: bool,
 ) -> Result<(), ApiPolicyError> {
     let class_name = if host_owned {
@@ -6613,16 +6797,15 @@ fn render_interface_class(
             ""
         }
     ));
-    let parameter_properties = !interface.idempotent_dispose
-        && !interface.methods.iter().any(|method| {
-            matches!(
-                method,
-                MethodPlan::Attribute {
-                    result_class: Some(_),
-                    ..
-                }
-            )
-        });
+    let parameter_properties = !interface.methods.iter().any(|method| {
+        matches!(
+            method,
+            MethodPlan::Attribute {
+                result_class: Some(_),
+                ..
+            }
+        )
+    });
     let field_visibility = if interface.host_owned {
         "private "
     } else {
@@ -6646,9 +6829,7 @@ fn render_interface_class(
             ));
         }
     }
-    if interface.idempotent_dispose {
-        out.push_str("  private disposed: boolean;\n");
-    }
+    out.push_str("  private disposedValue: boolean = false;\n");
     for method in &interface.methods {
         if let MethodPlan::Attribute {
             name,
@@ -6694,9 +6875,6 @@ fn render_interface_class(
             out.push_str(&format!("    this.{0} = {0};\n", interface.raw_field));
         }
     }
-    if interface.idempotent_dispose {
-        out.push_str("    this.disposed = false;\n");
-    }
     for method in &interface.methods {
         if let MethodPlan::Attribute {
             name,
@@ -6728,6 +6906,24 @@ fn render_interface_class(
         ));
     }
 
+    let guard = MethodGuard {
+        class: class_name,
+        checks,
+    };
+    out.push_str("  get disposed(): boolean {\n    return this.disposedValue;\n  }\n\n");
+    if class_name == singleton {
+        out.push_str("  nextUsageError(): string | null {\n    const error = usageErrors.shift();\n    if (error == undefined) return null;\n    return error;\n  }\n\n");
+    }
+    if checks.wrappers.values().flat_map(|i| &i.methods).any(
+        |m| matches!(m, MethodPlan::Operation { result_class: Some(r), .. } if r == class_name),
+    ) {
+        let (params, args) = if interface.needs_instance {
+            ("instance: SubscriptTypegpuInstance", "instance, ")
+        } else {
+            ("", "")
+        };
+        out.push_str(&format!("  static disposedResult({params}): {class_name} {{\n    const result = new {class_name}({args}null{});\n    result.disposedValue = true;\n    return result;\n  }}\n\n", interface.boundary));
+    }
     for method in &interface.methods {
         if host_owned && matches!(method, MethodPlan::Operation { name, .. } if name == "destroy") {
             continue;
@@ -6744,6 +6940,7 @@ fn render_interface_class(
                 boolean_result,
             } => render_async_method(
                 out,
+                &guard,
                 name,
                 begin,
                 params,
@@ -6759,18 +6956,16 @@ fn render_interface_class(
                 getter,
                 return_type,
                 result_class,
-                enum_conversion,
             } => {
                 out.push_str(&format!("  get {name}(): {return_type} {{\n"));
                 if result_class.is_some() {
                     out.push_str(&format!("    return this.{name}Value;\n"));
                 } else {
-                    let value = format!("{getter}(this.{})", interface.raw_field);
-                    if let Some(conversion) = enum_conversion {
-                        out.push_str(&format!("    return {conversion}({value});\n"));
-                    } else {
-                        out.push_str(&format!("    return {value};\n"));
-                    }
+                    guard.emit(out, name, [], &guard.failure(return_type));
+                    out.push_str(&format!(
+                        "    return {getter}(this.{});\n",
+                        interface.raw_field
+                    ));
                 }
                 out.push_str("  }\n\n");
             }
@@ -6784,6 +6979,7 @@ fn render_interface_class(
                 default_variant,
             } => render_operation_method(
                 out,
+                &guard,
                 interface,
                 name,
                 function,
@@ -6795,14 +6991,23 @@ fn render_interface_class(
                 needs,
             )?,
             MethodPlan::MappedRange { read, write } => {
-                render_mapped_range_methods(out, interface, read, write)
+                render_mapped_range_methods(out, &guard, interface, read, write)
             }
-            MethodPlan::WriteBufferRange => out.push_str(WRITE_BUFFER_RANGE_METHOD),
+            MethodPlan::WriteBufferRange => {
+                out.push_str("  writeBuffer(buffer: GPUBuffer, bufferOffset: u64, data: u8[], dataOffset?: u64, size?: u64): boolean {\n");
+                guard.emit(
+                    out,
+                    "writeBuffer",
+                    [("buffer", "GPUBuffer")],
+                    "return false;",
+                );
+                out.push_str(WRITE_BUFFER_RANGE_BODY);
+            }
             MethodPlan::TypedWriteF32 { function } => {
-                render_typed_write_f32(out, interface, function)
+                render_typed_write_f32(out, &guard, interface, function)
             }
             MethodPlan::TypedReadF32 { function } => {
-                render_typed_read_f32(out, interface, function)
+                render_typed_read_f32(out, &guard, interface, function)
             }
             MethodPlan::ErrorScopePop {
                 name,
@@ -6815,6 +7020,7 @@ fn render_interface_class(
                 seed_values,
             } => render_error_scope_pop_method(
                 out,
+                &guard,
                 interface,
                 name,
                 begin,
@@ -6836,6 +7042,7 @@ fn render_interface_class(
                 pump,
             } => render_record_drain_method(
                 out,
+                &guard,
                 interface,
                 name,
                 function,
@@ -6855,6 +7062,7 @@ fn render_interface_class(
                 success,
             } => render_result_record_fill_method(
                 out,
+                &guard,
                 interface,
                 name,
                 function,
@@ -6866,26 +7074,26 @@ fn render_interface_class(
             ),
         }
     }
-    // The host-owned wrapper releases its queue reference only (J13).
+    let field = &interface.raw_field;
+    let boundary = &interface.boundary;
     if host_owned {
-        out.push_str("  /** Releases the cached queue reference and leaves the host device alive. */\n  dispose(): void {\n    this.queueValue.dispose();\n  }\n");
-    } else if interface.host_owned {
+        out.push_str(
+            "  /** Releases the cached queue reference and leaves the host device alive. */\n",
+        );
+    }
+    out.push_str("  dispose(): void {\n    if (this.disposedValue) return;\n");
+    if interface.host_owned {
+        out.push_str("    this.queueValue.dispose();\n");
+    }
+    if !host_owned {
         out.push_str(&format!(
-            "  dispose(): void {{\n    this.queueValue.dispose();\n    subscript_typegpu_{}_release(this.{});\n  }}\n",
-            naming::snake(&interface.boundary), interface.raw_field
-        ));
-    } else if interface.idempotent_dispose {
-        out.push_str(&format!(
-            "  dispose(): void {{\n    if (!this.disposed) {{\n      subscript_typegpu_{}_release(this.{});\n      this.disposed = true;\n    }}\n  }}\n",
-            naming::snake(&interface.boundary), interface.raw_field
-        ));
-    } else {
-        out.push_str(&format!(
-            "  dispose(): void {{\n    subscript_typegpu_{}_release(this.{});\n  }}\n",
-            naming::snake(&interface.boundary),
-            interface.raw_field
+            "    subscript_typegpu_{}_release(this.{field});\n",
+            naming::snake(boundary)
         ));
     }
+    out.push_str(&format!(
+        "    this.{field} = null{boundary};\n    this.disposedValue = true;\n  }}\n"
+    ));
     if host_owned {
         out.push_str("\n  /** Releases the cached queue reference at the end of a using scope. */");
     }
@@ -6901,6 +7109,7 @@ fn render_interface_class(
 #[allow(clippy::too_many_arguments)]
 fn render_async_method(
     out: &mut String,
+    guard: &MethodGuard,
     name: &str,
     begin: &str,
     params: &[MethodParamPlan],
@@ -6929,6 +7138,12 @@ fn render_async_method(
             .collect::<Vec<_>>()
             .join(", ")
     ));
+    guard.emit(
+        out,
+        name,
+        guard_params(params),
+        &guard.failure(&return_type),
+    );
     out.push_str(&format!(
         "    const future: SubscriptTypegpuFutureId = {begin}({});\n",
         begin_args.join(", ")
@@ -6968,11 +7183,13 @@ fn render_async_method(
 /// (F20).
 fn render_mapped_range_methods(
     out: &mut String,
+    guard: &MethodGuard,
     interface: &InterfacePlan,
     read: &str,
     write: &str,
 ) {
     out.push_str("  readMappedRange(offset: u64, size: u64): u8[] {\n");
+    guard.emit(out, "readMappedRange", [], "return [];");
     out.push_str("    const bytes: u8[] = [];\n");
     out.push_str("    let index: u64 = 0;\n");
     out.push_str("    while (index < size) {\n");
@@ -6988,6 +7205,7 @@ fn render_mapped_range_methods(
     out.push_str("    return bytes;\n");
     out.push_str("  }\n\n");
     out.push_str("  writeMappedRange(offset: u64, data: u8[]): boolean {\n");
+    guard.emit(out, "writeMappedRange", [], "return false;");
     out.push_str(&format!(
         "    return {write}(this.{}, offset, data) == 1;\n",
         interface.raw_field
@@ -6996,8 +7214,7 @@ fn render_mapped_range_methods(
 }
 
 /// J15 keeps the caller's byte array intact on both paths.
-const WRITE_BUFFER_RANGE_METHOD: &str = r#"  writeBuffer(buffer: GPUBuffer, bufferOffset: u64, data: u8[], dataOffset?: u64, size?: u64): boolean {
-    if (dataOffset == undefined && size == undefined) {
+const WRITE_BUFFER_RANGE_BODY: &str = r#"    if (dataOffset == undefined && size == undefined) {
       subscript_typegpu_queue_write_buffer(this.queue, buffer.buffer, bufferOffset, data);
       return true;
     }
@@ -7013,9 +7230,15 @@ const WRITE_BUFFER_RANGE_METHOD: &str = r#"  writeBuffer(buffer: GPUBuffer, buff
 /// Renders the typed f32 buffer write (S3).
 ///
 /// The offset counts bytes and the data length counts f32 elements.
-fn render_typed_write_f32(out: &mut String, interface: &InterfacePlan, function: &str) {
+fn render_typed_write_f32(
+    out: &mut String,
+    guard: &MethodGuard,
+    interface: &InterfacePlan,
+    function: &str,
+) {
     out.push_str("  // bufferOffset counts bytes; data length counts f32 elements.\n");
     out.push_str("  writeBufferF32(buffer: GPUBuffer, bufferOffset: u64, data: f32[]): void {\n");
+    guard.emit(out, "writeBufferF32", [("buffer", "GPUBuffer")], "return;");
     out.push_str(&format!(
         "    {function}(this.{}, buffer.buffer, bufferOffset, data);\n",
         interface.raw_field
@@ -7027,9 +7250,15 @@ fn render_typed_write_f32(out: &mut String, interface: &InterfacePlan, function:
 ///
 /// The method allocates the element array first, because the facade fills a caller-owned
 /// buffer. The offset counts bytes and the count counts f32 elements.
-fn render_typed_read_f32(out: &mut String, interface: &InterfacePlan, function: &str) {
+fn render_typed_read_f32(
+    out: &mut String,
+    guard: &MethodGuard,
+    interface: &InterfacePlan,
+    function: &str,
+) {
     out.push_str("  // offset counts bytes; count counts f32 elements.\n");
     out.push_str("  readMappedRangeF32(offset: u64, count: u64): f32[] {\n");
+    guard.emit(out, "readMappedRangeF32", [], "return [];");
     out.push_str("    const values: f32[] = [];\n");
     out.push_str("    let index: u64 = 0;\n");
     out.push_str("    while (index < count) {\n");
@@ -7053,6 +7282,7 @@ fn render_typed_read_f32(out: &mut String, interface: &InterfacePlan, function: 
 #[allow(clippy::too_many_arguments)]
 fn render_error_scope_pop_method(
     out: &mut String,
+    guard: &MethodGuard,
     interface: &InterfacePlan,
     name: &str,
     begin: &str,
@@ -7070,6 +7300,7 @@ fn render_error_scope_pop_method(
     } else {
         out.push_str(&format!("  async {name}(): Promise<{result}> {{\n"));
     }
+    guard.emit(out, name, [], "return null;");
     out.push_str(&format!(
         "    const future: SubscriptTypegpuFutureId = {begin}(this.{});\n",
         interface.raw_field
@@ -7105,6 +7336,7 @@ fn render_error_scope_pop_method(
 #[allow(clippy::too_many_arguments)]
 fn render_record_drain_method(
     out: &mut String,
+    guard: &MethodGuard,
     interface: &InterfacePlan,
     name: &str,
     function: &str,
@@ -7115,6 +7347,7 @@ fn render_record_drain_method(
     pump: bool,
 ) {
     out.push_str(&format!("  {name}(): {result_class} | null {{\n"));
+    guard.emit(out, name, [], "return null;");
     if pump {
         out.push_str("    subscript_typegpu_instance_process_events(this.instance);\n");
     }
@@ -7136,6 +7369,7 @@ fn render_record_drain_method(
 #[allow(clippy::too_many_arguments)]
 fn render_result_record_fill_method(
     out: &mut String,
+    guard: &MethodGuard,
     interface: &InterfacePlan,
     name: &str,
     function: &str,
@@ -7146,6 +7380,7 @@ fn render_result_record_fill_method(
     success: &RecordFillSuccess,
 ) {
     out.push_str(&format!("  {name}(): {result_class} | null {{\n"));
+    guard.emit(out, name, [], "return null;");
     out.push_str(&format!(
         "    const record: {record} = new {record}({});\n",
         seed_values.join(", ")
@@ -7174,6 +7409,7 @@ fn render_result_record_fill_method(
 #[allow(clippy::too_many_arguments)]
 fn render_operation_method(
     out: &mut String,
+    guard: &MethodGuard,
     interface: &InterfacePlan,
     name: &str,
     function: &str,
@@ -7192,6 +7428,7 @@ fn render_operation_method(
             .collect::<Vec<_>>()
             .join(", ")
     ));
+    guard.emit(out, name, guard_params(params), &guard.failure(return_type));
     let nullable_descriptors = params
         .iter()
         .filter_map(|parameter| {
@@ -7239,6 +7476,7 @@ fn render_operation_method(
             .collect::<Vec<_>>();
         let null_call = format!("{function}({})", null_call_args.join(", "));
         out.push_str(&format!("  {}(): {return_type} {{\n", default_variant.name));
+        guard.emit(out, &default_variant.name, [], &guard.failure(return_type));
         render_operation_result(out, &null_call, return_type, result_class, needs, "    ");
         out.push_str("  }\n\n");
     }
@@ -7393,3 +7631,6 @@ fn internal(site: &str, what: impl std::fmt::Display) -> ApiPolicyError {
         message: format!("internal: {site}: {what}"),
     }
 }
+
+#[cfg(test)]
+mod usage_tests;

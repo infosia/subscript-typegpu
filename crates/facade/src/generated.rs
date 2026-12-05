@@ -6753,6 +6753,12 @@ pub extern "C" fn subscript_typegpu_instance_process_events(instance: SubscriptT
     release_deferred_handles();
 }
 
+/// Returns a null instance handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_instance_null() -> SubscriptTypegpuInstance {
+    std::ptr::null_mut()
+}
+
 /// `subscript-typegpu.h`: releases the instance and every remaining future slot.
 #[no_mangle]
 pub extern "C" fn subscript_typegpu_instance_release(instance: SubscriptTypegpuInstance) {
@@ -8976,6 +8982,12 @@ pub extern "C" fn subscript_typegpu_query_set_set_label(querySet: SubscriptTypeg
     unsafe { wgpuQuerySetSetLabel(querySet.cast(), wgpu_string_view(label)) }
 }
 
+/// Returns a null query_set handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_query_set_null() -> SubscriptTypegpuQuerySet {
+    std::ptr::null_mut()
+}
+
 /// `subscript-typegpu.h`: releases the query set handle.
 #[no_mangle]
 pub extern "C" fn subscript_typegpu_query_set_release(querySet: SubscriptTypegpuQuerySet) {
@@ -8985,6 +8997,12 @@ pub extern "C" fn subscript_typegpu_query_set_release(querySet: SubscriptTypegpu
     runtime::release_handle_instance(querySet as usize);
     // SAFETY: non-null handle owned by the caller.
     unsafe { wgpuQuerySetRelease(querySet.cast()) }
+}
+
+/// Returns a null render_bundle handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_render_bundle_null() -> SubscriptTypegpuRenderBundle {
+    std::ptr::null_mut()
 }
 
 /// `subscript-typegpu.h`: releases the render bundle handle.
@@ -8998,6 +9016,12 @@ pub extern "C" fn subscript_typegpu_render_bundle_release(renderBundle: Subscrip
     unsafe { wgpuRenderBundleRelease(renderBundle.cast()) }
 }
 
+/// Returns a null render_bundle_encoder handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_render_bundle_encoder_null() -> SubscriptTypegpuRenderBundleEncoder {
+    std::ptr::null_mut()
+}
+
 /// `subscript-typegpu.h`: releases the render bundle encoder handle.
 #[no_mangle]
 pub extern "C" fn subscript_typegpu_render_bundle_encoder_release(renderBundleEncoder: SubscriptTypegpuRenderBundleEncoder) {
@@ -9007,6 +9031,12 @@ pub extern "C" fn subscript_typegpu_render_bundle_encoder_release(renderBundleEn
     runtime::release_handle_instance(renderBundleEncoder as usize);
     // SAFETY: non-null handle owned by the caller.
     unsafe { wgpuRenderBundleEncoderRelease(renderBundleEncoder.cast()) }
+}
+
+/// Returns a null command_buffer handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_command_buffer_null() -> SubscriptTypegpuCommandBuffer {
+    std::ptr::null_mut()
 }
 
 /// `subscript-typegpu.h`: releases the command buffer handle.
@@ -9020,6 +9050,12 @@ pub extern "C" fn subscript_typegpu_command_buffer_release(commandBuffer: Subscr
     unsafe { wgpuCommandBufferRelease(commandBuffer.cast()) }
 }
 
+/// Returns a null render_pass_encoder handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_render_pass_encoder_null() -> SubscriptTypegpuRenderPassEncoder {
+    std::ptr::null_mut()
+}
+
 /// `subscript-typegpu.h`: releases the render pass encoder handle.
 #[no_mangle]
 pub extern "C" fn subscript_typegpu_render_pass_encoder_release(renderPassEncoder: SubscriptTypegpuRenderPassEncoder) {
@@ -9029,6 +9065,12 @@ pub extern "C" fn subscript_typegpu_render_pass_encoder_release(renderPassEncode
     runtime::release_handle_instance(renderPassEncoder as usize);
     // SAFETY: non-null handle owned by the caller.
     unsafe { wgpuRenderPassEncoderRelease(renderPassEncoder.cast()) }
+}
+
+/// Returns a null compute_pass_encoder handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_compute_pass_encoder_null() -> SubscriptTypegpuComputePassEncoder {
+    std::ptr::null_mut()
 }
 
 /// `subscript-typegpu.h`: releases the compute pass encoder handle.
@@ -9042,6 +9084,12 @@ pub extern "C" fn subscript_typegpu_compute_pass_encoder_release(computePassEnco
     unsafe { wgpuComputePassEncoderRelease(computePassEncoder.cast()) }
 }
 
+/// Returns a null command_encoder handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_command_encoder_null() -> SubscriptTypegpuCommandEncoder {
+    std::ptr::null_mut()
+}
+
 /// `subscript-typegpu.h`: releases the command encoder handle.
 #[no_mangle]
 pub extern "C" fn subscript_typegpu_command_encoder_release(commandEncoder: SubscriptTypegpuCommandEncoder) {
@@ -9051,6 +9099,12 @@ pub extern "C" fn subscript_typegpu_command_encoder_release(commandEncoder: Subs
     runtime::release_handle_instance(commandEncoder as usize);
     // SAFETY: non-null handle owned by the caller.
     unsafe { wgpuCommandEncoderRelease(commandEncoder.cast()) }
+}
+
+/// Returns a null render_pipeline handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_render_pipeline_null() -> SubscriptTypegpuRenderPipeline {
+    std::ptr::null_mut()
 }
 
 /// `subscript-typegpu.h`: releases the render pipeline handle.
@@ -9064,6 +9118,12 @@ pub extern "C" fn subscript_typegpu_render_pipeline_release(renderPipeline: Subs
     unsafe { wgpuRenderPipelineRelease(renderPipeline.cast()) }
 }
 
+/// Returns a null compute_pipeline handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_compute_pipeline_null() -> SubscriptTypegpuComputePipeline {
+    std::ptr::null_mut()
+}
+
 /// `subscript-typegpu.h`: releases the compute pipeline handle.
 #[no_mangle]
 pub extern "C" fn subscript_typegpu_compute_pipeline_release(computePipeline: SubscriptTypegpuComputePipeline) {
@@ -9073,6 +9133,12 @@ pub extern "C" fn subscript_typegpu_compute_pipeline_release(computePipeline: Su
     runtime::release_handle_instance(computePipeline as usize);
     // SAFETY: non-null handle owned by the caller.
     unsafe { wgpuComputePipelineRelease(computePipeline.cast()) }
+}
+
+/// Returns a null shader_module handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_shader_module_null() -> SubscriptTypegpuShaderModule {
+    std::ptr::null_mut()
 }
 
 /// `subscript-typegpu.h`: releases the shader module handle.
@@ -9086,6 +9152,12 @@ pub extern "C" fn subscript_typegpu_shader_module_release(shaderModule: Subscrip
     unsafe { wgpuShaderModuleRelease(shaderModule.cast()) }
 }
 
+/// Returns a null pipeline_layout handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_pipeline_layout_null() -> SubscriptTypegpuPipelineLayout {
+    std::ptr::null_mut()
+}
+
 /// `subscript-typegpu.h`: releases the pipeline layout handle.
 #[no_mangle]
 pub extern "C" fn subscript_typegpu_pipeline_layout_release(pipelineLayout: SubscriptTypegpuPipelineLayout) {
@@ -9095,6 +9167,12 @@ pub extern "C" fn subscript_typegpu_pipeline_layout_release(pipelineLayout: Subs
     runtime::release_handle_instance(pipelineLayout as usize);
     // SAFETY: non-null handle owned by the caller.
     unsafe { wgpuPipelineLayoutRelease(pipelineLayout.cast()) }
+}
+
+/// Returns a null bind_group handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_bind_group_null() -> SubscriptTypegpuBindGroup {
+    std::ptr::null_mut()
 }
 
 /// `subscript-typegpu.h`: releases the bind group handle.
@@ -9108,6 +9186,12 @@ pub extern "C" fn subscript_typegpu_bind_group_release(bindGroup: SubscriptTypeg
     unsafe { wgpuBindGroupRelease(bindGroup.cast()) }
 }
 
+/// Returns a null bind_group_layout handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_bind_group_layout_null() -> SubscriptTypegpuBindGroupLayout {
+    std::ptr::null_mut()
+}
+
 /// `subscript-typegpu.h`: releases the bind group layout handle.
 #[no_mangle]
 pub extern "C" fn subscript_typegpu_bind_group_layout_release(bindGroupLayout: SubscriptTypegpuBindGroupLayout) {
@@ -9117,6 +9201,12 @@ pub extern "C" fn subscript_typegpu_bind_group_layout_release(bindGroupLayout: S
     runtime::release_handle_instance(bindGroupLayout as usize);
     // SAFETY: non-null handle owned by the caller.
     unsafe { wgpuBindGroupLayoutRelease(bindGroupLayout.cast()) }
+}
+
+/// Returns a null sampler handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_sampler_null() -> SubscriptTypegpuSampler {
+    std::ptr::null_mut()
 }
 
 /// `subscript-typegpu.h`: releases the sampler handle.
@@ -9130,6 +9220,12 @@ pub extern "C" fn subscript_typegpu_sampler_release(sampler: SubscriptTypegpuSam
     unsafe { wgpuSamplerRelease(sampler.cast()) }
 }
 
+/// Returns a null texture_view handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_texture_view_null() -> SubscriptTypegpuTextureView {
+    std::ptr::null_mut()
+}
+
 /// `subscript-typegpu.h`: releases the texture view handle.
 #[no_mangle]
 pub extern "C" fn subscript_typegpu_texture_view_release(textureView: SubscriptTypegpuTextureView) {
@@ -9139,6 +9235,12 @@ pub extern "C" fn subscript_typegpu_texture_view_release(textureView: SubscriptT
     runtime::release_handle_instance(textureView as usize);
     // SAFETY: non-null handle owned by the caller.
     unsafe { wgpuTextureViewRelease(textureView.cast()) }
+}
+
+/// Returns a null texture handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_texture_null() -> SubscriptTypegpuTexture {
+    std::ptr::null_mut()
 }
 
 /// `subscript-typegpu.h`: releases the texture handle.
@@ -9152,6 +9254,12 @@ pub extern "C" fn subscript_typegpu_texture_release(texture: SubscriptTypegpuTex
     unsafe { wgpuTextureRelease(texture.cast()) }
 }
 
+/// Returns a null buffer handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_buffer_null() -> SubscriptTypegpuBuffer {
+    std::ptr::null_mut()
+}
+
 /// `subscript-typegpu.h`: releases the buffer handle.
 #[no_mangle]
 pub extern "C" fn subscript_typegpu_buffer_release(buffer: SubscriptTypegpuBuffer) {
@@ -9161,6 +9269,12 @@ pub extern "C" fn subscript_typegpu_buffer_release(buffer: SubscriptTypegpuBuffe
     runtime::release_handle_instance(buffer as usize);
     // SAFETY: non-null handle owned by the caller.
     unsafe { wgpuBufferRelease(buffer.cast()) }
+}
+
+/// Returns a null queue handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_queue_null() -> SubscriptTypegpuQueue {
+    std::ptr::null_mut()
 }
 
 /// `subscript-typegpu.h`: releases the queue handle.
@@ -9174,6 +9288,12 @@ pub extern "C" fn subscript_typegpu_queue_release(queue: SubscriptTypegpuQueue) 
     unsafe { wgpuQueueRelease(queue.cast()) }
 }
 
+/// Returns a null device handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_device_null() -> SubscriptTypegpuDevice {
+    std::ptr::null_mut()
+}
+
 /// `subscript-typegpu.h`: releases the device handle.
 #[no_mangle]
 pub extern "C" fn subscript_typegpu_device_release(device: SubscriptTypegpuDevice) {
@@ -9185,6 +9305,12 @@ pub extern "C" fn subscript_typegpu_device_release(device: SubscriptTypegpuDevic
     unsafe { wgpuDeviceRelease(device.cast()) }
     runtime::release_device_events(device as usize);
     runtime::release_adapter_info_strings(device as usize);
+}
+
+/// Returns a null adapter handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_adapter_null() -> SubscriptTypegpuAdapter {
+    std::ptr::null_mut()
 }
 
 /// `subscript-typegpu.h`: releases the adapter handle.

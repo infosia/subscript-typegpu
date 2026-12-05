@@ -3,7 +3,7 @@
 // Boundary handles and future polling are implementation details.
 //
 // API policy deviations:
-// - *.dispose: J7 replaces JavaScript garbage-collection lifetime with explicit dispose()
+// - *.dispose: J7 replaces JavaScript garbage-collection lifetime with explicit dispose(). J16 exposes disposed and records rejected uses for gpu.nextUsageError().
 // - gpu: the exported gpu constant replaces navigator.gpu because the DOM surface is excluded
 // - GPUShaderModule.label: the facade exposes no label getter, and subscript R37 rejects an isolated write accessor, so no accessor pair is possible and label(value) stays write-only
 // - GPUComputePipeline.getBindGroupLayout: the facade names the WebIDL index parameter groupIndex. The generated API keeps the IDL name and joins it explicitly
@@ -1834,11 +1834,260 @@ function defaultDefaultQueue(value: GPUQueueDescriptor = {}): GPUQueueDescriptor
   return value;
 }
 
+const usageErrors: string[] = [];
+
+function recordUsageError(message: string): void {
+  if (usageErrors.length == 64) usageErrors.shift();
+  usageErrors.push(message);
+}
+
+const nullInstance: SubscriptTypegpuInstance = subscript_typegpu_instance_null();
+const nullAdapter: SubscriptTypegpuAdapter = subscript_typegpu_adapter_null();
+const nullDevice: SubscriptTypegpuDevice = subscript_typegpu_device_null();
+const nullBuffer: SubscriptTypegpuBuffer = subscript_typegpu_buffer_null();
+const nullQueue: SubscriptTypegpuQueue = subscript_typegpu_queue_null();
+const nullTexture: SubscriptTypegpuTexture = subscript_typegpu_texture_null();
+const nullTextureView: SubscriptTypegpuTextureView = subscript_typegpu_texture_view_null();
+const nullSampler: SubscriptTypegpuSampler = subscript_typegpu_sampler_null();
+const nullBindGroupLayout: SubscriptTypegpuBindGroupLayout = subscript_typegpu_bind_group_layout_null();
+const nullBindGroup: SubscriptTypegpuBindGroup = subscript_typegpu_bind_group_null();
+const nullPipelineLayout: SubscriptTypegpuPipelineLayout = subscript_typegpu_pipeline_layout_null();
+const nullShaderModule: SubscriptTypegpuShaderModule = subscript_typegpu_shader_module_null();
+const nullComputePipeline: SubscriptTypegpuComputePipeline = subscript_typegpu_compute_pipeline_null();
+const nullRenderPipeline: SubscriptTypegpuRenderPipeline = subscript_typegpu_render_pipeline_null();
+const nullCommandEncoder: SubscriptTypegpuCommandEncoder = subscript_typegpu_command_encoder_null();
+const nullComputePassEncoder: SubscriptTypegpuComputePassEncoder = subscript_typegpu_compute_pass_encoder_null();
+const nullRenderPassEncoder: SubscriptTypegpuRenderPassEncoder = subscript_typegpu_render_pass_encoder_null();
+const nullCommandBuffer: SubscriptTypegpuCommandBuffer = subscript_typegpu_command_buffer_null();
+const nullRenderBundleEncoder: SubscriptTypegpuRenderBundleEncoder = subscript_typegpu_render_bundle_encoder_null();
+const nullRenderBundle: SubscriptTypegpuRenderBundle = subscript_typegpu_render_bundle_null();
+const nullQuerySet: SubscriptTypegpuQuerySet = subscript_typegpu_query_set_null();
+
+function checkGPUTexelCopyTextureInfo(value: GPUTexelCopyTextureInfo, member: string): boolean {
+  const texture: GPUTexture = value.texture;
+  if (texture.disposed) {
+    recordUsageError(member + ": GPUTexture is disposed");
+    return false;
+  }
+  return true;
+}
+
+function checkGPUBindGroupEntry(value: GPUBindGroupEntry, member: string): boolean {
+  const buffer: GPUBuffer | null = defaultBindGroupResourceBuffer(value.buffer);
+  if (buffer != null) {
+    if (buffer.disposed) {
+      recordUsageError(member + ": GPUBuffer is disposed");
+      return false;
+    }
+  }
+  const sampler: GPUSampler | null = defaultBindGroupResourceSampler(value.sampler);
+  if (sampler != null) {
+    if (sampler.disposed) {
+      recordUsageError(member + ": GPUSampler is disposed");
+      return false;
+    }
+  }
+  const textureView: GPUTextureView | null = defaultTextureView(value.textureView);
+  if (textureView != null) {
+    if (textureView.disposed) {
+      recordUsageError(member + ": GPUTextureView is disposed");
+      return false;
+    }
+  }
+  return true;
+}
+
+function checkGPUBindGroupDescriptor(value: GPUBindGroupDescriptor, member: string): boolean {
+  const layout: GPUBindGroupLayout = value.layout;
+  if (layout.disposed) {
+    recordUsageError(member + ": GPUBindGroupLayout is disposed");
+    return false;
+  }
+  const entries: GPUBindGroupEntry[] = value.entries;
+  for (const entriesItem of entries) {
+    if (!checkGPUBindGroupEntry(entriesItem, member)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function checkGPUPipelineLayoutDescriptor(value: GPUPipelineLayoutDescriptor, member: string): boolean {
+  const bindGroupLayouts: GPUBindGroupLayout[] = value.bindGroupLayouts;
+  for (const bindGroupLayoutsItem of bindGroupLayouts) {
+    if (bindGroupLayoutsItem.disposed) {
+      recordUsageError(member + ": GPUBindGroupLayout is disposed");
+      return false;
+    }
+  }
+  return true;
+}
+
+function checkGPUProgrammableStage(value: GPUProgrammableStage, member: string): boolean {
+  const module: GPUShaderModule = value.module;
+  if (module.disposed) {
+    recordUsageError(member + ": GPUShaderModule is disposed");
+    return false;
+  }
+  return true;
+}
+
+function checkGPUComputePipelineDescriptor(value: GPUComputePipelineDescriptor, member: string): boolean {
+  const layout: GPUPipelineLayout | null = defaultLayout(value.layout);
+  if (layout != null) {
+    if (layout.disposed) {
+      recordUsageError(member + ": GPUPipelineLayout is disposed");
+      return false;
+    }
+  }
+  const compute: GPUProgrammableStage = value.compute;
+  if (!checkGPUProgrammableStage(compute, member)) {
+    return false;
+  }
+  return true;
+}
+
+function checkGPUVertexState(value: GPUVertexState, member: string): boolean {
+  const module: GPUShaderModule = value.module;
+  if (module.disposed) {
+    recordUsageError(member + ": GPUShaderModule is disposed");
+    return false;
+  }
+  return true;
+}
+
+function checkGPUFragmentState(value: GPUFragmentState, member: string): boolean {
+  const module: GPUShaderModule = value.module;
+  if (module.disposed) {
+    recordUsageError(member + ": GPUShaderModule is disposed");
+    return false;
+  }
+  return true;
+}
+
+function checkGPURenderPipelineDescriptor(value: GPURenderPipelineDescriptor, member: string): boolean {
+  const layout: GPUPipelineLayout | null = defaultLayout(value.layout);
+  if (layout != null) {
+    if (layout.disposed) {
+      recordUsageError(member + ": GPUPipelineLayout is disposed");
+      return false;
+    }
+  }
+  const vertex: GPUVertexState = value.vertex;
+  if (!checkGPUVertexState(vertex, member)) {
+    return false;
+  }
+  const fragment: GPUFragmentState | null = defaultFragment(value.fragment);
+  if (fragment != null) {
+    if (!checkGPUFragmentState(fragment, member)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function checkGPUPassTimestampWrites(value: GPUPassTimestampWrites, member: string): boolean {
+  const querySet: GPUQuerySet = value.querySet;
+  if (querySet.disposed) {
+    recordUsageError(member + ": GPUQuerySet is disposed");
+    return false;
+  }
+  return true;
+}
+
+function checkGPUComputePassDescriptor(value: GPUComputePassDescriptor, member: string): boolean {
+  const timestampWrites: GPUPassTimestampWrites | null = defaultTimestampWrites(value.timestampWrites);
+  if (timestampWrites != null) {
+    if (!checkGPUPassTimestampWrites(timestampWrites, member)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function checkGPURenderPassColorAttachment(value: GPURenderPassColorAttachment, member: string): boolean {
+  const view: GPUTextureView = value.view;
+  if (view.disposed) {
+    recordUsageError(member + ": GPUTextureView is disposed");
+    return false;
+  }
+  const resolveTarget: GPUTextureView | null = defaultResolveTarget(value.resolveTarget);
+  if (resolveTarget != null) {
+    if (resolveTarget.disposed) {
+      recordUsageError(member + ": GPUTextureView is disposed");
+      return false;
+    }
+  }
+  return true;
+}
+
+function checkGPURenderPassDepthStencilAttachment(value: GPURenderPassDepthStencilAttachment, member: string): boolean {
+  const view: GPUTextureView = value.view;
+  if (view.disposed) {
+    recordUsageError(member + ": GPUTextureView is disposed");
+    return false;
+  }
+  return true;
+}
+
+function checkGPURenderPassDescriptor(value: GPURenderPassDescriptor, member: string): boolean {
+  const colorAttachments: GPURenderPassColorAttachment[] = value.colorAttachments;
+  for (const colorAttachmentsItem of colorAttachments) {
+    if (!checkGPURenderPassColorAttachment(colorAttachmentsItem, member)) {
+      return false;
+    }
+  }
+  const depthStencilAttachment: GPURenderPassDepthStencilAttachment | null = defaultDepthStencilAttachment(value.depthStencilAttachment);
+  if (depthStencilAttachment != null) {
+    if (!checkGPURenderPassDepthStencilAttachment(depthStencilAttachment, member)) {
+      return false;
+    }
+  }
+  const occlusionQuerySet: GPUQuerySet | null = defaultOcclusionQuerySet(value.occlusionQuerySet);
+  if (occlusionQuerySet != null) {
+    if (occlusionQuerySet.disposed) {
+      recordUsageError(member + ": GPUQuerySet is disposed");
+      return false;
+    }
+  }
+  const timestampWrites: GPUPassTimestampWrites | null = defaultTimestampWrites(value.timestampWrites);
+  if (timestampWrites != null) {
+    if (!checkGPUPassTimestampWrites(timestampWrites, member)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function checkGPUTexelCopyBufferInfo(value: GPUTexelCopyBufferInfo, member: string): boolean {
+  const buffer: GPUBuffer = value.buffer;
+  if (buffer.disposed) {
+    recordUsageError(member + ": GPUBuffer is disposed");
+    return false;
+  }
+  return true;
+}
+
 export class GPU {
+  private disposedValue: boolean = false;
 
   constructor(public instance: SubscriptTypegpuInstance) {}
 
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
+  nextUsageError(): string | null {
+    const error = usageErrors.shift();
+    if (error == undefined) return null;
+    return error;
+  }
+
   async requestAdapter(): Promise<GPUAdapter | null> {
+    if (this.disposedValue) {
+      recordUsageError("GPU.requestAdapter: GPU is disposed");
+      return null;
+    }
     const future: SubscriptTypegpuFutureId = subscript_typegpu_instance_request_adapter(this.instance);
     let status: i32 = subscript_typegpu_future_status(this.instance, future);
     while (status == 0) {
@@ -1856,7 +2105,10 @@ export class GPU {
   }
 
   dispose(): void {
+    if (this.disposedValue) return;
     subscript_typegpu_instance_release(this.instance);
+    this.instance = nullInstance;
+    this.disposedValue = true;
   }
 
   [Symbol.dispose](): void {
@@ -1865,14 +2117,27 @@ export class GPU {
 }
 
 export class GPUAdapter {
+  private disposedValue: boolean = false;
 
   constructor(public instance: SubscriptTypegpuInstance, public adapter: SubscriptTypegpuAdapter) {}
 
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
   hasFeature(name: GPUFeatureName): boolean {
+    if (this.disposedValue) {
+      recordUsageError("GPUAdapter.hasFeature: GPUAdapter is disposed");
+      return false;
+    }
     return subscript_typegpu_adapter_has_feature(this.adapter, name);
   }
 
   limits(): GPUSupportedLimits | null {
+    if (this.disposedValue) {
+      recordUsageError("GPUAdapter.limits: GPUAdapter is disposed");
+      return null;
+    }
     const record: SubscriptTypegpuLimits = new SubscriptTypegpuLimits(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     if (subscript_typegpu_adapter_get_limits(this.adapter, record) != 1) {
       return null;
@@ -1881,6 +2146,10 @@ export class GPUAdapter {
   }
 
   info(): GPUAdapterInfo | null {
+    if (this.disposedValue) {
+      recordUsageError("GPUAdapter.info: GPUAdapter is disposed");
+      return null;
+    }
     const record: SubscriptTypegpuAdapterInfo = new SubscriptTypegpuAdapterInfo("", "", "", "", SubscriptTypegpuBackendType.SUBSCRIPT_TYPEGPU_BACKEND_TYPE_UNDEFINED, SubscriptTypegpuAdapterType.SUBSCRIPT_TYPEGPU_ADAPTER_TYPE_DISCRETE_GPU, 0, 0);
     if (!subscript_typegpu_adapter_get_info(this.adapter, record)) {
       return null;
@@ -1889,6 +2158,10 @@ export class GPUAdapter {
   }
 
   async requestDevice(descriptor: GPUDeviceDescriptor = {}): Promise<GPUDevice | null> {
+    if (this.disposedValue) {
+      recordUsageError("GPUAdapter.requestDevice: GPUAdapter is disposed");
+      return null;
+    }
     const future: SubscriptTypegpuFutureId = subscript_typegpu_adapter_request_device_with_descriptor(this.instance, this.adapter, toSubscriptTypegpuDeviceDescriptor(descriptor));
     let status: i32 = subscript_typegpu_future_status(this.instance, future);
     while (status == 0) {
@@ -1906,7 +2179,10 @@ export class GPUAdapter {
   }
 
   dispose(): void {
+    if (this.disposedValue) return;
     subscript_typegpu_adapter_release(this.adapter);
+    this.adapter = nullAdapter;
+    this.disposedValue = true;
   }
 
   [Symbol.dispose](): void {
@@ -1955,6 +2231,7 @@ export interface GPUDeviceCreation {
 export class GPUDevice implements GPUDeviceCreation {
   private instance: SubscriptTypegpuInstance;
   private device: SubscriptTypegpuDevice;
+  private disposedValue: boolean = false;
   queueValue: GPUQueue;
 
   constructor(instance: SubscriptTypegpuInstance, device: SubscriptTypegpuDevice) {
@@ -1963,11 +2240,23 @@ export class GPUDevice implements GPUDeviceCreation {
     this.queueValue = new GPUQueue(this.instance, subscript_typegpu_device_get_queue(this.device));
   }
 
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
   hasFeature(name: GPUFeatureName): boolean {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.hasFeature: GPUDevice is disposed");
+      return false;
+    }
     return subscript_typegpu_device_has_feature(this.device, name);
   }
 
   limits(): GPUSupportedLimits | null {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.limits: GPUDevice is disposed");
+      return null;
+    }
     const record: SubscriptTypegpuLimits = new SubscriptTypegpuLimits(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     if (subscript_typegpu_device_get_limits(this.device, record) != 1) {
       return null;
@@ -1976,6 +2265,10 @@ export class GPUDevice implements GPUDeviceCreation {
   }
 
   adapterInfo(): GPUAdapterInfo | null {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.adapterInfo: GPUDevice is disposed");
+      return null;
+    }
     const record: SubscriptTypegpuAdapterInfo = new SubscriptTypegpuAdapterInfo("", "", "", "", SubscriptTypegpuBackendType.SUBSCRIPT_TYPEGPU_BACKEND_TYPE_UNDEFINED, SubscriptTypegpuAdapterType.SUBSCRIPT_TYPEGPU_ADAPTER_TYPE_DISCRETE_GPU, 0, 0);
     if (!subscript_typegpu_device_get_adapter_info(this.device, record)) {
       return null;
@@ -1988,18 +2281,34 @@ export class GPUDevice implements GPUDeviceCreation {
   }
 
   destroy(): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.destroy: GPUDevice is disposed");
+      return;
+    }
     subscript_typegpu_device_destroy(this.device);
   }
 
   createBuffer(descriptor: GPUBufferDescriptor): GPUBuffer {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.createBuffer: GPUDevice is disposed");
+      return GPUBuffer.disposedResult(this.instance);
+    }
     return new GPUBuffer(this.instance, subscript_typegpu_device_create_buffer(this.device, toSubscriptTypegpuBufferDescriptor(descriptor)));
   }
 
   createTexture(descriptor: GPUTextureDescriptor): GPUTexture {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.createTexture: GPUDevice is disposed");
+      return GPUTexture.disposedResult();
+    }
     return new GPUTexture(subscript_typegpu_device_create_texture(this.device, toSubscriptTypegpuTextureDescriptor(descriptor)));
   }
 
   createSampler(descriptor: GPUSamplerDescriptor | null = null): GPUSampler {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.createSampler: GPUDevice is disposed");
+      return GPUSampler.disposedResult();
+    }
     if (descriptor == null) {
       return new GPUSampler(subscript_typegpu_device_create_sampler(this.device, null));
     }
@@ -2007,30 +2316,73 @@ export class GPUDevice implements GPUDeviceCreation {
   }
 
   createBindGroupLayout(descriptor: GPUBindGroupLayoutDescriptor): GPUBindGroupLayout {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.createBindGroupLayout: GPUDevice is disposed");
+      return GPUBindGroupLayout.disposedResult();
+    }
     return new GPUBindGroupLayout(subscript_typegpu_device_create_bind_group_layout(this.device, toSubscriptTypegpuBindGroupLayoutDescriptor(descriptor)));
   }
 
   createPipelineLayout(descriptor: GPUPipelineLayoutDescriptor): GPUPipelineLayout {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.createPipelineLayout: GPUDevice is disposed");
+      return GPUPipelineLayout.disposedResult();
+    }
+    if (!checkGPUPipelineLayoutDescriptor(descriptor, "GPUDevice.createPipelineLayout")) {
+      return GPUPipelineLayout.disposedResult();
+    }
     return new GPUPipelineLayout(subscript_typegpu_device_create_pipeline_layout(this.device, toSubscriptTypegpuPipelineLayoutDescriptor(descriptor)));
   }
 
   createBindGroup(descriptor: GPUBindGroupDescriptor): GPUBindGroup {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.createBindGroup: GPUDevice is disposed");
+      return GPUBindGroup.disposedResult();
+    }
+    if (!checkGPUBindGroupDescriptor(descriptor, "GPUDevice.createBindGroup")) {
+      return GPUBindGroup.disposedResult();
+    }
     return new GPUBindGroup(subscript_typegpu_device_create_bind_group(this.device, toSubscriptTypegpuBindGroupDescriptor(descriptor)));
   }
 
   createShaderModule(descriptor: GPUShaderModuleDescriptor): GPUShaderModule {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.createShaderModule: GPUDevice is disposed");
+      return GPUShaderModule.disposedResult();
+    }
     return new GPUShaderModule(subscript_typegpu_device_create_shader_module(this.device, toSubscriptTypegpuShaderModuleDescriptor(descriptor)));
   }
 
   createComputePipeline(descriptor: GPUComputePipelineDescriptor): GPUComputePipeline {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.createComputePipeline: GPUDevice is disposed");
+      return GPUComputePipeline.disposedResult();
+    }
+    if (!checkGPUComputePipelineDescriptor(descriptor, "GPUDevice.createComputePipeline")) {
+      return GPUComputePipeline.disposedResult();
+    }
     return new GPUComputePipeline(subscript_typegpu_device_create_compute_pipeline(this.device, toSubscriptTypegpuComputePipelineDescriptor(descriptor)));
   }
 
   createRenderPipeline(descriptor: GPURenderPipelineDescriptor): GPURenderPipeline {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.createRenderPipeline: GPUDevice is disposed");
+      return GPURenderPipeline.disposedResult();
+    }
+    if (!checkGPURenderPipelineDescriptor(descriptor, "GPUDevice.createRenderPipeline")) {
+      return GPURenderPipeline.disposedResult();
+    }
     return new GPURenderPipeline(subscript_typegpu_device_create_render_pipeline(this.device, toSubscriptTypegpuRenderPipelineDescriptor(descriptor)));
   }
 
   async createComputePipelineAsync(descriptor: GPUComputePipelineDescriptor): Promise<GPUComputePipeline | null> {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.createComputePipelineAsync: GPUDevice is disposed");
+      return null;
+    }
+    if (!checkGPUComputePipelineDescriptor(descriptor, "GPUDevice.createComputePipelineAsync")) {
+      return null;
+    }
     const future: SubscriptTypegpuFutureId = subscript_typegpu_device_create_compute_pipeline_async_begin(this.instance, this.device, toSubscriptTypegpuComputePipelineDescriptor(descriptor));
     let status: i32 = subscript_typegpu_future_status(this.instance, future);
     while (status == 0) {
@@ -2048,6 +2400,13 @@ export class GPUDevice implements GPUDeviceCreation {
   }
 
   async createRenderPipelineAsync(descriptor: GPURenderPipelineDescriptor): Promise<GPURenderPipeline | null> {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.createRenderPipelineAsync: GPUDevice is disposed");
+      return null;
+    }
+    if (!checkGPURenderPipelineDescriptor(descriptor, "GPUDevice.createRenderPipelineAsync")) {
+      return null;
+    }
     const future: SubscriptTypegpuFutureId = subscript_typegpu_device_create_render_pipeline_async_begin(this.instance, this.device, toSubscriptTypegpuRenderPipelineDescriptor(descriptor));
     let status: i32 = subscript_typegpu_future_status(this.instance, future);
     while (status == 0) {
@@ -2065,6 +2424,10 @@ export class GPUDevice implements GPUDeviceCreation {
   }
 
   createCommandEncoder(descriptor: GPUCommandEncoderDescriptor | null = null): GPUCommandEncoder {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.createCommandEncoder: GPUDevice is disposed");
+      return GPUCommandEncoder.disposedResult();
+    }
     if (descriptor == null) {
       return new GPUCommandEncoder(subscript_typegpu_device_create_command_encoder(this.device, null));
     }
@@ -2072,18 +2435,34 @@ export class GPUDevice implements GPUDeviceCreation {
   }
 
   createCommandEncoderDefault(): GPUCommandEncoder {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.createCommandEncoderDefault: GPUDevice is disposed");
+      return GPUCommandEncoder.disposedResult();
+    }
     return new GPUCommandEncoder(subscript_typegpu_device_create_command_encoder(this.device, null));
   }
 
   createRenderBundleEncoder(descriptor: GPURenderBundleEncoderDescriptor): GPURenderBundleEncoder {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.createRenderBundleEncoder: GPUDevice is disposed");
+      return GPURenderBundleEncoder.disposedResult();
+    }
     return new GPURenderBundleEncoder(subscript_typegpu_device_create_render_bundle_encoder(this.device, toSubscriptTypegpuRenderBundleEncoderDescriptor(descriptor)));
   }
 
   createQuerySet(descriptor: GPUQuerySetDescriptor): GPUQuerySet {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.createQuerySet: GPUDevice is disposed");
+      return GPUQuerySet.disposedResult();
+    }
     return new GPUQuerySet(subscript_typegpu_device_create_query_set(this.device, toSubscriptTypegpuQuerySetDescriptor(descriptor)));
   }
 
   deviceLostInfo(): GPUDeviceLostInfo | null {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.deviceLostInfo: GPUDevice is disposed");
+      return null;
+    }
     subscript_typegpu_instance_process_events(this.instance);
     const record: SubscriptTypegpuLostRecord = new SubscriptTypegpuLostRecord("unknown", "");
     if (!subscript_typegpu_device_lost_info(this.device, record)) {
@@ -2093,10 +2472,18 @@ export class GPUDevice implements GPUDeviceCreation {
   }
 
   pushErrorScope(filter: GPUErrorFilter): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.pushErrorScope: GPUDevice is disposed");
+      return;
+    }
     subscript_typegpu_device_push_error_scope(this.device, filter);
   }
 
   async popErrorScope(): Promise<GPUError | null> {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.popErrorScope: GPUDevice is disposed");
+      return null;
+    }
     const future: SubscriptTypegpuFutureId = subscript_typegpu_device_pop_error_scope(this.device);
     let status: i32 = subscript_typegpu_future_status(this.instance, future);
     while (status == 0) {
@@ -2119,6 +2506,10 @@ export class GPUDevice implements GPUDeviceCreation {
   }
 
   nextUncapturedError(): GPUError | null {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.nextUncapturedError: GPUDevice is disposed");
+      return null;
+    }
     const record: SubscriptTypegpuErrorRecord = new SubscriptTypegpuErrorRecord(SubscriptTypegpuErrorType.SUBSCRIPT_TYPEGPU_ERROR_TYPE_NO_ERROR, "");
     if (!subscript_typegpu_device_next_uncaptured_error(this.device, record)) {
       return null;
@@ -2127,12 +2518,19 @@ export class GPUDevice implements GPUDeviceCreation {
   }
 
   label(value: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.label: GPUDevice is disposed");
+      return;
+    }
     subscript_typegpu_device_set_label(this.device, value);
   }
 
   dispose(): void {
+    if (this.disposedValue) return;
     this.queueValue.dispose();
     subscript_typegpu_device_release(this.device);
+    this.device = nullDevice;
+    this.disposedValue = true;
   }
 
   [Symbol.dispose](): void {
@@ -2143,6 +2541,7 @@ export class GPUDevice implements GPUDeviceCreation {
 export class GPUHostOwnedDevice implements GPUDeviceCreation {
   private instance: SubscriptTypegpuInstance;
   private device: SubscriptTypegpuDevice;
+  private disposedValue: boolean = false;
   private queueValue: GPUQueue;
 
   private constructor(instance: SubscriptTypegpuInstance, device: SubscriptTypegpuDevice) {
@@ -2156,11 +2555,23 @@ export class GPUHostOwnedDevice implements GPUDeviceCreation {
     return new GPUHostOwnedDevice(instance, device);
   }
 
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
   hasFeature(name: GPUFeatureName): boolean {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.hasFeature: GPUHostOwnedDevice is disposed");
+      return false;
+    }
     return subscript_typegpu_device_has_feature(this.device, name);
   }
 
   limits(): GPUSupportedLimits | null {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.limits: GPUHostOwnedDevice is disposed");
+      return null;
+    }
     const record: SubscriptTypegpuLimits = new SubscriptTypegpuLimits(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     if (subscript_typegpu_device_get_limits(this.device, record) != 1) {
       return null;
@@ -2169,6 +2580,10 @@ export class GPUHostOwnedDevice implements GPUDeviceCreation {
   }
 
   adapterInfo(): GPUAdapterInfo | null {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.adapterInfo: GPUHostOwnedDevice is disposed");
+      return null;
+    }
     const record: SubscriptTypegpuAdapterInfo = new SubscriptTypegpuAdapterInfo("", "", "", "", SubscriptTypegpuBackendType.SUBSCRIPT_TYPEGPU_BACKEND_TYPE_UNDEFINED, SubscriptTypegpuAdapterType.SUBSCRIPT_TYPEGPU_ADAPTER_TYPE_DISCRETE_GPU, 0, 0);
     if (!subscript_typegpu_device_get_adapter_info(this.device, record)) {
       return null;
@@ -2181,14 +2596,26 @@ export class GPUHostOwnedDevice implements GPUDeviceCreation {
   }
 
   createBuffer(descriptor: GPUBufferDescriptor): GPUBuffer {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.createBuffer: GPUHostOwnedDevice is disposed");
+      return GPUBuffer.disposedResult(this.instance);
+    }
     return new GPUBuffer(this.instance, subscript_typegpu_device_create_buffer(this.device, toSubscriptTypegpuBufferDescriptor(descriptor)));
   }
 
   createTexture(descriptor: GPUTextureDescriptor): GPUTexture {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.createTexture: GPUHostOwnedDevice is disposed");
+      return GPUTexture.disposedResult();
+    }
     return new GPUTexture(subscript_typegpu_device_create_texture(this.device, toSubscriptTypegpuTextureDescriptor(descriptor)));
   }
 
   createSampler(descriptor: GPUSamplerDescriptor | null = null): GPUSampler {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.createSampler: GPUHostOwnedDevice is disposed");
+      return GPUSampler.disposedResult();
+    }
     if (descriptor == null) {
       return new GPUSampler(subscript_typegpu_device_create_sampler(this.device, null));
     }
@@ -2196,30 +2623,73 @@ export class GPUHostOwnedDevice implements GPUDeviceCreation {
   }
 
   createBindGroupLayout(descriptor: GPUBindGroupLayoutDescriptor): GPUBindGroupLayout {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.createBindGroupLayout: GPUHostOwnedDevice is disposed");
+      return GPUBindGroupLayout.disposedResult();
+    }
     return new GPUBindGroupLayout(subscript_typegpu_device_create_bind_group_layout(this.device, toSubscriptTypegpuBindGroupLayoutDescriptor(descriptor)));
   }
 
   createPipelineLayout(descriptor: GPUPipelineLayoutDescriptor): GPUPipelineLayout {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.createPipelineLayout: GPUHostOwnedDevice is disposed");
+      return GPUPipelineLayout.disposedResult();
+    }
+    if (!checkGPUPipelineLayoutDescriptor(descriptor, "GPUHostOwnedDevice.createPipelineLayout")) {
+      return GPUPipelineLayout.disposedResult();
+    }
     return new GPUPipelineLayout(subscript_typegpu_device_create_pipeline_layout(this.device, toSubscriptTypegpuPipelineLayoutDescriptor(descriptor)));
   }
 
   createBindGroup(descriptor: GPUBindGroupDescriptor): GPUBindGroup {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.createBindGroup: GPUHostOwnedDevice is disposed");
+      return GPUBindGroup.disposedResult();
+    }
+    if (!checkGPUBindGroupDescriptor(descriptor, "GPUHostOwnedDevice.createBindGroup")) {
+      return GPUBindGroup.disposedResult();
+    }
     return new GPUBindGroup(subscript_typegpu_device_create_bind_group(this.device, toSubscriptTypegpuBindGroupDescriptor(descriptor)));
   }
 
   createShaderModule(descriptor: GPUShaderModuleDescriptor): GPUShaderModule {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.createShaderModule: GPUHostOwnedDevice is disposed");
+      return GPUShaderModule.disposedResult();
+    }
     return new GPUShaderModule(subscript_typegpu_device_create_shader_module(this.device, toSubscriptTypegpuShaderModuleDescriptor(descriptor)));
   }
 
   createComputePipeline(descriptor: GPUComputePipelineDescriptor): GPUComputePipeline {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.createComputePipeline: GPUHostOwnedDevice is disposed");
+      return GPUComputePipeline.disposedResult();
+    }
+    if (!checkGPUComputePipelineDescriptor(descriptor, "GPUHostOwnedDevice.createComputePipeline")) {
+      return GPUComputePipeline.disposedResult();
+    }
     return new GPUComputePipeline(subscript_typegpu_device_create_compute_pipeline(this.device, toSubscriptTypegpuComputePipelineDescriptor(descriptor)));
   }
 
   createRenderPipeline(descriptor: GPURenderPipelineDescriptor): GPURenderPipeline {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.createRenderPipeline: GPUHostOwnedDevice is disposed");
+      return GPURenderPipeline.disposedResult();
+    }
+    if (!checkGPURenderPipelineDescriptor(descriptor, "GPUHostOwnedDevice.createRenderPipeline")) {
+      return GPURenderPipeline.disposedResult();
+    }
     return new GPURenderPipeline(subscript_typegpu_device_create_render_pipeline(this.device, toSubscriptTypegpuRenderPipelineDescriptor(descriptor)));
   }
 
   async createComputePipelineAsync(descriptor: GPUComputePipelineDescriptor): Promise<GPUComputePipeline | null> {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.createComputePipelineAsync: GPUHostOwnedDevice is disposed");
+      return null;
+    }
+    if (!checkGPUComputePipelineDescriptor(descriptor, "GPUHostOwnedDevice.createComputePipelineAsync")) {
+      return null;
+    }
     const future: SubscriptTypegpuFutureId = subscript_typegpu_device_create_compute_pipeline_async_begin(this.instance, this.device, toSubscriptTypegpuComputePipelineDescriptor(descriptor));
     let status: i32 = subscript_typegpu_future_status(this.instance, future);
     while (status == 0) {
@@ -2237,6 +2707,13 @@ export class GPUHostOwnedDevice implements GPUDeviceCreation {
   }
 
   async createRenderPipelineAsync(descriptor: GPURenderPipelineDescriptor): Promise<GPURenderPipeline | null> {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.createRenderPipelineAsync: GPUHostOwnedDevice is disposed");
+      return null;
+    }
+    if (!checkGPURenderPipelineDescriptor(descriptor, "GPUHostOwnedDevice.createRenderPipelineAsync")) {
+      return null;
+    }
     const future: SubscriptTypegpuFutureId = subscript_typegpu_device_create_render_pipeline_async_begin(this.instance, this.device, toSubscriptTypegpuRenderPipelineDescriptor(descriptor));
     let status: i32 = subscript_typegpu_future_status(this.instance, future);
     while (status == 0) {
@@ -2254,6 +2731,10 @@ export class GPUHostOwnedDevice implements GPUDeviceCreation {
   }
 
   createCommandEncoder(descriptor: GPUCommandEncoderDescriptor | null = null): GPUCommandEncoder {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.createCommandEncoder: GPUHostOwnedDevice is disposed");
+      return GPUCommandEncoder.disposedResult();
+    }
     if (descriptor == null) {
       return new GPUCommandEncoder(subscript_typegpu_device_create_command_encoder(this.device, null));
     }
@@ -2261,18 +2742,34 @@ export class GPUHostOwnedDevice implements GPUDeviceCreation {
   }
 
   createCommandEncoderDefault(): GPUCommandEncoder {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.createCommandEncoderDefault: GPUHostOwnedDevice is disposed");
+      return GPUCommandEncoder.disposedResult();
+    }
     return new GPUCommandEncoder(subscript_typegpu_device_create_command_encoder(this.device, null));
   }
 
   createRenderBundleEncoder(descriptor: GPURenderBundleEncoderDescriptor): GPURenderBundleEncoder {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.createRenderBundleEncoder: GPUHostOwnedDevice is disposed");
+      return GPURenderBundleEncoder.disposedResult();
+    }
     return new GPURenderBundleEncoder(subscript_typegpu_device_create_render_bundle_encoder(this.device, toSubscriptTypegpuRenderBundleEncoderDescriptor(descriptor)));
   }
 
   createQuerySet(descriptor: GPUQuerySetDescriptor): GPUQuerySet {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.createQuerySet: GPUHostOwnedDevice is disposed");
+      return GPUQuerySet.disposedResult();
+    }
     return new GPUQuerySet(subscript_typegpu_device_create_query_set(this.device, toSubscriptTypegpuQuerySetDescriptor(descriptor)));
   }
 
   deviceLostInfo(): GPUDeviceLostInfo | null {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.deviceLostInfo: GPUHostOwnedDevice is disposed");
+      return null;
+    }
     subscript_typegpu_instance_process_events(this.instance);
     const record: SubscriptTypegpuLostRecord = new SubscriptTypegpuLostRecord("unknown", "");
     if (!subscript_typegpu_device_lost_info(this.device, record)) {
@@ -2282,10 +2779,18 @@ export class GPUHostOwnedDevice implements GPUDeviceCreation {
   }
 
   pushErrorScope(filter: GPUErrorFilter): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.pushErrorScope: GPUHostOwnedDevice is disposed");
+      return;
+    }
     subscript_typegpu_device_push_error_scope(this.device, filter);
   }
 
   popErrorScope(): GPUError | null {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.popErrorScope: GPUHostOwnedDevice is disposed");
+      return null;
+    }
     const future: SubscriptTypegpuFutureId = subscript_typegpu_device_pop_error_scope(this.device);
     let status: i32 = subscript_typegpu_future_status(this.instance, future);
     while (status == 0) {
@@ -2305,6 +2810,10 @@ export class GPUHostOwnedDevice implements GPUDeviceCreation {
   }
 
   nextUncapturedError(): GPUError | null {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.nextUncapturedError: GPUHostOwnedDevice is disposed");
+      return null;
+    }
     const record: SubscriptTypegpuErrorRecord = new SubscriptTypegpuErrorRecord(SubscriptTypegpuErrorType.SUBSCRIPT_TYPEGPU_ERROR_TYPE_NO_ERROR, "");
     if (!subscript_typegpu_device_next_uncaptured_error(this.device, record)) {
       return null;
@@ -2313,12 +2822,19 @@ export class GPUHostOwnedDevice implements GPUDeviceCreation {
   }
 
   label(value: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUHostOwnedDevice.label: GPUHostOwnedDevice is disposed");
+      return;
+    }
     subscript_typegpu_device_set_label(this.device, value);
   }
 
   /** Releases the cached queue reference and leaves the host device alive. */
   dispose(): void {
+    if (this.disposedValue) return;
     this.queueValue.dispose();
+    this.device = nullDevice;
+    this.disposedValue = true;
   }
 
   /** Releases the cached queue reference at the end of a using scope. */
@@ -2328,22 +2844,49 @@ export class GPUHostOwnedDevice implements GPUDeviceCreation {
 }
 
 export class GPUBuffer {
+  private disposedValue: boolean = false;
 
   constructor(public instance: SubscriptTypegpuInstance, public buffer: SubscriptTypegpuBuffer) {}
 
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
+  static disposedResult(instance: SubscriptTypegpuInstance): GPUBuffer {
+    const result = new GPUBuffer(instance, nullBuffer);
+    result.disposedValue = true;
+    return result;
+  }
+
   get size(): u64 {
+    if (this.disposedValue) {
+      recordUsageError("GPUBuffer.size: GPUBuffer is disposed");
+      return 0;
+    }
     return subscript_typegpu_buffer_get_size(this.buffer);
   }
 
   get usage(): u64 {
+    if (this.disposedValue) {
+      recordUsageError("GPUBuffer.usage: GPUBuffer is disposed");
+      return 0;
+    }
     return subscript_typegpu_buffer_get_usage(this.buffer);
   }
 
   get mapState(): GPUBufferMapState {
+    if (this.disposedValue) {
+      recordUsageError("GPUBuffer.mapState: GPUBuffer is disposed");
+      return "unmapped";
+    }
     return subscript_typegpu_buffer_get_map_state(this.buffer);
   }
 
   async mapAsync(mode: u64, offset: u64 = 0, size: u64): Promise<boolean> {
+    if (this.disposedValue) {
+      recordUsageError("GPUBuffer.mapAsync: GPUBuffer is disposed");
+      return false;
+    }
     const future: SubscriptTypegpuFutureId = subscript_typegpu_buffer_map_async(this.buffer, mode, offset, size);
     let status: i32 = subscript_typegpu_future_status(this.instance, future);
     while (status == 0) {
@@ -2358,6 +2901,10 @@ export class GPUBuffer {
   }
 
   readMappedRange(offset: u64, size: u64): u8[] {
+    if (this.disposedValue) {
+      recordUsageError("GPUBuffer.readMappedRange: GPUBuffer is disposed");
+      return [];
+    }
     const bytes: u8[] = [];
     let index: u64 = 0;
     while (index < size) {
@@ -2371,11 +2918,19 @@ export class GPUBuffer {
   }
 
   writeMappedRange(offset: u64, data: u8[]): boolean {
+    if (this.disposedValue) {
+      recordUsageError("GPUBuffer.writeMappedRange: GPUBuffer is disposed");
+      return false;
+    }
     return subscript_typegpu_buffer_write_mapped_range(this.buffer, offset, data) == 1;
   }
 
   // offset counts bytes; count counts f32 elements.
   readMappedRangeF32(offset: u64, count: u64): f32[] {
+    if (this.disposedValue) {
+      recordUsageError("GPUBuffer.readMappedRangeF32: GPUBuffer is disposed");
+      return [];
+    }
     const values: f32[] = [];
     let index: u64 = 0;
     while (index < count) {
@@ -2389,19 +2944,34 @@ export class GPUBuffer {
   }
 
   unmap(): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUBuffer.unmap: GPUBuffer is disposed");
+      return;
+    }
     subscript_typegpu_buffer_unmap(this.buffer);
   }
 
   destroy(): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUBuffer.destroy: GPUBuffer is disposed");
+      return;
+    }
     subscript_typegpu_buffer_destroy(this.buffer);
   }
 
   label(value: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUBuffer.label: GPUBuffer is disposed");
+      return;
+    }
     subscript_typegpu_buffer_set_label(this.buffer, value);
   }
 
   dispose(): void {
+    if (this.disposedValue) return;
     subscript_typegpu_buffer_release(this.buffer);
+    this.buffer = nullBuffer;
+    this.disposedValue = true;
   }
 
   [Symbol.dispose](): void {
@@ -2410,21 +2980,33 @@ export class GPUBuffer {
 }
 
 export class GPUQueue {
-  instance: SubscriptTypegpuInstance;
-  queue: SubscriptTypegpuQueue;
-  private disposed: boolean;
+  private disposedValue: boolean = false;
 
-  constructor(instance: SubscriptTypegpuInstance, queue: SubscriptTypegpuQueue) {
-    this.instance = instance;
-    this.queue = queue;
-    this.disposed = false;
+  constructor(public instance: SubscriptTypegpuInstance, public queue: SubscriptTypegpuQueue) {}
+
+  get disposed(): boolean {
+    return this.disposedValue;
   }
 
   submit(commandBuffers: GPUCommandBuffer[]): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUQueue.submit: GPUQueue is disposed");
+      return;
+    }
+    for (const commandBuffersItem of commandBuffers) {
+      if (commandBuffersItem.disposed) {
+        recordUsageError("GPUQueue.submit" + ": GPUCommandBuffer is disposed");
+        return;
+      }
+    }
     subscript_typegpu_queue_submit(this.queue, toSubscriptTypegpuCommandBufferArray(commandBuffers));
   }
 
   async onSubmittedWorkDone(): Promise<boolean> {
+    if (this.disposedValue) {
+      recordUsageError("GPUQueue.onSubmittedWorkDone: GPUQueue is disposed");
+      return false;
+    }
     const future: SubscriptTypegpuFutureId = subscript_typegpu_queue_on_submitted_work_done(this.instance, this.queue);
     let status: i32 = subscript_typegpu_future_status(this.instance, future);
     while (status == 0) {
@@ -2439,6 +3021,14 @@ export class GPUQueue {
   }
 
   writeBuffer(buffer: GPUBuffer, bufferOffset: u64, data: u8[], dataOffset?: u64, size?: u64): boolean {
+    if (this.disposedValue) {
+      recordUsageError("GPUQueue.writeBuffer: GPUQueue is disposed");
+      return false;
+    }
+    if (buffer.disposed) {
+      recordUsageError("GPUQueue.writeBuffer" + ": GPUBuffer is disposed");
+      return false;
+    }
     if (dataOffset == undefined && size == undefined) {
       subscript_typegpu_queue_write_buffer(this.queue, buffer.buffer, bufferOffset, data);
       return true;
@@ -2452,22 +3042,41 @@ export class GPUQueue {
 
   // bufferOffset counts bytes; data length counts f32 elements.
   writeBufferF32(buffer: GPUBuffer, bufferOffset: u64, data: f32[]): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUQueue.writeBufferF32: GPUQueue is disposed");
+      return;
+    }
+    if (buffer.disposed) {
+      recordUsageError("GPUQueue.writeBufferF32" + ": GPUBuffer is disposed");
+      return;
+    }
     subscript_typegpu_queue_write_buffer_f32(this.queue, buffer.buffer, bufferOffset, data);
   }
 
   writeTexture(destination: GPUTexelCopyTextureInfo, data: u8[], dataLayout: GPUTexelCopyBufferLayout, size: GPUExtent3D): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUQueue.writeTexture: GPUQueue is disposed");
+      return;
+    }
+    if (!checkGPUTexelCopyTextureInfo(destination, "GPUQueue.writeTexture")) {
+      return;
+    }
     subscript_typegpu_queue_write_texture(this.queue, toSubscriptTypegpuTexelCopyTextureInfo(destination), toSubscriptTypegpuTexelCopyBufferLayout(dataLayout), toSubscriptTypegpuExtent3D(size), data);
   }
 
   label(value: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUQueue.label: GPUQueue is disposed");
+      return;
+    }
     subscript_typegpu_queue_set_label(this.queue, value);
   }
 
   dispose(): void {
-    if (!this.disposed) {
-      subscript_typegpu_queue_release(this.queue);
-      this.disposed = true;
-    }
+    if (this.disposedValue) return;
+    subscript_typegpu_queue_release(this.queue);
+    this.queue = nullQueue;
+    this.disposedValue = true;
   }
 
   [Symbol.dispose](): void {
@@ -2476,10 +3085,25 @@ export class GPUQueue {
 }
 
 export class GPUTexture {
+  private disposedValue: boolean = false;
 
   constructor(public texture: SubscriptTypegpuTexture) {}
 
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
+  static disposedResult(): GPUTexture {
+    const result = new GPUTexture(nullTexture);
+    result.disposedValue = true;
+    return result;
+  }
+
   createView(descriptor: GPUTextureViewDescriptor | null = null): GPUTextureView {
+    if (this.disposedValue) {
+      recordUsageError("GPUTexture.createView: GPUTexture is disposed");
+      return GPUTextureView.disposedResult();
+    }
     if (descriptor == null) {
       return new GPUTextureView(subscript_typegpu_texture_create_view(this.texture, null));
     }
@@ -2487,47 +3111,90 @@ export class GPUTexture {
   }
 
   destroy(): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUTexture.destroy: GPUTexture is disposed");
+      return;
+    }
     subscript_typegpu_texture_destroy(this.texture);
   }
 
   get width(): u32 {
+    if (this.disposedValue) {
+      recordUsageError("GPUTexture.width: GPUTexture is disposed");
+      return 0;
+    }
     return subscript_typegpu_texture_get_width(this.texture);
   }
 
   get height(): u32 {
+    if (this.disposedValue) {
+      recordUsageError("GPUTexture.height: GPUTexture is disposed");
+      return 0;
+    }
     return subscript_typegpu_texture_get_height(this.texture);
   }
 
   get depthOrArrayLayers(): u32 {
+    if (this.disposedValue) {
+      recordUsageError("GPUTexture.depthOrArrayLayers: GPUTexture is disposed");
+      return 0;
+    }
     return subscript_typegpu_texture_get_depth_or_array_layers(this.texture);
   }
 
   get mipLevelCount(): u32 {
+    if (this.disposedValue) {
+      recordUsageError("GPUTexture.mipLevelCount: GPUTexture is disposed");
+      return 0;
+    }
     return subscript_typegpu_texture_get_mip_level_count(this.texture);
   }
 
   get sampleCount(): u32 {
+    if (this.disposedValue) {
+      recordUsageError("GPUTexture.sampleCount: GPUTexture is disposed");
+      return 0;
+    }
     return subscript_typegpu_texture_get_sample_count(this.texture);
   }
 
   get dimension(): GPUTextureDimension {
+    if (this.disposedValue) {
+      recordUsageError("GPUTexture.dimension: GPUTexture is disposed");
+      return "1d";
+    }
     return subscript_typegpu_texture_get_dimension(this.texture);
   }
 
   get format(): GPUTextureFormat {
+    if (this.disposedValue) {
+      recordUsageError("GPUTexture.format: GPUTexture is disposed");
+      return "r8unorm";
+    }
     return subscript_typegpu_texture_get_format(this.texture);
   }
 
   get usage(): u64 {
+    if (this.disposedValue) {
+      recordUsageError("GPUTexture.usage: GPUTexture is disposed");
+      return 0;
+    }
     return subscript_typegpu_texture_get_usage(this.texture);
   }
 
   label(value: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUTexture.label: GPUTexture is disposed");
+      return;
+    }
     subscript_typegpu_texture_set_label(this.texture, value);
   }
 
   dispose(): void {
+    if (this.disposedValue) return;
     subscript_typegpu_texture_release(this.texture);
+    this.texture = nullTexture;
+    this.disposedValue = true;
   }
 
   [Symbol.dispose](): void {
@@ -2536,15 +3203,33 @@ export class GPUTexture {
 }
 
 export class GPUTextureView {
+  private disposedValue: boolean = false;
 
   constructor(public textureView: SubscriptTypegpuTextureView) {}
 
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
+  static disposedResult(): GPUTextureView {
+    const result = new GPUTextureView(nullTextureView);
+    result.disposedValue = true;
+    return result;
+  }
+
   label(value: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUTextureView.label: GPUTextureView is disposed");
+      return;
+    }
     subscript_typegpu_texture_view_set_label(this.textureView, value);
   }
 
   dispose(): void {
+    if (this.disposedValue) return;
     subscript_typegpu_texture_view_release(this.textureView);
+    this.textureView = nullTextureView;
+    this.disposedValue = true;
   }
 
   [Symbol.dispose](): void {
@@ -2553,15 +3238,33 @@ export class GPUTextureView {
 }
 
 export class GPUSampler {
+  private disposedValue: boolean = false;
 
   constructor(public sampler: SubscriptTypegpuSampler) {}
 
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
+  static disposedResult(): GPUSampler {
+    const result = new GPUSampler(nullSampler);
+    result.disposedValue = true;
+    return result;
+  }
+
   label(value: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUSampler.label: GPUSampler is disposed");
+      return;
+    }
     subscript_typegpu_sampler_set_label(this.sampler, value);
   }
 
   dispose(): void {
+    if (this.disposedValue) return;
     subscript_typegpu_sampler_release(this.sampler);
+    this.sampler = nullSampler;
+    this.disposedValue = true;
   }
 
   [Symbol.dispose](): void {
@@ -2570,15 +3273,33 @@ export class GPUSampler {
 }
 
 export class GPUBindGroupLayout {
+  private disposedValue: boolean = false;
 
   constructor(public bindGroupLayout: SubscriptTypegpuBindGroupLayout) {}
 
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
+  static disposedResult(): GPUBindGroupLayout {
+    const result = new GPUBindGroupLayout(nullBindGroupLayout);
+    result.disposedValue = true;
+    return result;
+  }
+
   label(value: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUBindGroupLayout.label: GPUBindGroupLayout is disposed");
+      return;
+    }
     subscript_typegpu_bind_group_layout_set_label(this.bindGroupLayout, value);
   }
 
   dispose(): void {
+    if (this.disposedValue) return;
     subscript_typegpu_bind_group_layout_release(this.bindGroupLayout);
+    this.bindGroupLayout = nullBindGroupLayout;
+    this.disposedValue = true;
   }
 
   [Symbol.dispose](): void {
@@ -2587,15 +3308,33 @@ export class GPUBindGroupLayout {
 }
 
 export class GPUBindGroup {
+  private disposedValue: boolean = false;
 
   constructor(public bindGroup: SubscriptTypegpuBindGroup) {}
 
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
+  static disposedResult(): GPUBindGroup {
+    const result = new GPUBindGroup(nullBindGroup);
+    result.disposedValue = true;
+    return result;
+  }
+
   label(value: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUBindGroup.label: GPUBindGroup is disposed");
+      return;
+    }
     subscript_typegpu_bind_group_set_label(this.bindGroup, value);
   }
 
   dispose(): void {
+    if (this.disposedValue) return;
     subscript_typegpu_bind_group_release(this.bindGroup);
+    this.bindGroup = nullBindGroup;
+    this.disposedValue = true;
   }
 
   [Symbol.dispose](): void {
@@ -2604,15 +3343,33 @@ export class GPUBindGroup {
 }
 
 export class GPUPipelineLayout {
+  private disposedValue: boolean = false;
 
   constructor(public pipelineLayout: SubscriptTypegpuPipelineLayout) {}
 
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
+  static disposedResult(): GPUPipelineLayout {
+    const result = new GPUPipelineLayout(nullPipelineLayout);
+    result.disposedValue = true;
+    return result;
+  }
+
   label(value: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUPipelineLayout.label: GPUPipelineLayout is disposed");
+      return;
+    }
     subscript_typegpu_pipeline_layout_set_label(this.pipelineLayout, value);
   }
 
   dispose(): void {
+    if (this.disposedValue) return;
     subscript_typegpu_pipeline_layout_release(this.pipelineLayout);
+    this.pipelineLayout = nullPipelineLayout;
+    this.disposedValue = true;
   }
 
   [Symbol.dispose](): void {
@@ -2621,15 +3378,33 @@ export class GPUPipelineLayout {
 }
 
 export class GPUShaderModule {
+  private disposedValue: boolean = false;
 
   constructor(public shaderModule: SubscriptTypegpuShaderModule) {}
 
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
+  static disposedResult(): GPUShaderModule {
+    const result = new GPUShaderModule(nullShaderModule);
+    result.disposedValue = true;
+    return result;
+  }
+
   label(value: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUShaderModule.label: GPUShaderModule is disposed");
+      return;
+    }
     subscript_typegpu_shader_module_set_label(this.shaderModule, value);
   }
 
   dispose(): void {
+    if (this.disposedValue) return;
     subscript_typegpu_shader_module_release(this.shaderModule);
+    this.shaderModule = nullShaderModule;
+    this.disposedValue = true;
   }
 
   [Symbol.dispose](): void {
@@ -2638,19 +3413,41 @@ export class GPUShaderModule {
 }
 
 export class GPUComputePipeline {
+  private disposedValue: boolean = false;
 
   constructor(public computePipeline: SubscriptTypegpuComputePipeline) {}
 
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
+  static disposedResult(): GPUComputePipeline {
+    const result = new GPUComputePipeline(nullComputePipeline);
+    result.disposedValue = true;
+    return result;
+  }
+
   label(value: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUComputePipeline.label: GPUComputePipeline is disposed");
+      return;
+    }
     subscript_typegpu_compute_pipeline_set_label(this.computePipeline, value);
   }
 
   getBindGroupLayout(index: u32): GPUBindGroupLayout {
+    if (this.disposedValue) {
+      recordUsageError("GPUComputePipeline.getBindGroupLayout: GPUComputePipeline is disposed");
+      return GPUBindGroupLayout.disposedResult();
+    }
     return new GPUBindGroupLayout(subscript_typegpu_compute_pipeline_get_bind_group_layout(this.computePipeline, index));
   }
 
   dispose(): void {
+    if (this.disposedValue) return;
     subscript_typegpu_compute_pipeline_release(this.computePipeline);
+    this.computePipeline = nullComputePipeline;
+    this.disposedValue = true;
   }
 
   [Symbol.dispose](): void {
@@ -2659,19 +3456,41 @@ export class GPUComputePipeline {
 }
 
 export class GPURenderPipeline {
+  private disposedValue: boolean = false;
 
   constructor(public renderPipeline: SubscriptTypegpuRenderPipeline) {}
 
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
+  static disposedResult(): GPURenderPipeline {
+    const result = new GPURenderPipeline(nullRenderPipeline);
+    result.disposedValue = true;
+    return result;
+  }
+
   label(value: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderPipeline.label: GPURenderPipeline is disposed");
+      return;
+    }
     subscript_typegpu_render_pipeline_set_label(this.renderPipeline, value);
   }
 
   getBindGroupLayout(index: u32): GPUBindGroupLayout {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderPipeline.getBindGroupLayout: GPURenderPipeline is disposed");
+      return GPUBindGroupLayout.disposedResult();
+    }
     return new GPUBindGroupLayout(subscript_typegpu_render_pipeline_get_bind_group_layout(this.renderPipeline, index));
   }
 
   dispose(): void {
+    if (this.disposedValue) return;
     subscript_typegpu_render_pipeline_release(this.renderPipeline);
+    this.renderPipeline = nullRenderPipeline;
+    this.disposedValue = true;
   }
 
   [Symbol.dispose](): void {
@@ -2680,14 +3499,41 @@ export class GPURenderPipeline {
 }
 
 export class GPUCommandEncoder {
+  private disposedValue: boolean = false;
 
   constructor(public commandEncoder: SubscriptTypegpuCommandEncoder) {}
 
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
+  static disposedResult(): GPUCommandEncoder {
+    const result = new GPUCommandEncoder(nullCommandEncoder);
+    result.disposedValue = true;
+    return result;
+  }
+
   beginRenderPass(descriptor: GPURenderPassDescriptor): GPURenderPassEncoder {
+    if (this.disposedValue) {
+      recordUsageError("GPUCommandEncoder.beginRenderPass: GPUCommandEncoder is disposed");
+      return GPURenderPassEncoder.disposedResult();
+    }
+    if (!checkGPURenderPassDescriptor(descriptor, "GPUCommandEncoder.beginRenderPass")) {
+      return GPURenderPassEncoder.disposedResult();
+    }
     return new GPURenderPassEncoder(subscript_typegpu_command_encoder_begin_render_pass(this.commandEncoder, toSubscriptTypegpuRenderPassDescriptor(descriptor)));
   }
 
   beginComputePass(descriptor: GPUComputePassDescriptor | null = null): GPUComputePassEncoder {
+    if (this.disposedValue) {
+      recordUsageError("GPUCommandEncoder.beginComputePass: GPUCommandEncoder is disposed");
+      return GPUComputePassEncoder.disposedResult();
+    }
+    if (descriptor != null) {
+      if (!checkGPUComputePassDescriptor(descriptor, "GPUCommandEncoder.beginComputePass")) {
+        return GPUComputePassEncoder.disposedResult();
+      }
+    }
     if (descriptor == null) {
       return new GPUComputePassEncoder(subscript_typegpu_command_encoder_begin_compute_pass(this.commandEncoder, null));
     }
@@ -2695,34 +3541,104 @@ export class GPUCommandEncoder {
   }
 
   beginComputePassDefault(): GPUComputePassEncoder {
+    if (this.disposedValue) {
+      recordUsageError("GPUCommandEncoder.beginComputePassDefault: GPUCommandEncoder is disposed");
+      return GPUComputePassEncoder.disposedResult();
+    }
     return new GPUComputePassEncoder(subscript_typegpu_command_encoder_begin_compute_pass(this.commandEncoder, null));
   }
 
   copyBufferToBuffer(source: GPUBuffer, sourceOffset: u64, destination: GPUBuffer, destinationOffset: u64, size: u64): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUCommandEncoder.copyBufferToBuffer: GPUCommandEncoder is disposed");
+      return;
+    }
+    if (source.disposed) {
+      recordUsageError("GPUCommandEncoder.copyBufferToBuffer" + ": GPUBuffer is disposed");
+      return;
+    }
+    if (destination.disposed) {
+      recordUsageError("GPUCommandEncoder.copyBufferToBuffer" + ": GPUBuffer is disposed");
+      return;
+    }
     subscript_typegpu_command_encoder_copy_buffer_to_buffer(this.commandEncoder, source.buffer, sourceOffset, destination.buffer, destinationOffset, size);
   }
 
   copyBufferToTexture(source: GPUTexelCopyBufferInfo, destination: GPUTexelCopyTextureInfo, copySize: GPUExtent3D): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUCommandEncoder.copyBufferToTexture: GPUCommandEncoder is disposed");
+      return;
+    }
+    if (!checkGPUTexelCopyBufferInfo(source, "GPUCommandEncoder.copyBufferToTexture")) {
+      return;
+    }
+    if (!checkGPUTexelCopyTextureInfo(destination, "GPUCommandEncoder.copyBufferToTexture")) {
+      return;
+    }
     subscript_typegpu_command_encoder_copy_buffer_to_texture(this.commandEncoder, toSubscriptTypegpuTexelCopyBufferInfo(source), toSubscriptTypegpuTexelCopyTextureInfo(destination), toSubscriptTypegpuExtent3D(copySize));
   }
 
   copyTextureToBuffer(source: GPUTexelCopyTextureInfo, destination: GPUTexelCopyBufferInfo, copySize: GPUExtent3D): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUCommandEncoder.copyTextureToBuffer: GPUCommandEncoder is disposed");
+      return;
+    }
+    if (!checkGPUTexelCopyTextureInfo(source, "GPUCommandEncoder.copyTextureToBuffer")) {
+      return;
+    }
+    if (!checkGPUTexelCopyBufferInfo(destination, "GPUCommandEncoder.copyTextureToBuffer")) {
+      return;
+    }
     subscript_typegpu_command_encoder_copy_texture_to_buffer(this.commandEncoder, toSubscriptTypegpuTexelCopyTextureInfo(source), toSubscriptTypegpuTexelCopyBufferInfo(destination), toSubscriptTypegpuExtent3D(copySize));
   }
 
   copyTextureToTexture(source: GPUTexelCopyTextureInfo, destination: GPUTexelCopyTextureInfo, copySize: GPUExtent3D): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUCommandEncoder.copyTextureToTexture: GPUCommandEncoder is disposed");
+      return;
+    }
+    if (!checkGPUTexelCopyTextureInfo(source, "GPUCommandEncoder.copyTextureToTexture")) {
+      return;
+    }
+    if (!checkGPUTexelCopyTextureInfo(destination, "GPUCommandEncoder.copyTextureToTexture")) {
+      return;
+    }
     subscript_typegpu_command_encoder_copy_texture_to_texture(this.commandEncoder, toSubscriptTypegpuTexelCopyTextureInfo(source), toSubscriptTypegpuTexelCopyTextureInfo(destination), toSubscriptTypegpuExtent3D(copySize));
   }
 
   clearBuffer(buffer: GPUBuffer, offset: u64, size: u64): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUCommandEncoder.clearBuffer: GPUCommandEncoder is disposed");
+      return;
+    }
+    if (buffer.disposed) {
+      recordUsageError("GPUCommandEncoder.clearBuffer" + ": GPUBuffer is disposed");
+      return;
+    }
     subscript_typegpu_command_encoder_clear_buffer(this.commandEncoder, buffer.buffer, offset, size);
   }
 
   resolveQuerySet(querySet: GPUQuerySet, firstQuery: u32, queryCount: u32, destination: GPUBuffer, destinationOffset: u64): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUCommandEncoder.resolveQuerySet: GPUCommandEncoder is disposed");
+      return;
+    }
+    if (querySet.disposed) {
+      recordUsageError("GPUCommandEncoder.resolveQuerySet" + ": GPUQuerySet is disposed");
+      return;
+    }
+    if (destination.disposed) {
+      recordUsageError("GPUCommandEncoder.resolveQuerySet" + ": GPUBuffer is disposed");
+      return;
+    }
     subscript_typegpu_command_encoder_resolve_query_set(this.commandEncoder, querySet.querySet, firstQuery, queryCount, destination.buffer, destinationOffset);
   }
 
   finish(descriptor: GPUCommandBufferDescriptor | null = null): GPUCommandBuffer {
+    if (this.disposedValue) {
+      recordUsageError("GPUCommandEncoder.finish: GPUCommandEncoder is disposed");
+      return GPUCommandBuffer.disposedResult();
+    }
     if (descriptor == null) {
       return new GPUCommandBuffer(subscript_typegpu_command_encoder_finish(this.commandEncoder, null));
     }
@@ -2730,27 +3646,50 @@ export class GPUCommandEncoder {
   }
 
   finishDefault(): GPUCommandBuffer {
+    if (this.disposedValue) {
+      recordUsageError("GPUCommandEncoder.finishDefault: GPUCommandEncoder is disposed");
+      return GPUCommandBuffer.disposedResult();
+    }
     return new GPUCommandBuffer(subscript_typegpu_command_encoder_finish(this.commandEncoder, null));
   }
 
   label(value: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUCommandEncoder.label: GPUCommandEncoder is disposed");
+      return;
+    }
     subscript_typegpu_command_encoder_set_label(this.commandEncoder, value);
   }
 
   pushDebugGroup(groupLabel: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUCommandEncoder.pushDebugGroup: GPUCommandEncoder is disposed");
+      return;
+    }
     subscript_typegpu_command_encoder_push_debug_group(this.commandEncoder, groupLabel);
   }
 
   popDebugGroup(): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUCommandEncoder.popDebugGroup: GPUCommandEncoder is disposed");
+      return;
+    }
     subscript_typegpu_command_encoder_pop_debug_group(this.commandEncoder);
   }
 
   insertDebugMarker(markerLabel: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUCommandEncoder.insertDebugMarker: GPUCommandEncoder is disposed");
+      return;
+    }
     subscript_typegpu_command_encoder_insert_debug_marker(this.commandEncoder, markerLabel);
   }
 
   dispose(): void {
+    if (this.disposedValue) return;
     subscript_typegpu_command_encoder_release(this.commandEncoder);
+    this.commandEncoder = nullCommandEncoder;
+    this.disposedValue = true;
   }
 
   [Symbol.dispose](): void {
@@ -2759,47 +3698,111 @@ export class GPUCommandEncoder {
 }
 
 export class GPUComputePassEncoder {
+  private disposedValue: boolean = false;
 
   constructor(public computePassEncoder: SubscriptTypegpuComputePassEncoder) {}
 
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
+  static disposedResult(): GPUComputePassEncoder {
+    const result = new GPUComputePassEncoder(nullComputePassEncoder);
+    result.disposedValue = true;
+    return result;
+  }
+
   setPipeline(pipeline: GPUComputePipeline): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUComputePassEncoder.setPipeline: GPUComputePassEncoder is disposed");
+      return;
+    }
+    if (pipeline.disposed) {
+      recordUsageError("GPUComputePassEncoder.setPipeline" + ": GPUComputePipeline is disposed");
+      return;
+    }
     subscript_typegpu_compute_pass_encoder_set_pipeline(this.computePassEncoder, pipeline.computePipeline);
   }
 
   dispatchWorkgroups(workgroupCountX: u32, workgroupCountY: u32 = 1, workgroupCountZ: u32 = 1): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUComputePassEncoder.dispatchWorkgroups: GPUComputePassEncoder is disposed");
+      return;
+    }
     subscript_typegpu_compute_pass_encoder_dispatch_workgroups(this.computePassEncoder, workgroupCountX, workgroupCountY, workgroupCountZ);
   }
 
   dispatchWorkgroupsIndirect(indirectBuffer: GPUBuffer, indirectOffset: u64): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUComputePassEncoder.dispatchWorkgroupsIndirect: GPUComputePassEncoder is disposed");
+      return;
+    }
+    if (indirectBuffer.disposed) {
+      recordUsageError("GPUComputePassEncoder.dispatchWorkgroupsIndirect" + ": GPUBuffer is disposed");
+      return;
+    }
     subscript_typegpu_compute_pass_encoder_dispatch_workgroups_indirect(this.computePassEncoder, indirectBuffer.buffer, indirectOffset);
   }
 
   end(): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUComputePassEncoder.end: GPUComputePassEncoder is disposed");
+      return;
+    }
     subscript_typegpu_compute_pass_encoder_end(this.computePassEncoder);
   }
 
   label(value: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUComputePassEncoder.label: GPUComputePassEncoder is disposed");
+      return;
+    }
     subscript_typegpu_compute_pass_encoder_set_label(this.computePassEncoder, value);
   }
 
   pushDebugGroup(groupLabel: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUComputePassEncoder.pushDebugGroup: GPUComputePassEncoder is disposed");
+      return;
+    }
     subscript_typegpu_compute_pass_encoder_push_debug_group(this.computePassEncoder, groupLabel);
   }
 
   popDebugGroup(): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUComputePassEncoder.popDebugGroup: GPUComputePassEncoder is disposed");
+      return;
+    }
     subscript_typegpu_compute_pass_encoder_pop_debug_group(this.computePassEncoder);
   }
 
   insertDebugMarker(markerLabel: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUComputePassEncoder.insertDebugMarker: GPUComputePassEncoder is disposed");
+      return;
+    }
     subscript_typegpu_compute_pass_encoder_insert_debug_marker(this.computePassEncoder, markerLabel);
   }
 
   setBindGroup(index: u32, bindGroup: GPUBindGroup | null, dynamicOffsets: u32[] = []): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUComputePassEncoder.setBindGroup: GPUComputePassEncoder is disposed");
+      return;
+    }
+    if (bindGroup != null) {
+      if (bindGroup.disposed) {
+        recordUsageError("GPUComputePassEncoder.setBindGroup" + ": GPUBindGroup is disposed");
+        return;
+      }
+    }
     subscript_typegpu_compute_pass_encoder_set_bind_group(this.computePassEncoder, index, toNullableSubscriptTypegpuBindGroup(bindGroup), dynamicOffsets);
   }
 
   dispose(): void {
+    if (this.disposedValue) return;
     subscript_typegpu_compute_pass_encoder_release(this.computePassEncoder);
+    this.computePassEncoder = nullComputePassEncoder;
+    this.disposedValue = true;
   }
 
   [Symbol.dispose](): void {
@@ -2808,91 +3811,219 @@ export class GPUComputePassEncoder {
 }
 
 export class GPURenderPassEncoder {
+  private disposedValue: boolean = false;
 
   constructor(public renderPassEncoder: SubscriptTypegpuRenderPassEncoder) {}
 
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
+  static disposedResult(): GPURenderPassEncoder {
+    const result = new GPURenderPassEncoder(nullRenderPassEncoder);
+    result.disposedValue = true;
+    return result;
+  }
+
   setViewport(x: f32, y: f32, width: f32, height: f32, minDepth: f32, maxDepth: f32): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderPassEncoder.setViewport: GPURenderPassEncoder is disposed");
+      return;
+    }
     subscript_typegpu_render_pass_encoder_set_viewport(this.renderPassEncoder, x, y, width, height, minDepth, maxDepth);
   }
 
   setScissorRect(x: u32, y: u32, width: u32, height: u32): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderPassEncoder.setScissorRect: GPURenderPassEncoder is disposed");
+      return;
+    }
     subscript_typegpu_render_pass_encoder_set_scissor_rect(this.renderPassEncoder, x, y, width, height);
   }
 
   setBlendConstant(color: GPUColor): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderPassEncoder.setBlendConstant: GPURenderPassEncoder is disposed");
+      return;
+    }
     subscript_typegpu_render_pass_encoder_set_blend_constant(this.renderPassEncoder, toSubscriptTypegpuColor(color));
   }
 
   setStencilReference(reference: u32): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderPassEncoder.setStencilReference: GPURenderPassEncoder is disposed");
+      return;
+    }
     subscript_typegpu_render_pass_encoder_set_stencil_reference(this.renderPassEncoder, reference);
   }
 
   beginOcclusionQuery(queryIndex: u32): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderPassEncoder.beginOcclusionQuery: GPURenderPassEncoder is disposed");
+      return;
+    }
     subscript_typegpu_render_pass_encoder_begin_occlusion_query(this.renderPassEncoder, queryIndex);
   }
 
   endOcclusionQuery(): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderPassEncoder.endOcclusionQuery: GPURenderPassEncoder is disposed");
+      return;
+    }
     subscript_typegpu_render_pass_encoder_end_occlusion_query(this.renderPassEncoder);
   }
 
   executeBundles(bundles: GPURenderBundle[]): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderPassEncoder.executeBundles: GPURenderPassEncoder is disposed");
+      return;
+    }
+    for (const bundlesItem of bundles) {
+      if (bundlesItem.disposed) {
+        recordUsageError("GPURenderPassEncoder.executeBundles" + ": GPURenderBundle is disposed");
+        return;
+      }
+    }
     subscript_typegpu_render_pass_encoder_execute_bundles(this.renderPassEncoder, toSubscriptTypegpuRenderBundleArray(bundles));
   }
 
   end(): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderPassEncoder.end: GPURenderPassEncoder is disposed");
+      return;
+    }
     subscript_typegpu_render_pass_encoder_end(this.renderPassEncoder);
   }
 
   label(value: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderPassEncoder.label: GPURenderPassEncoder is disposed");
+      return;
+    }
     subscript_typegpu_render_pass_encoder_set_label(this.renderPassEncoder, value);
   }
 
   pushDebugGroup(groupLabel: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderPassEncoder.pushDebugGroup: GPURenderPassEncoder is disposed");
+      return;
+    }
     subscript_typegpu_render_pass_encoder_push_debug_group(this.renderPassEncoder, groupLabel);
   }
 
   popDebugGroup(): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderPassEncoder.popDebugGroup: GPURenderPassEncoder is disposed");
+      return;
+    }
     subscript_typegpu_render_pass_encoder_pop_debug_group(this.renderPassEncoder);
   }
 
   insertDebugMarker(markerLabel: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderPassEncoder.insertDebugMarker: GPURenderPassEncoder is disposed");
+      return;
+    }
     subscript_typegpu_render_pass_encoder_insert_debug_marker(this.renderPassEncoder, markerLabel);
   }
 
   setBindGroup(index: u32, bindGroup: GPUBindGroup | null, dynamicOffsets: u32[] = []): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderPassEncoder.setBindGroup: GPURenderPassEncoder is disposed");
+      return;
+    }
+    if (bindGroup != null) {
+      if (bindGroup.disposed) {
+        recordUsageError("GPURenderPassEncoder.setBindGroup" + ": GPUBindGroup is disposed");
+        return;
+      }
+    }
     subscript_typegpu_render_pass_encoder_set_bind_group(this.renderPassEncoder, index, toNullableSubscriptTypegpuBindGroup(bindGroup), dynamicOffsets);
   }
 
   setPipeline(pipeline: GPURenderPipeline): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderPassEncoder.setPipeline: GPURenderPassEncoder is disposed");
+      return;
+    }
+    if (pipeline.disposed) {
+      recordUsageError("GPURenderPassEncoder.setPipeline" + ": GPURenderPipeline is disposed");
+      return;
+    }
     subscript_typegpu_render_pass_encoder_set_pipeline(this.renderPassEncoder, pipeline.renderPipeline);
   }
 
   setIndexBuffer(buffer: GPUBuffer, indexFormat: GPUIndexFormat, offset: u64, size: u64): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderPassEncoder.setIndexBuffer: GPURenderPassEncoder is disposed");
+      return;
+    }
+    if (buffer.disposed) {
+      recordUsageError("GPURenderPassEncoder.setIndexBuffer" + ": GPUBuffer is disposed");
+      return;
+    }
     subscript_typegpu_render_pass_encoder_set_index_buffer(this.renderPassEncoder, buffer.buffer, indexFormat, offset, size);
   }
 
   setVertexBuffer(slot: u32, buffer: GPUBuffer | null, offset: u64, size: u64): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderPassEncoder.setVertexBuffer: GPURenderPassEncoder is disposed");
+      return;
+    }
+    if (buffer != null) {
+      if (buffer.disposed) {
+        recordUsageError("GPURenderPassEncoder.setVertexBuffer" + ": GPUBuffer is disposed");
+        return;
+      }
+    }
     subscript_typegpu_render_pass_encoder_set_vertex_buffer(this.renderPassEncoder, slot, toNullableSubscriptTypegpuBuffer(buffer), offset, size);
   }
 
   draw(vertexCount: u32, instanceCount: u32 = 1, firstVertex: u32 = 0, firstInstance: u32 = 0): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderPassEncoder.draw: GPURenderPassEncoder is disposed");
+      return;
+    }
     subscript_typegpu_render_pass_encoder_draw(this.renderPassEncoder, vertexCount, instanceCount, firstVertex, firstInstance);
   }
 
   drawIndexed(indexCount: u32, instanceCount: u32 = 1, firstIndex: u32 = 0, baseVertex: i32 = 0, firstInstance: u32 = 0): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderPassEncoder.drawIndexed: GPURenderPassEncoder is disposed");
+      return;
+    }
     subscript_typegpu_render_pass_encoder_draw_indexed(this.renderPassEncoder, indexCount, instanceCount, firstIndex, baseVertex, firstInstance);
   }
 
   drawIndirect(indirectBuffer: GPUBuffer, indirectOffset: u64): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderPassEncoder.drawIndirect: GPURenderPassEncoder is disposed");
+      return;
+    }
+    if (indirectBuffer.disposed) {
+      recordUsageError("GPURenderPassEncoder.drawIndirect" + ": GPUBuffer is disposed");
+      return;
+    }
     subscript_typegpu_render_pass_encoder_draw_indirect(this.renderPassEncoder, indirectBuffer.buffer, indirectOffset);
   }
 
   drawIndexedIndirect(indirectBuffer: GPUBuffer, indirectOffset: u64): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderPassEncoder.drawIndexedIndirect: GPURenderPassEncoder is disposed");
+      return;
+    }
+    if (indirectBuffer.disposed) {
+      recordUsageError("GPURenderPassEncoder.drawIndexedIndirect" + ": GPUBuffer is disposed");
+      return;
+    }
     subscript_typegpu_render_pass_encoder_draw_indexed_indirect(this.renderPassEncoder, indirectBuffer.buffer, indirectOffset);
   }
 
   dispose(): void {
+    if (this.disposedValue) return;
     subscript_typegpu_render_pass_encoder_release(this.renderPassEncoder);
+    this.renderPassEncoder = nullRenderPassEncoder;
+    this.disposedValue = true;
   }
 
   [Symbol.dispose](): void {
@@ -2901,15 +4032,33 @@ export class GPURenderPassEncoder {
 }
 
 export class GPUCommandBuffer {
+  private disposedValue: boolean = false;
 
   constructor(public commandBuffer: SubscriptTypegpuCommandBuffer) {}
 
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
+  static disposedResult(): GPUCommandBuffer {
+    const result = new GPUCommandBuffer(nullCommandBuffer);
+    result.disposedValue = true;
+    return result;
+  }
+
   label(value: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUCommandBuffer.label: GPUCommandBuffer is disposed");
+      return;
+    }
     subscript_typegpu_command_buffer_set_label(this.commandBuffer, value);
   }
 
   dispose(): void {
+    if (this.disposedValue) return;
     subscript_typegpu_command_buffer_release(this.commandBuffer);
+    this.commandBuffer = nullCommandBuffer;
+    this.disposedValue = true;
   }
 
   [Symbol.dispose](): void {
@@ -2918,10 +4067,25 @@ export class GPUCommandBuffer {
 }
 
 export class GPURenderBundleEncoder {
+  private disposedValue: boolean = false;
 
   constructor(public renderBundleEncoder: SubscriptTypegpuRenderBundleEncoder) {}
 
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
+  static disposedResult(): GPURenderBundleEncoder {
+    const result = new GPURenderBundleEncoder(nullRenderBundleEncoder);
+    result.disposedValue = true;
+    return result;
+  }
+
   finish(descriptor: GPURenderBundleDescriptor | null = null): GPURenderBundle {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderBundleEncoder.finish: GPURenderBundleEncoder is disposed");
+      return GPURenderBundle.disposedResult();
+    }
     if (descriptor == null) {
       return new GPURenderBundle(subscript_typegpu_render_bundle_encoder_finish(this.renderBundleEncoder, null));
     }
@@ -2929,59 +4093,142 @@ export class GPURenderBundleEncoder {
   }
 
   finishDefault(): GPURenderBundle {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderBundleEncoder.finishDefault: GPURenderBundleEncoder is disposed");
+      return GPURenderBundle.disposedResult();
+    }
     return new GPURenderBundle(subscript_typegpu_render_bundle_encoder_finish(this.renderBundleEncoder, null));
   }
 
   label(value: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderBundleEncoder.label: GPURenderBundleEncoder is disposed");
+      return;
+    }
     subscript_typegpu_render_bundle_encoder_set_label(this.renderBundleEncoder, value);
   }
 
   pushDebugGroup(groupLabel: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderBundleEncoder.pushDebugGroup: GPURenderBundleEncoder is disposed");
+      return;
+    }
     subscript_typegpu_render_bundle_encoder_push_debug_group(this.renderBundleEncoder, groupLabel);
   }
 
   popDebugGroup(): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderBundleEncoder.popDebugGroup: GPURenderBundleEncoder is disposed");
+      return;
+    }
     subscript_typegpu_render_bundle_encoder_pop_debug_group(this.renderBundleEncoder);
   }
 
   insertDebugMarker(markerLabel: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderBundleEncoder.insertDebugMarker: GPURenderBundleEncoder is disposed");
+      return;
+    }
     subscript_typegpu_render_bundle_encoder_insert_debug_marker(this.renderBundleEncoder, markerLabel);
   }
 
   setBindGroup(index: u32, bindGroup: GPUBindGroup | null, dynamicOffsets: u32[] = []): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderBundleEncoder.setBindGroup: GPURenderBundleEncoder is disposed");
+      return;
+    }
+    if (bindGroup != null) {
+      if (bindGroup.disposed) {
+        recordUsageError("GPURenderBundleEncoder.setBindGroup" + ": GPUBindGroup is disposed");
+        return;
+      }
+    }
     subscript_typegpu_render_bundle_encoder_set_bind_group(this.renderBundleEncoder, index, toNullableSubscriptTypegpuBindGroup(bindGroup), dynamicOffsets);
   }
 
   setPipeline(pipeline: GPURenderPipeline): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderBundleEncoder.setPipeline: GPURenderBundleEncoder is disposed");
+      return;
+    }
+    if (pipeline.disposed) {
+      recordUsageError("GPURenderBundleEncoder.setPipeline" + ": GPURenderPipeline is disposed");
+      return;
+    }
     subscript_typegpu_render_bundle_encoder_set_pipeline(this.renderBundleEncoder, pipeline.renderPipeline);
   }
 
   setIndexBuffer(buffer: GPUBuffer, indexFormat: GPUIndexFormat, offset: u64, size: u64): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderBundleEncoder.setIndexBuffer: GPURenderBundleEncoder is disposed");
+      return;
+    }
+    if (buffer.disposed) {
+      recordUsageError("GPURenderBundleEncoder.setIndexBuffer" + ": GPUBuffer is disposed");
+      return;
+    }
     subscript_typegpu_render_bundle_encoder_set_index_buffer(this.renderBundleEncoder, buffer.buffer, indexFormat, offset, size);
   }
 
   setVertexBuffer(slot: u32, buffer: GPUBuffer | null, offset: u64, size: u64): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderBundleEncoder.setVertexBuffer: GPURenderBundleEncoder is disposed");
+      return;
+    }
+    if (buffer != null) {
+      if (buffer.disposed) {
+        recordUsageError("GPURenderBundleEncoder.setVertexBuffer" + ": GPUBuffer is disposed");
+        return;
+      }
+    }
     subscript_typegpu_render_bundle_encoder_set_vertex_buffer(this.renderBundleEncoder, slot, toNullableSubscriptTypegpuBuffer(buffer), offset, size);
   }
 
   draw(vertexCount: u32, instanceCount: u32 = 1, firstVertex: u32 = 0, firstInstance: u32 = 0): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderBundleEncoder.draw: GPURenderBundleEncoder is disposed");
+      return;
+    }
     subscript_typegpu_render_bundle_encoder_draw(this.renderBundleEncoder, vertexCount, instanceCount, firstVertex, firstInstance);
   }
 
   drawIndexed(indexCount: u32, instanceCount: u32 = 1, firstIndex: u32 = 0, baseVertex: i32 = 0, firstInstance: u32 = 0): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderBundleEncoder.drawIndexed: GPURenderBundleEncoder is disposed");
+      return;
+    }
     subscript_typegpu_render_bundle_encoder_draw_indexed(this.renderBundleEncoder, indexCount, instanceCount, firstIndex, baseVertex, firstInstance);
   }
 
   drawIndirect(indirectBuffer: GPUBuffer, indirectOffset: u64): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderBundleEncoder.drawIndirect: GPURenderBundleEncoder is disposed");
+      return;
+    }
+    if (indirectBuffer.disposed) {
+      recordUsageError("GPURenderBundleEncoder.drawIndirect" + ": GPUBuffer is disposed");
+      return;
+    }
     subscript_typegpu_render_bundle_encoder_draw_indirect(this.renderBundleEncoder, indirectBuffer.buffer, indirectOffset);
   }
 
   drawIndexedIndirect(indirectBuffer: GPUBuffer, indirectOffset: u64): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderBundleEncoder.drawIndexedIndirect: GPURenderBundleEncoder is disposed");
+      return;
+    }
+    if (indirectBuffer.disposed) {
+      recordUsageError("GPURenderBundleEncoder.drawIndexedIndirect" + ": GPUBuffer is disposed");
+      return;
+    }
     subscript_typegpu_render_bundle_encoder_draw_indexed_indirect(this.renderBundleEncoder, indirectBuffer.buffer, indirectOffset);
   }
 
   dispose(): void {
+    if (this.disposedValue) return;
     subscript_typegpu_render_bundle_encoder_release(this.renderBundleEncoder);
+    this.renderBundleEncoder = nullRenderBundleEncoder;
+    this.disposedValue = true;
   }
 
   [Symbol.dispose](): void {
@@ -2990,15 +4237,33 @@ export class GPURenderBundleEncoder {
 }
 
 export class GPURenderBundle {
+  private disposedValue: boolean = false;
 
   constructor(public renderBundle: SubscriptTypegpuRenderBundle) {}
 
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
+  static disposedResult(): GPURenderBundle {
+    const result = new GPURenderBundle(nullRenderBundle);
+    result.disposedValue = true;
+    return result;
+  }
+
   label(value: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPURenderBundle.label: GPURenderBundle is disposed");
+      return;
+    }
     subscript_typegpu_render_bundle_set_label(this.renderBundle, value);
   }
 
   dispose(): void {
+    if (this.disposedValue) return;
     subscript_typegpu_render_bundle_release(this.renderBundle);
+    this.renderBundle = nullRenderBundle;
+    this.disposedValue = true;
   }
 
   [Symbol.dispose](): void {
@@ -3007,27 +4272,57 @@ export class GPURenderBundle {
 }
 
 export class GPUQuerySet {
+  private disposedValue: boolean = false;
 
   constructor(public querySet: SubscriptTypegpuQuerySet) {}
 
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
+  static disposedResult(): GPUQuerySet {
+    const result = new GPUQuerySet(nullQuerySet);
+    result.disposedValue = true;
+    return result;
+  }
+
   destroy(): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUQuerySet.destroy: GPUQuerySet is disposed");
+      return;
+    }
     subscript_typegpu_query_set_destroy(this.querySet);
   }
 
   get type(): GPUQueryType {
+    if (this.disposedValue) {
+      recordUsageError("GPUQuerySet.type: GPUQuerySet is disposed");
+      return "occlusion";
+    }
     return subscript_typegpu_query_set_get_type(this.querySet);
   }
 
   get count(): u32 {
+    if (this.disposedValue) {
+      recordUsageError("GPUQuerySet.count: GPUQuerySet is disposed");
+      return 0;
+    }
     return subscript_typegpu_query_set_get_count(this.querySet);
   }
 
   label(value: string): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUQuerySet.label: GPUQuerySet is disposed");
+      return;
+    }
     subscript_typegpu_query_set_set_label(this.querySet, value);
   }
 
   dispose(): void {
+    if (this.disposedValue) return;
     subscript_typegpu_query_set_release(this.querySet);
+    this.querySet = nullQuerySet;
+    this.disposedValue = true;
   }
 
   [Symbol.dispose](): void {

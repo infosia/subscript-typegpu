@@ -30,6 +30,7 @@ fn mini_symbol_table_follows_plan_order() {
         [
             "subscript_typegpu_make_hub",
             "subscript_typegpu_hub_pump",
+            "subscript_typegpu_hub_null",
             "subscript_typegpu_hub_release",
             "subscript_typegpu_hub_fetch_gizmo",
             "subscript_typegpu_future_status",
@@ -38,7 +39,9 @@ fn mini_symbol_table_follows_plan_order() {
             "subscript_typegpu_gizmo_get_tag",
             "subscript_typegpu_gizmo_create_part",
             "subscript_typegpu_gizmo_write_part",
+            "subscript_typegpu_part_null",
             "subscript_typegpu_part_release",
+            "subscript_typegpu_gizmo_null",
             "subscript_typegpu_gizmo_release",
         ]
     );

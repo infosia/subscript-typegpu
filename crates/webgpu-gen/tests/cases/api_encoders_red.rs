@@ -41,6 +41,7 @@ declare function subscript_typegpu_create_instance(): SubscriptTypegpuInstance;
 declare function subscript_typegpu_instance_process_events(instance: SubscriptTypegpuInstance): void;
 declare function subscript_typegpu_future_status(instance: SubscriptTypegpuInstance, future: SubscriptTypegpuFutureId): i32;
 declare function subscript_typegpu_future_drop(instance: SubscriptTypegpuInstance, future: SubscriptTypegpuFutureId): void;
+declare function subscript_typegpu_thing_null(): SubscriptTypegpuThing;
 declare function subscript_typegpu_thing_release(value: SubscriptTypegpuThing): void;
 {extra}
 "#
@@ -388,6 +389,7 @@ dictionary GPUThingDescriptor { required GPUTextureView view; };
 interface SubscriptTypegpuTextureView {
   readonly brand: never;
 }
+declare function subscript_typegpu_texture_view_null(): SubscriptTypegpuTextureView;
 declare function subscript_typegpu_texture_view_release(value: SubscriptTypegpuTextureView): void;
 declare class SubscriptTypegpuThingDescriptor {
   view: SubscriptTypegpuTextureView | null;
@@ -425,6 +427,7 @@ dictionary GPUThingDescriptor { GPUQuerySet occlusionQuerySet; };
 interface SubscriptTypegpuQuerySet {
   readonly brand: never;
 }
+declare function subscript_typegpu_query_set_null(): SubscriptTypegpuQuerySet;
 declare function subscript_typegpu_query_set_release(value: SubscriptTypegpuQuerySet): void;
 declare class SubscriptTypegpuThingDescriptor {
   occlusionQuerySet: SubscriptTypegpuQuerySet;
@@ -555,6 +558,7 @@ interface SubscriptTypegpuItem {
 interface SubscriptTypegpuWrong {
   readonly brand: never;
 }
+declare function subscript_typegpu_item_null(): SubscriptTypegpuItem;
 declare function subscript_typegpu_item_release(value: SubscriptTypegpuItem): void;
 declare function subscript_typegpu_thing_submit(thing: SubscriptTypegpuThing, items: SubscriptTypegpuWrong[]): void;
 "#,
@@ -583,6 +587,7 @@ interface GPUItem {};
 interface SubscriptTypegpuItem {
   readonly brand: never;
 }
+declare function subscript_typegpu_item_null(): SubscriptTypegpuItem;
 declare function subscript_typegpu_item_release(value: SubscriptTypegpuItem): void;
 declare function subscript_typegpu_thing_set_item(thing: SubscriptTypegpuThing, item: SubscriptTypegpuItem): void;
 "#,
@@ -773,6 +778,7 @@ dictionary GPUThingDescriptor { GPUQuerySet? querySet; };
 interface SubscriptTypegpuQuerySet {
   readonly brand: never;
 }
+declare function subscript_typegpu_query_set_null(): SubscriptTypegpuQuerySet;
 declare function subscript_typegpu_query_set_release(value: SubscriptTypegpuQuerySet): void;
 declare class SubscriptTypegpuThingDescriptor {
   querySet: SubscriptTypegpuQuerySet | null;
@@ -847,6 +853,7 @@ interface GPUItem {};
 interface SubscriptTypegpuItem {
   readonly brand: never;
 }
+declare function subscript_typegpu_item_null(): SubscriptTypegpuItem;
 declare function subscript_typegpu_item_release(value: SubscriptTypegpuItem): void;
 declare function subscript_typegpu_thing_submit(thing: SubscriptTypegpuThing, items: SubscriptTypegpuItem[]): void;
 "#,
@@ -878,5 +885,33 @@ interface GPUThing { undefined setOffsets(sequence<GPUOffset> offsets); };
             "[[api.generate]]\nmember = \"GPUThing.setOffsets\"\npattern = \"operation\"",
         ),
         "api policy error (invalid): `GPUThing.setOffsets.argument.offsets`: IDL scalar sequence `u32[]` does not match mirror parameter `u64[]`",
+    );
+}
+
+#[test]
+fn missing_null_export_names_the_required_symbol() {
+    let mirror = mirror("").replace(
+        "declare function subscript_typegpu_thing_null(): SubscriptTypegpuThing;",
+        "",
+    );
+    red(
+        &document("interface GPUThing {};"),
+        &mirror,
+        &policy("\"GPUThing\"", "", "", ""),
+        "api policy error (unknown): policy names `mirror.subscript_typegpu_thing_null` but the selected IDL/mirror join has no such construct",
+    );
+}
+
+#[test]
+fn wrong_null_export_result_names_both_handle_types() {
+    let mirror = mirror("").replace(
+        "thing_null(): SubscriptTypegpuThing",
+        "thing_null(): SubscriptTypegpuInstance",
+    );
+    red(
+        &document("interface GPUThing {};"),
+        &mirror,
+        &policy("\"GPUThing\"", "", "", ""),
+        "api policy error (invalid): `mirror.subscript_typegpu_thing_null`: null export returns `SubscriptTypegpuInstance`, expected `SubscriptTypegpuThing`",
     );
 }

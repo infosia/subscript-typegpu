@@ -68,6 +68,7 @@ declare function subscript_typegpu_create_instance(): SubscriptTypegpuInstance;
 declare function subscript_typegpu_instance_process_events(instance: SubscriptTypegpuInstance): void;
 declare function subscript_typegpu_future_status(instance: SubscriptTypegpuInstance, future: SubscriptTypegpuFutureId): i32;
 declare function subscript_typegpu_future_drop(instance: SubscriptTypegpuInstance, future: SubscriptTypegpuFutureId): void;
+declare function subscript_typegpu_device_null(): SubscriptTypegpuDevice;
 declare function subscript_typegpu_device_release(device: SubscriptTypegpuDevice): void;
 declare function subscript_typegpu_device_push_error_scope(device: SubscriptTypegpuDevice, filter: SubscriptTypegpuErrorFilter): void;
 declare function subscript_typegpu_device_pop_error_scope(device: SubscriptTypegpuDevice): SubscriptTypegpuFutureId;

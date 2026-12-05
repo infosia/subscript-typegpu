@@ -37,6 +37,99 @@ mod tests {
     use std::process::Command;
 
     #[test]
+    fn null_handles_can_be_released_without_a_backend() {
+        fn check<T>(null: extern "C" fn() -> *mut T, release: extern "C" fn(*mut T)) {
+            let handle = null();
+            assert!(handle.is_null());
+            release(handle);
+        }
+        check(
+            subscript_typegpu_instance_null,
+            subscript_typegpu_instance_release,
+        );
+        check(
+            subscript_typegpu_query_set_null,
+            subscript_typegpu_query_set_release,
+        );
+        check(
+            subscript_typegpu_render_bundle_null,
+            subscript_typegpu_render_bundle_release,
+        );
+        check(
+            subscript_typegpu_render_bundle_encoder_null,
+            subscript_typegpu_render_bundle_encoder_release,
+        );
+        check(
+            subscript_typegpu_command_buffer_null,
+            subscript_typegpu_command_buffer_release,
+        );
+        check(
+            subscript_typegpu_render_pass_encoder_null,
+            subscript_typegpu_render_pass_encoder_release,
+        );
+        check(
+            subscript_typegpu_compute_pass_encoder_null,
+            subscript_typegpu_compute_pass_encoder_release,
+        );
+        check(
+            subscript_typegpu_command_encoder_null,
+            subscript_typegpu_command_encoder_release,
+        );
+        check(
+            subscript_typegpu_render_pipeline_null,
+            subscript_typegpu_render_pipeline_release,
+        );
+        check(
+            subscript_typegpu_compute_pipeline_null,
+            subscript_typegpu_compute_pipeline_release,
+        );
+        check(
+            subscript_typegpu_shader_module_null,
+            subscript_typegpu_shader_module_release,
+        );
+        check(
+            subscript_typegpu_pipeline_layout_null,
+            subscript_typegpu_pipeline_layout_release,
+        );
+        check(
+            subscript_typegpu_bind_group_null,
+            subscript_typegpu_bind_group_release,
+        );
+        check(
+            subscript_typegpu_bind_group_layout_null,
+            subscript_typegpu_bind_group_layout_release,
+        );
+        check(
+            subscript_typegpu_sampler_null,
+            subscript_typegpu_sampler_release,
+        );
+        check(
+            subscript_typegpu_texture_view_null,
+            subscript_typegpu_texture_view_release,
+        );
+        check(
+            subscript_typegpu_texture_null,
+            subscript_typegpu_texture_release,
+        );
+        check(
+            subscript_typegpu_buffer_null,
+            subscript_typegpu_buffer_release,
+        );
+        check(
+            subscript_typegpu_queue_null,
+            subscript_typegpu_queue_release,
+        );
+        check(
+            subscript_typegpu_device_null,
+            subscript_typegpu_device_release,
+        );
+        check(
+            subscript_typegpu_adapter_null,
+            subscript_typegpu_adapter_release,
+        );
+    }
+
+    #[test]
     fn released_children_leave_the_live_instance_index_unchanged() {
         const CHILD: &str = "SUBSCRIPT_TYPEGPU_HANDLE_INDEX_TEST_CHILD";
         if std::env::var_os("SUBSCRIPT_TYPEGPU_BACKEND_LIB").is_none() {

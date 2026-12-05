@@ -29,10 +29,11 @@ pub(crate) fn export_names(plan: &Plan) -> Vec<String> {
             .iter()
             .map(|item| item.subscript_typegpu_fn.clone()),
     );
-    names.push(format!(
-        "subscript_typegpu_{}_release",
-        naming::snake(&plan.anchor)
-    ));
+    let lifetime_exports = |object: &str| {
+        let prefix = format!("subscript_typegpu_{}", naming::snake(object));
+        [format!("{prefix}_null"), format!("{prefix}_release")]
+    };
+    names.extend(lifetime_exports(&plan.anchor));
     for chunk in &plan.chunks {
         match chunk {
             Chunk::Async(item) => {
@@ -85,7 +86,7 @@ pub(crate) fn export_names(plan: &Plan) -> Vec<String> {
             .iter()
             .rev()
             .filter(|object| **object != plan.anchor)
-            .map(|object| format!("subscript_typegpu_{}_release", naming::snake(object))),
+            .flat_map(|object| lifetime_exports(object)),
     );
     names
 }

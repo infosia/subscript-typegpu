@@ -54,6 +54,7 @@ typedef uint64_t SubscriptTypegpuFutureId;
 /* Creates a hub with no descriptor. */
 SubscriptTypegpuHub subscript_typegpu_make_hub(void);
 void subscript_typegpu_hub_pump(SubscriptTypegpuHub hub);
+SubscriptTypegpuHub subscript_typegpu_hub_null(void);
 void subscript_typegpu_hub_release(SubscriptTypegpuHub hub);
 
 SubscriptTypegpuFutureId subscript_typegpu_hub_fetch_gizmo(SubscriptTypegpuHub hub);
@@ -77,7 +78,9 @@ SubscriptTypegpuPart subscript_typegpu_gizmo_create_part(SubscriptTypegpuGizmo g
 
 void subscript_typegpu_gizmo_write_part(SubscriptTypegpuGizmo gizmo, SubscriptTypegpuPart part, uint64_t at, size_t dataCount, const uint8_t* data);
 
+SubscriptTypegpuPart subscript_typegpu_part_null(void);
 void subscript_typegpu_part_release(SubscriptTypegpuPart part);
+SubscriptTypegpuGizmo subscript_typegpu_gizmo_null(void);
 void subscript_typegpu_gizmo_release(SubscriptTypegpuGizmo gizmo);
 
 #endif /* SUBSCRIPT_TYPEGPU_H_ */
