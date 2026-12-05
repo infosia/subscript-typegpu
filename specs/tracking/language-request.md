@@ -961,3 +961,21 @@ bindgen output, and no source change is needed here. The `Cargo.lock`
 diff moves only the five subscript packages.
 Evidence: `tools/gate.sh --require-backend` green, 518 s, 468 passed,
 1 ignored (live). The previous row is 741 s (the P25 close).
+
+### Request: an absent value-typed argument (2026-12-05)
+
+Filed in the subscript repository as a request report. At `b714788d`,
+`size?: u64` fails with S012, and `size: u64 | null = null` fails with
+S011 ("unions are limited to `Ref | null`"). `GPUQueue.writeBuffer`
+(J15) uses a sentinel default for `size` until the language accepts
+one of the two spellings. Open.
+
+### Request: a bare specifier for a host-registered module (2026-12-05)
+
+Filed in the subscript repository as a request report. Source: a
+downstream request of 2026-12-05. A library directory that two
+applications share cannot import the registered modules, because
+§354 rule 3 resolves no bare specifier and LB5 rule 3 keys the
+registered modules in the entry directory. The proposal: the host
+registers bare names, and a registered bare specifier names the file
+with that key from every directory. LB5 waits for the answer. Open.
