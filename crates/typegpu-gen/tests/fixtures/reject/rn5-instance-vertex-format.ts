@@ -6,4 +6,4 @@ import { Vec2f, Vec3h, Vec4f } from "./typegpu-types";
 @ValueType class Varyings { position: Vec4f; constructor(position: Vec4f) { this.position = position; } }
 function vert(value: Vertex, instance: Instance, ctx: VertexInvocation): Varyings { return new Varyings(new Vec4f(value.position.x, value.position.y, 0.0, 1.0)); }
 function frag(input: Varyings, ctx: FragmentInvocation): Vec4f { return input.position; }
-const pipeline: RenderPipelineSpec = renderPipelineInstanced<Vertex, Instance, Varyings>(vert, frag, { format: "rgba8unorm" });
+const pipeline: RenderPipelineSpec = renderPipelineInstanced<Vertex, Instance, Varyings, Vec4f>(vert, frag, { format: "rgba8unorm" });

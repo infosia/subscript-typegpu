@@ -1,0 +1,5 @@
+pipeline:created
+tri_TARGET_FORMATS=rgba8unorm,rgba8unorm
+tri_WGSL_LINES=23
+render:submitted
+PASS

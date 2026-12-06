@@ -179,7 +179,7 @@ script side is the API layer (`api-layer.md`) and the TypeGPU layer.
   `tools/window.sh` passes its remaining arguments to the host.
 - **W12 — The example.** `examples/window-triangle/main.ts` draws
   one triangle through a TypeGPU render pipeline
-  (`renderPipeline<Vertex, Varyings>`) whose clear color the space
+  (`renderPipeline<Vertex, Varyings, Vec4f>` after RN23) whose clear color the space
   key advances, on the API layer and the TypeGPU layer only. No
   facade name appears in it. It is not a suite program: no golden,
   no `programs/` entry. The owner or Claude runs it and the tracking

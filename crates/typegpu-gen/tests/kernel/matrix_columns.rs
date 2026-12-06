@@ -189,7 +189,7 @@ function frag(input: Varyings): Vec4f {
   const m = new Mat4x4f(v, v, v, v);
   return m.c2;
 }
-const pipe: RenderPipelineSpec = renderPipeline<Vertex, Varyings>(vert, frag, { format: "rgba8unorm" });
+const pipe: RenderPipelineSpec = renderPipeline<Vertex, Varyings, Vec4f>(vert, frag, { format: "rgba8unorm" });
 "#,
     );
     let wgsl = &module.pipelines[0].1;

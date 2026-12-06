@@ -1,4 +1,5 @@
 // expected-rule: UIT1
+import { Vec4f } from "./typegpu-types";
 import { UiContext, UiRect, UiRenderer, UiPipelineFacts, UiRenderLayout, UiVertex, UiVarying, uiVertex, uiFragment, uiScissor, UI_BLEND } from "./typegpu-ui";
 import { gpu, GPUAdapter, GPUDevice, GPUTextureUsage } from "./webgpu";
 import { RenderPipelineSpec, renderPipelineL } from "./typegpu";
@@ -7,7 +8,7 @@ import {
   uiPipeline_FRAGMENT_ENTRY, uiPipeline_LAYOUT0, uiPipeline_VERTEX_LAYOUT0,
 } from "./ui-quad-capacity.typegpu";
 
-const uiPipeline: RenderPipelineSpec = renderPipelineL<UiRenderLayout, UiVertex, UiVarying>(
+const uiPipeline: RenderPipelineSpec = renderPipelineL<UiRenderLayout, UiVertex, UiVarying, Vec4f>(
   uiVertex, uiFragment, { format: "rgba8unorm", indexFormat: "uint16", blend: UI_BLEND },
 );
 

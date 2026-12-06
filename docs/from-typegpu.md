@@ -621,7 +621,7 @@ const tri = root.createRenderPipeline({
 ```
 
 subscript-typegpu declares a vertex class, a varyings class, and two
-functions. `renderPipeline<V, O>(vertex, fragment, spec)` names them.
+functions. `renderPipeline<V, O, F>(vertex, fragment, spec)` names them.
 
 ```ts program=programs/b06-render.ts
 function vert(value: Vertex, ctx: VertexInvocation): Varyings {
@@ -664,8 +664,11 @@ Differences:
   `triangle-strip` form included), and `blend` on the spec reach the
   pipeline descriptor. TypeGPU writes `withIndexBuffer` and
   `primitive: { cullMode }` and puts the blend on the target.
-- One color target per pipeline. Depth, stencil, and multisample
-  options are not in the library.
+- A `Vec4f` fragment result writes one color. For multiple targets,
+  return a `@ValueType` class with one `Vec4f` field per target.
+  The `targets` array supplies each field's format and optional blend
+  state in declaration order. Its first format must match `format`.
+  With a non-empty `targets` array, specify blending on the individual targets.
 
 ## Running a kernel on the CPU
 
@@ -807,9 +810,8 @@ These TypeGPU features have no equivalent.
   unpack builtins are not in the library yet.
 - Integer and depth textures, texture dimensions other than 2D, sampler
   filters other than `nearest` on the host.
-- Render pipelines with multiple color targets, depth-stencil, or
-  multisample. Blending covers the `src-alpha` over and additive
-  pairs in the host rasterizer; other factors run on the GPU only.
+- The render pipeline library has no multisample options. The host rasterizer
+  supports `src-alpha` over and additive blending. Other factors run on the GPU.
 - `unplugin-typegpu`, `tgpu-gen`, and the browser.
 
 ## Not in TypeGPU

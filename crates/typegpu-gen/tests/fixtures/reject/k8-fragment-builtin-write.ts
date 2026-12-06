@@ -9,4 +9,4 @@ function frag(input: Varyings, ctx: FragmentInvocation): Vec4f {
   ctx.frontFacing = true;
   return input.position;
 }
-const pipeline: RenderPipelineSpec = renderPipeline<Vertex, Varyings>(vert, frag, { format: "rgba8unorm" });
+const pipeline: RenderPipelineSpec = renderPipeline<Vertex, Varyings, Vec4f>(vert, frag, { format: "rgba8unorm" });

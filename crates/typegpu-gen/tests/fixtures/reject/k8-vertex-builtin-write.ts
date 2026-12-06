@@ -9,4 +9,4 @@ function vert(vertex: Vertex, ctx: VertexInvocation): Varyings {
   return new Varyings(vertex.xyzw);
 }
 function frag(input: Varyings): Vec4f { return input.position; }
-const pipeline: RenderPipelineSpec = renderPipeline<Vertex, Varyings>(vert, frag, { format: "rgba8unorm" });
+const pipeline: RenderPipelineSpec = renderPipeline<Vertex, Varyings, Vec4f>(vert, frag, { format: "rgba8unorm" });

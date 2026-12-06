@@ -1242,6 +1242,34 @@ Exit:
 - a recorded red: the rejection test against the P34 API layer;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P36–P39 — the yawgpu tiled extension (after P35)
+
+A downstream renderer asks for the yawgpu tiled extension: subpasses
+in one native render pass, input attachments, and fragment outputs
+at a global color slot. Owner decisions 2026-12-06: a WGSL module
+that uses an input attachment is validated by the backend only, not
+by naga (naga 29 has no input attachment), and the gate loads a
+release yawgpu library with the `tiled` feature. A facade unit test
+covers a library without the tiled symbols.
+
+- **P36** — more than one color target (`render.md` RN23). Portable.
+  Record: `specs/tracking/p36-color-targets.md`.
+- **P37** — the optional tiled symbol table in the facade, discovery,
+  the `MultiSubpass` feature, and the tiled capabilities.
+- **P38** — the API layer: the pass layout, the subpass pipeline, and
+  the subpass encoder, with the J16 guard.
+- **P39** — the typed layer: the input attachment resource, the
+  output slot location, `createSubpassRenderPipeline`, and the guide.
+
+P36 exit:
+
+- gate-green, with b39 and the RN23 red fixtures as the change in
+  the count;
+- `tools/live.sh` green with x34;
+- each other golden unchanged;
+- a recorded red: b39 against the library without RN23;
+- a phase review with no open CRITICAL or MAJOR.
+
 ### U0–U4 — the immediate-mode GUI (branch `imgui`, after P16)
 
 Owner decision 2026-09-05: an immediate-mode GUI authored in

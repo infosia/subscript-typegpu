@@ -20,6 +20,9 @@ does not say otherwise. Schemas are `schema.md`.
   `renderPipelineL<L, Vertex, Varyings>` takes a layout class first
   for pipelines with bindings. A second vertex schema for instance
   data is `renderPipelineInstanced<Vertex, Instance, Varyings>`.
+  RN23 adds the fragment result type as the last type argument, for
+  example `renderPipeline<Vertex, Varyings, Vec4f>`. A call that
+  writes no type argument does not change.
 - **RN2 — Kernel signatures.** The vertex kernel is `(v: Vertex,
   ctx: VertexInvocation): Varyings`, with a layout class before `v`
   under `renderPipelineL` and an instance schema after `v` under
@@ -78,7 +81,9 @@ does not say otherwise. Schemas are `schema.md`.
   `@location(n)` per `Vec4f` field) arrives with a library overload
   that types it, in a later phase. Until then every declaration
   types the fragment return as `Vec4f`, and a different return fails
-  subscript's checker.
+  subscript's checker. Rev 1, 2026-12-06: RN23 types the fragment
+  result with a type parameter. A class result is RN23, and any other
+  result that is not `Vec4f` is an RN23 diagnostic.
 
 ## Emission
 
@@ -92,7 +97,8 @@ does not say otherwise. Schemas are `schema.md`.
   `programs/<stem>.<name>.wgsl` (K16).
 - **RN10 — The support module.** `<name>_WGSL`, `<name>_VERTEX_ENTRY`,
   `<name>_FRAGMENT_ENTRY`, `<name>_LAYOUT<g>` as PI8, the RN6 vertex
-  layouts, and `<name>_TARGET_FORMAT: GPUTextureFormat`.
+  layouts, and `<name>_TARGET_FORMAT: GPUTextureFormat`. RN23 adds
+  `<name>_TARGET_FORMATS: GPUTextureFormat[]`.
 
 ## The runtime
 
@@ -110,7 +116,8 @@ does not say otherwise. Schemas are `schema.md`.
   GPUTextureFormat; topology?: GPUPrimitiveTopology =
   "triangle-list"; cullMode?: GPUCullMode = "none"; frontFace?:
   GPUFrontFace = "ccw" }`. The generator reads the literal members
-  it needs (`format`) and the runtime reads the rest.
+  it needs (`format`) and the runtime reads the rest. RN23 adds
+  `targets`, which the generator reads.
 
 ## Programs
 
@@ -238,6 +245,53 @@ does not say otherwise. Schemas are `schema.md`.
   with the host rasterizer and prints `PASS`. Inside the overlap,
   both images hold the color of the nearer triangle.
 
+- **RN23 — More than one color target.** Rev 0, 2026-12-06.
+  Source: a request of 2026-12-06 from a downstream renderer. A
+  G-buffer pass writes two colors or more. RN8 types the fragment
+  result as `Vec4f`, so a fragment writes one color at location 0.
+  1. `lib/typegpu.ts` exports `ColorTargetSpec { format:
+     GPUTextureFormat; blend?: GPUBlendState | null = null }` as a
+     `@Descriptor`. `RenderPipelineSpec` gains `targets?:
+     ColorTargetSpec[] = []`.
+  2. The three declaration functions type the fragment result with a
+     type parameter `F`, the last type parameter. `F` is `Vec4f` or a
+     `@ValueType` class whose fields are all `Vec4f`. subscript at
+     `b7d6e788` rejects a default type argument (S100), so a call
+     site that writes its type arguments writes `F`.
+  3. A `Vec4f` result with an empty `targets` is RN8, with no change.
+  4. A class result is the WGSL output struct. Field `i`, in
+     declaration order, is `@location(i) vec4<f32>`. `targets` holds
+     one entry for each field, in the same order. If `targets` is not
+     empty, `format` equals `targets[0].format`, and the spec has no
+     `blend`. Each target carries its own blend.
+  5. The runtime gives the pipeline one color target for each entry
+     of `targets`, with its format and blend. With an empty `targets`,
+     it gives one target from `format` and `blend`.
+  6. The support module exports `<name>_TARGET_FORMATS:
+     GPUTextureFormat[]`. `<name>_TARGET_FORMAT` stays and is the first
+     entry.
+  7. Diagnostics (RN16): a result that is neither `Vec4f` nor a class,
+     a class with no field, a class with a field outside `Vec4f`, a
+     `targets` length that is not the field count, more than one
+     `targets` entry for a `Vec4f` result, a `format` that is not
+     `targets[0].format`, a spec `blend` with a non-empty `targets`, a
+     non-literal `targets`, a `targets` entry that is not a descriptor
+     literal, and a target format that is not a literal.
+  8. A location that is not 0 for a single output, and a gap between
+     locations, are not in this rule. The pinned
+     `GPUTextureFormat` has no value for an unused target, so a
+     standard pipeline cannot skip a location.
+  Tests: `programs/b39-color-targets.ts` declares a fragment that
+  returns a class with two `Vec4f` fields, renders one triangle into
+  two `rgba8unorm` textures, and prints structure as RN13 states:
+  the pipeline marker, `tri_TARGET_FORMATS` by name, the WGSL line
+  count, and the submit marker, on dev and ship. Noop draws nothing,
+  so b39 reads no pixel. Its WGSL golden shows the output struct. A
+  red fixture for each diagnostic of rule 7.
+  `programs/x34-live-color-targets.ts` draws the same scene on a
+  device and compares each target with the host rasterizer (RN14).
+  Red: b39 fails the checker without rule 2.
+
 ## Rejections
 
 - **RN16 — Each rejection is a named diagnostic with a red fixture.**
@@ -251,6 +305,8 @@ does not say otherwise. Schemas are `schema.md`.
   class that is both a varyings class and a schema. Two cases fail
   subscript's checker first, because the library's declaration
   types them: a fragment return outside `Vec4f` and a kernel
-  signature outside RN2. Their fixtures assert the checker's
+  signature outside RN2. Rev 2, 2026-12-06: with RN23, a fragment
+  return outside `Vec4f` reaches the generator when the call writes
+  no type argument, and RN23 rule 7 names it. Their fixtures assert the checker's
   diagnostic (PI13 Rev 1). A `textureSample` call is a K10 method
   outside the table until P5, and its fixture asserts K10.

@@ -506,16 +506,29 @@ pub(crate) fn support_module(
         out.push('\n');
     }
     for &(pipeline, text) in render_pipelines {
+        let format = pipeline.target_formats.first().ok_or_else(|| {
+            crate::internal(
+                "emit",
+                "render pipeline has no target format",
+                &pipeline.pos,
+            )
+        })?;
+        let formats = pipeline
+            .target_formats
+            .iter()
+            .map(|format| format!("\"{format}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
         out.push_str(&format!(
             "export const {name}_WGSL: string = \"{wgsl}\";\n\
              export const {name}_VERTEX_ENTRY: string = \"{vertex}\";\n\
              export const {name}_FRAGMENT_ENTRY: string = \"{fragment}\";\n\
-             export const {name}_TARGET_FORMAT: GPUTextureFormat = \"{format}\";\n",
+             export const {name}_TARGET_FORMAT: GPUTextureFormat = \"{format}\";\n\
+             export const {name}_TARGET_FORMATS: GPUTextureFormat[] = [{formats}];\n",
             name = pipeline.declaration,
             wgsl = escape_string(text),
             vertex = crate::mapping::ident(&crate::base_name(&pipeline.vertex_entry)),
             fragment = crate::mapping::ident(&crate::base_name(&pipeline.fragment_entry)),
-            format = pipeline.target_format,
         ));
         if let Some(index_format) = &pipeline.index_format {
             out.push_str(&format!(

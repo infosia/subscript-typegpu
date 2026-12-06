@@ -8,4 +8,4 @@ import { Vec2f, Vec4f } from "./typegpu-types";
 class Layout { params: Uniform<Offset>; unused: Storage<Tint>; constructor(params: Uniform<Offset>, unused: Storage<Tint>) { this.params = params; this.unused = unused; } }
 function vert(res: Layout, value: Vertex, ctx: VertexInvocation): Varyings { const offset: Offset = res.params.$; return new Varyings(new Vec4f(value.position.x + offset.value.x, value.position.y + offset.value.y, 0.0, 1.0)); }
 function frag(res: Layout, input: Varyings, ctx: FragmentInvocation): Vec4f { return input.position; }
-const pipeline: RenderPipelineSpec = renderPipelineL<Layout, Vertex, Varyings>(vert, frag, { format: "rgba8unorm" });
+const pipeline: RenderPipelineSpec = renderPipelineL<Layout, Vertex, Varyings, Vec4f>(vert, frag, { format: "rgba8unorm" });

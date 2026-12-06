@@ -818,8 +818,9 @@ fn ui_library_kernels_emit_and_validate_from_imports() {
         "ui-library-test.ts",
         r#"
 import { RenderPipelineSpec, renderPipelineL } from "./typegpu";
+import { Vec4f } from "./typegpu-types";
 import { UiRenderLayout, UiVertex, UiVarying, uiVertex, uiFragment } from "./typegpu-ui";
-const ui: RenderPipelineSpec = renderPipelineL<UiRenderLayout, UiVertex, UiVarying>(uiVertex, uiFragment, { format: "rgba8unorm" });
+const ui: RenderPipelineSpec = renderPipelineL<UiRenderLayout, UiVertex, UiVarying, Vec4f>(uiVertex, uiFragment, { format: "rgba8unorm" });
 "#,
     ));
     let generated = subscript_typegpu_gen::generate(&files)

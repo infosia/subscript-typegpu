@@ -128,7 +128,9 @@ fn inspect_expr(
         ) {
             inspection.pixel_oracle = true;
         }
-        if descriptor_sets(module, expression, "RenderPipelineSpec", "blend") {
+        if descriptor_sets(module, expression, "RenderPipelineSpec", "blend")
+            || descriptor_sets(module, expression, "ColorTargetSpec", "blend")
+        {
             inspection.blend = true;
         }
         if let ExprKind::New { class, args } = &expression.kind {
@@ -414,5 +416,17 @@ fn every_pixel_oracle_color_literal_has_stable_unorm_conversion() {
         failures.is_empty(),
         "pixel color failures:\n{}",
         failures.join("\n")
+    );
+}
+
+#[test]
+fn a_blend_on_the_second_color_target_applies_rn21() {
+    let fixture =
+        repository_root().join("crates/harness/tests/fixtures/pixel-colors/target-blend.ts");
+    let failures = failure(&fixture);
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(
+        failures[0].contains("literal 0.25") && failures[0].ends_with("violates RN21"),
+        "{failures:?}"
     );
 }

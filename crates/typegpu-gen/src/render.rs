@@ -47,6 +47,14 @@ pub(crate) struct Varying {
     pub(crate) flat: bool,
 }
 
+/// The color outputs of a class fragment result, in field order (RN23).
+#[derive(Debug, Clone)]
+pub(crate) struct FragmentOutput {
+    pub(crate) symbol: Symbol,
+    pub(crate) name: String,
+    pub(crate) fields: Vec<String>,
+}
+
 /// One render pipeline declaration (RN1).
 #[derive(Debug, Clone)]
 pub(crate) struct RenderPipeline {
@@ -66,8 +74,10 @@ pub(crate) struct RenderPipeline {
     pub(crate) varyings_symbol: Symbol,
     /// The varyings fields, in declaration order.
     pub(crate) varyings: Vec<Varying>,
-    /// The `GPUTextureFormat` of the color target, from the declaration's spec (RN12).
-    pub(crate) target_format: String,
+    /// A Vec4f result uses the RN8 return attribute directly.
+    pub(crate) fragment_output: Option<FragmentOutput>,
+    /// The effective color formats, in attachment order (RN23).
+    pub(crate) target_formats: Vec<String>,
     /// The `GPUIndexFormat` of an indexed draw, when the spec names one (RN18).
     pub(crate) index_format: Option<String>,
     /// The declaration position.
@@ -395,52 +405,166 @@ fn descriptor_string(
         ));
     };
     match field {
-        Some(Expr {
-            kind: ExprKind::Str(value),
-            ..
-        }) => Ok(value.clone()),
-        Some(Expr {
-            kind: ExprKind::EnumMember { member, .. },
-            ..
-        }) => Ok(member.clone()),
-        Some(Expr {
-            kind: ExprKind::Int(value),
-            ty: Type::StringAlias(alias),
-            pos,
-            ..
-        }) => {
-            let definition = module.string_aliases.get(alias.0).ok_or_else(|| {
-                crate::internal("render::descriptor_string", "missing string alias", pos)
-            })?;
-            let index = if let Some(wire_values) = &definition.wire_values {
-                wire_values
-                    .iter()
-                    .position(|wire| i64::from(*wire) == *value)
-            } else {
-                usize::try_from(*value).ok()
-            };
-            index
-                .and_then(|index| definition.members.get(index))
-                .cloned()
-                .ok_or_else(|| {
-                    diagnostic(
-                        "RN1",
-                        format!("render option `{field_name}` has an unknown enum value"),
-                        pos.clone(),
-                    )
-                })
-        }
+        Some(value) => literal_string(module, value)?.ok_or_else(|| {
+            diagnostic(
+                "RN1",
+                format!("render option `{field_name}` must be a string literal"),
+                value.pos.clone(),
+            )
+        }),
         None if field_name == "format" => Err(generator_diagnostic(
             "library RenderPipelineSpec has no format value",
             expr.pos.clone(),
         )),
         None => Ok(default.to_owned()),
-        Some(value) => Err(diagnostic(
-            "RN1",
-            format!("render option `{field_name}` must be a string literal"),
-            value.pos.clone(),
-        )),
     }
+}
+
+fn literal_string(module: &Module, expr: &Expr) -> Result<Option<String>, Diagnostic> {
+    Ok(match (&expr.kind, &expr.ty) {
+        (ExprKind::Str(value), _) => Some(value.clone()),
+        (ExprKind::EnumMember { member, .. }, _) => Some(member.clone()),
+        (ExprKind::Int(value), Type::StringAlias(alias)) => {
+            let definition = module.string_aliases.get(alias.0).ok_or_else(|| {
+                crate::internal("render::literal_string", "missing string alias", &expr.pos)
+            })?;
+            definition
+                .members
+                .iter()
+                .enumerate()
+                .find(|(index, _)| definition.member_discriminant(*index) == Some(*value))
+                .map(|(_, member)| member.clone())
+        }
+        _ => None,
+    })
+}
+
+fn fragment_output(
+    module: &Module,
+    ty: &Type,
+    pos: &Pos,
+) -> Result<Option<FragmentOutput>, Diagnostic> {
+    if library_named(module, ty, "Vec4f", pos)? {
+        return Ok(None);
+    }
+    let class = value_class(module, ty, pos)?.ok_or_else(|| {
+        diagnostic(
+            "RN23",
+            "fragment result must be Vec4f or a @ValueType class of Vec4f fields",
+            pos.clone(),
+        )
+    })?;
+    let mut fields = Vec::new();
+    for field in &class.fields {
+        if !library_named(module, &field.ty, "Vec4f", &field.pos)? {
+            return Err(diagnostic(
+                "RN23",
+                format!(
+                    "fragment output field `{}.{}` must be Vec4f",
+                    class.name, field.name
+                ),
+                field.pos.clone(),
+            ));
+        }
+        fields.push(field.name.clone());
+    }
+    if fields.is_empty() {
+        return Err(diagnostic(
+            "RN23",
+            "a fragment output class must have at least one Vec4f field",
+            class.pos.clone(),
+        ));
+    }
+    Ok(Some(FragmentOutput {
+        symbol: class.symbol.clone(),
+        name: class.name.clone(),
+        fields,
+    }))
+}
+
+fn target_formats(
+    module: &Module,
+    options: &Expr,
+    output: Option<&FragmentOutput>,
+) -> Result<Vec<String>, Diagnostic> {
+    let format = descriptor_string(module, options, "format", "")?;
+    let targets = crate::descriptor_field(module, options, "targets")?.ok_or_else(|| {
+        generator_diagnostic(
+            "library RenderPipelineSpec lost its targets field",
+            options.pos.clone(),
+        )
+    })?;
+    let entries = match targets {
+        None => &[][..],
+        Some(Expr {
+            kind: ExprKind::ArrayLit(entries),
+            ..
+        }) => entries.as_slice(),
+        Some(value) => {
+            return Err(diagnostic(
+                "RN23",
+                "targets must be an array literal",
+                value.pos.clone(),
+            ))
+        }
+    };
+    match output {
+        Some(output) if output.fields.len() != entries.len() => {
+            return Err(diagnostic(
+                "RN23",
+                format!(
+                    "fragment result `{}` needs one target per field ({} fields, {} targets)",
+                    output.name,
+                    output.fields.len(),
+                    entries.len()
+                ),
+                options.pos.clone(),
+            ));
+        }
+        None if entries.len() > 1 => {
+            return Err(diagnostic(
+                "RN23",
+                "a Vec4f fragment result accepts at most one target",
+                options.pos.clone(),
+            ))
+        }
+        None if entries.is_empty() => return Ok(vec![format]),
+        _ => {}
+    }
+    if let Some(blend) = crate::descriptor_field(module, options, "blend")?.flatten() {
+        return Err(diagnostic(
+            "RN23",
+            "a non-empty targets array cannot use a spec blend",
+            blend.pos.clone(),
+        ));
+    }
+    let mut formats = Vec::new();
+    for entry in entries {
+        let value = crate::descriptor_field(module, entry, "format")?
+            .flatten()
+            .ok_or_else(|| {
+                diagnostic(
+                    "RN23",
+                    "each targets entry must be a descriptor literal",
+                    entry.pos.clone(),
+                )
+            })?;
+        formats.push(literal_string(module, value)?.ok_or_else(|| {
+            diagnostic(
+                "RN23",
+                "each target format must be a literal",
+                value.pos.clone(),
+            )
+        })?);
+    }
+    if formats.first() != Some(&format) {
+        return Err(diagnostic(
+            "RN23",
+            "format must equal targets[0].format",
+            options.pos.clone(),
+        ));
+    }
+    Ok(formats)
 }
 
 /// Reads the `indexFormat` member of a `RenderPipelineSpec` literal (RN18).
@@ -700,7 +824,7 @@ pub(crate) fn discover(module: &Module) -> Result<Vec<RenderPipeline>, Vec<Diagn
             ));
             continue;
         };
-        let (Some(vertex), Some(_fragment)) = (
+        let (Some(vertex), Some(fragment)) = (
             pipeline::function(module, vertex_name),
             pipeline::function(module, fragment_name),
         ) else {
@@ -797,7 +921,14 @@ pub(crate) fn discover(module: &Module) -> Result<Vec<RenderPipeline>, Vec<Diagn
             ));
             continue;
         };
-        let target_format = match descriptor_string(module, options, "format", "") {
+        let fragment_output = match fragment_output(module, &fragment.ret, &fragment.pos) {
+            Ok(value) => value,
+            Err(error) => {
+                diagnostics.push(error);
+                continue;
+            }
+        };
+        let target_formats = match target_formats(module, options, fragment_output.as_ref()) {
             Ok(value) => value,
             Err(error) => {
                 diagnostics.push(error);
@@ -831,7 +962,8 @@ pub(crate) fn discover(module: &Module) -> Result<Vec<RenderPipeline>, Vec<Diagn
             varyings_name,
             varyings_symbol,
             varyings,
-            target_format,
+            fragment_output,
+            target_formats,
             index_format,
             pos: global.pos.clone(),
         };

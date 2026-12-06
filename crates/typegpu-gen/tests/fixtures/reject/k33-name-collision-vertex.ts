@@ -7,4 +7,4 @@ import { Vec2f, Vec4f } from "./typegpu-types";
 function id<T>(value: T): T { return value; }
 function vert(value: id_f32, ctx: VertexInvocation): Varyings { return new Varyings(new Vec4f(value.position.x, value.position.y, 0.0, 1.0)); }
 function frag(input: Varyings, ctx: FragmentInvocation): Vec4f { return new Vec4f(id<f32>(1.0), 0.0, 0.0, 1.0); }
-const pipeline: RenderPipelineSpec = renderPipeline<id_f32, Varyings>(vert, frag, { format: "rgba8unorm" });
+const pipeline: RenderPipelineSpec = renderPipeline<id_f32, Varyings, Vec4f>(vert, frag, { format: "rgba8unorm" });

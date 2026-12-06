@@ -280,7 +280,7 @@ tiers with no GPU. The renderer is the only GPU code.
   `one-minus-src-alpha`, operation `add`, the pair microui's demo
   renderer sets and the host oracle models (RN21). The program
   declares the pipeline, as LB2 states for every module kernel:
-  `renderPipelineL<UiRenderLayout, UiVertex, UiVarying>(uiVertex,
+  `renderPipelineL<UiRenderLayout, UiVertex, UiVarying, Vec4f>(uiVertex,
   uiFragment, { format, indexFormat: "uint16", blend: UI_BLEND })`,
   and the generator emits the program's `.wgsl` golden and facts. The
   renderer reads that spec (UI15) and requires `triangle-list` and

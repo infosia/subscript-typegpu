@@ -1777,7 +1777,7 @@ import { Vec2f, Vec4f } from "./typegpu-types";
 function vert(value: Vertex, ctx: VertexInvocation): Varyings { return new Varyings(new Vec4f(value.position.x, value.position.y, 0.0, 1.0)); }
 @ValueType class Sample { value: Vec4f; constructor(value: Vec4f) { this.value = value; } textureSample(): Vec4f { return this.value; } }
 function frag(input: Varyings, ctx: FragmentInvocation): Vec4f { const sample = new Sample(input.position); return sample.textureSample(); }
-const pipeline: RenderPipelineSpec = renderPipeline<Vertex, Varyings>(vert, frag, { format: "rgba8unorm" });
+const pipeline: RenderPipelineSpec = renderPipeline<Vertex, Varyings, Vec4f>(vert, frag, { format: "rgba8unorm" });
 "#,
     );
     let wgsl = &generated.pipelines[0].1;

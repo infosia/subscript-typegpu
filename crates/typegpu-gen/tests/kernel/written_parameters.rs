@@ -113,7 +113,7 @@ function vert(vertex: Vertex): Varyings {
   return new Varyings(new Vec4f(vertex.xy.x, vertex.xy.y, 0.0, 1.0));
 }
 function frag(input: Varyings): Vec4f { input.position.y = 1.0; return input.position; }
-const pipe: RenderPipelineSpec = renderPipeline<Vertex, Varyings>(vert, frag, { format: "rgba8unorm" });
+const pipe: RenderPipelineSpec = renderPipeline<Vertex, Varyings, Vec4f>(vert, frag, { format: "rgba8unorm" });
 "#,
     );
     let wgsl = &module.pipelines[0].1;

@@ -18,4 +18,4 @@ function frag(input: Varyings, ctx: FragmentInvocation): Vec4f {
   return new Vec4f(left(), right(), 0.0, 1.0).scale(1.0);
 }
 
-const tri: RenderPipelineSpec = renderPipeline<Vertex, Varyings>(vert, frag, { format: "rgba8unorm" });
+const tri: RenderPipelineSpec = renderPipeline<Vertex, Varyings, Vec4f>(vert, frag, { format: "rgba8unorm" });

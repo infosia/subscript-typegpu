@@ -554,13 +554,18 @@ function vert(value: Vertex, ctx: VertexInvocation): Varyings { return new Varyi
 function vertL(res: Layout, value: Vertex, ctx: VertexInvocation): Varyings { return vert(value, ctx); }
 function vertI(value: Vertex, instance: Instance, ctx: VertexInvocation): Varyings { return vert(value, ctx); }
 function frag(input: Varyings, ctx: FragmentInvocation): Vec4f { return input.position; }
-function fragL(res: Layout, input: Varyings, ctx: FragmentInvocation): Vec4f { return input.position; }
+@ValueType class Colors { constructor(public first: Vec4f, public second: Vec4f) {} }
+function fragL(res: Layout, input: Varyings, ctx: FragmentInvocation): Colors { return new Colors(input.position, input.position); }
 export function main(): void {
-  const plain: RenderPipelineSpec = renderPipeline<Vertex, Varyings>(vert, frag, { format: "rgba8unorm" });
-  const layout: RenderPipelineSpec = renderPipelineL<Layout, Vertex, Varyings>(vertL, fragL, { format: "bgra8unorm", topology: "line-list" });
-  const instanced: RenderPipelineSpec = renderPipelineInstanced<Vertex, Instance, Varyings>(vertI, frag, { format: "rgba16float", cullMode: "back", frontFace: "cw" });
+  const plain: RenderPipelineSpec = renderPipeline<Vertex, Varyings, Vec4f>(vert, frag, { format: "rgba8unorm" });
+  const layout: RenderPipelineSpec = renderPipelineL<Layout, Vertex, Varyings, Colors>(vertL, fragL, {
+    format: "bgra8unorm", topology: "line-list",
+    targets: [{ format: "bgra8unorm" }, { format: "rgba16float", blend: { color: {}, alpha: {} } }],
+  });
+  const instanced: RenderPipelineSpec = renderPipelineInstanced<Vertex, Instance, Varyings, Vec4f>(vertI, frag, { format: "rgba16float", cullMode: "back", frontFace: "cw", targets: [{ format: "rgba16float" }] });
   print(`${plain.format},${plain.topology},${plain.cullMode},${plain.frontFace}`);
   print(`${layout.format},${layout.topology}`);
+  print(`${plain.targets.length},${layout.targets[1].format},${layout.targets[1].blend != null},${instanced.targets[0].format}`);
   print(`${instanced.format},${instanced.cullMode},${instanced.frontFace}`);
 }
 "#,
@@ -580,7 +585,7 @@ export function main(): void {
     std::fs::remove_dir(&directory).expect("remove render runtime test directory");
     assert_eq!(
         result.stdout,
-        b"rgba8unorm,triangle-list,none,ccw\nbgra8unorm,line-list\nrgba16float,back,cw\n"
+        b"rgba8unorm,triangle-list,none,ccw\nbgra8unorm,line-list\n0,rgba16float,true,rgba16float\nrgba16float,back,cw\n"
     );
 }
 

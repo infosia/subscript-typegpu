@@ -42,7 +42,7 @@ import { Vec2f, Vec3f, Vec4f } from "./typegpu-types";
 @ValueType class Varyings { position: Vec4f; color: Vec3f; constructor(position: Vec4f, color: Vec3f) { this.position = position; this.color = color; } }
 function vert(value: Vertex, ctx: VertexInvocation): Varyings { return new Varyings(new Vec4f(value.position.x, value.position.y, 0.0, 1.0), value.color); }
 function frag(input: Varyings, ctx: FragmentInvocation): Vec4f { return new Vec4f(input.color.x, input.color.y, input.color.z, 1.0); }
-const tri: RenderPipelineSpec = renderPipeline<Vertex, Varyings>(vert, frag, { format: "rgba8unorm" });
+const tri: RenderPipelineSpec = renderPipeline<Vertex, Varyings, Vec4f>(vert, frag, { format: "rgba8unorm" });
 "#,
     );
     let wgsl = &generated.pipelines[0].1;
@@ -59,6 +59,7 @@ const tri: RenderPipelineSpec = renderPipeline<Vertex, Varyings>(vert, frag, { f
         "tri_VERTEX_ENTRY: string = \"vert\"",
         "tri_FRAGMENT_ENTRY: string = \"frag\"",
         "tri_TARGET_FORMAT: GPUTextureFormat = \"rgba8unorm\"",
+        "tri_TARGET_FORMATS: GPUTextureFormat[] = [\"rgba8unorm\"]",
         "arrayStride: 32",
         "{ format: \"float32x2\", offset: 0, shaderLocation: 0 }",
         "{ format: \"float32x3\", offset: 16, shaderLocation: 1 }",
@@ -86,7 +87,7 @@ function vert(value: Vertex, instance: Instance, ctx: VertexInvocation): Varying
   return new Varyings(new Vec4f(value.position.x + instance.offset.x, value.position.y + instance.offset.y, 0.0, 1.0), new Vec2u(ctx.vertexIndex, ctx.instanceIndex));
 }
 function frag(input: Varyings, ctx: FragmentInvocation): Vec4f { return new Vec4f(input.id.x as f32, input.position.y, 0.0, ctx.frontFacing ? 1.0 : 0.0); }
-const instanced: RenderPipelineSpec = renderPipelineInstanced<Vertex, Instance, Varyings>(vert, frag, { format: "rgba8unorm" });
+const instanced: RenderPipelineSpec = renderPipelineInstanced<Vertex, Instance, Varyings, Vec4f>(vert, frag, { format: "rgba8unorm" });
 "#,
     );
     let wgsl = &generated.pipelines[0].1;
@@ -134,7 +135,7 @@ const vertexShift: f32 = 0.25;
 const fragmentAlpha: PrivateVar<f32> = privateVar<f32>(0.75);
 function vert(value: Vertex, ctx: VertexInvocation): Varyings { return new Varyings(new Vec4f(value.position.x + vertexShift, value.position.y, 0.0, 1.0)); }
 function frag(input: Varyings, ctx: FragmentInvocation): Vec4f { return new Vec4f(1.0, 0.0, 0.0, fragmentAlpha.$); }
-const pipeline: RenderPipelineSpec = renderPipeline<Vertex, Varyings>(vert, frag, { format: "rgba8unorm" });
+const pipeline: RenderPipelineSpec = renderPipeline<Vertex, Varyings, Vec4f>(vert, frag, { format: "rgba8unorm" });
 "#,
     );
     let wgsl = &generated.pipelines[0].1;
@@ -169,7 +170,7 @@ import { Vec2f, Vec4f } from "./typegpu-types";
 class Layout { vertexOnly: Uniform<Offset>; fragmentOnly: Storage<Tint>; both: Storage<Tint>; constructor(vertexOnly: Uniform<Offset>, fragmentOnly: Storage<Tint>, both: Storage<Tint>) { this.vertexOnly = vertexOnly; this.fragmentOnly = fragmentOnly; this.both = both; } }
 function vert(res: Layout, value: Vertex, ctx: VertexInvocation): Varyings { const offset: Offset = res.vertexOnly.$; const shared: Tint = res.both[0]; return new Varyings(new Vec4f(value.position.x + offset.value.x + shared.value.x * 0.0, value.position.y + offset.value.y, 0.0, 1.0)); }
 function frag(res: Layout, input: Varyings, ctx: FragmentInvocation): Vec4f { const tint: Tint = res.fragmentOnly[0]; const shared: Tint = res.both[0]; return tint.value.add(shared.value.scale(0.0)); }
-const shifted: RenderPipelineSpec = renderPipelineL<Layout, Vertex, Varyings>(vert, frag, { format: "rgba8unorm" });
+const shifted: RenderPipelineSpec = renderPipelineL<Layout, Vertex, Varyings, Vec4f>(vert, frag, { format: "rgba8unorm" });
 "#,
     );
     for expected in [
@@ -196,7 +197,7 @@ import { Vec2f, Vec2h, Vec4f } from "./typegpu-types";
 @ValueType class Varyings { position: Vec4f; half: Vec2h; constructor(position: Vec4f, half: Vec2h) { this.position = position; this.half = half; } }
 function vert(value: Vertex, ctx: VertexInvocation): Varyings { return new Varyings(new Vec4f(value.position.x, value.position.y, 0.0, 1.0), value.half); }
 function frag(input: Varyings, ctx: FragmentInvocation): Vec4f { return input.position; }
-const pipeline: RenderPipelineSpec = renderPipeline<Vertex, Varyings>(vert, frag, { format: "rgba8unorm" });
+const pipeline: RenderPipelineSpec = renderPipeline<Vertex, Varyings, Vec4f>(vert, frag, { format: "rgba8unorm" });
 "#,
     );
     assert!(varying_half.pipelines[0].1.starts_with("enable f16;"));
@@ -212,7 +213,7 @@ import { UnusedHalf_SIZE } from "./render-test.typegpu";
 @ValueType class Varyings { position: Vec4f; constructor(position: Vec4f) { this.position = position; } }
 function vert(value: Vertex, ctx: VertexInvocation): Varyings { return new Varyings(new Vec4f(value.position.x, value.position.y, 0.0, 1.0)); }
 function frag(input: Varyings, ctx: FragmentInvocation): Vec4f { return input.position; }
-const pipeline: RenderPipelineSpec = renderPipeline<Vertex, Varyings>(vert, frag, { format: "rgba8unorm" });
+const pipeline: RenderPipelineSpec = renderPipeline<Vertex, Varyings, Vec4f>(vert, frag, { format: "rgba8unorm" });
 "#,
     );
     assert!(!unrelated_half.pipelines[0].1.starts_with("enable f16;"));
@@ -253,7 +254,7 @@ import {{ Vec2f, Vec4f }} from "./typegpu-types";
 @ValueType class Varyings {{ constructor(public position: Vec4f) {{}} }}
 function vert({params}): Varyings {{ return new Varyings(new Vec4f(0.0, 0.0, 0.0, 1.0)); }}
 function frag(): Vec4f {{ return new Vec4f(1.0, 0.0, 0.0, 1.0); }}
-const tri = renderPipelineInstanced<Vertex, Instance, Varyings>(vert, frag, {{ format: "rgba8unorm" }});
+const tri = renderPipelineInstanced<Vertex, Instance, Varyings, Vec4f>(vert, frag, {{ format: "rgba8unorm" }});
 "#
         ));
         let wgsl = &generated.pipelines[0].1;
@@ -284,7 +285,7 @@ class Layout { constructor(public data: Storage<u32>) {} }
 @ValueType class Varyings { constructor(public position: Vec4f) {} }
 function vert(): Varyings { return new Varyings(new Vec4f(0.0, 0.0, 0.0, 1.0)); }
 function frag(): Vec4f { return new Vec4f(1.0, 0.0, 0.0, 1.0); }
-const tri = renderPipelineL<Layout, Vertex, Varyings>(vert, frag, { format: "rgba8unorm" });
+const tri = renderPipelineL<Layout, Vertex, Varyings, Vec4f>(vert, frag, { format: "rgba8unorm" });
 "#,
     );
     let wgsl = &generated.pipelines[0].1;
@@ -348,4 +349,105 @@ fn alias_collision_names_the_source_helper_and_both_modules() {
     let message = subscript_compiler::render_diagnostics(&files, &errors);
     eprintln!("{message}");
     assert!(message.contains("K14: helper `gain` in module `shared/left` collides with a WGSL declaration from module `sub/render` (author)"), "{message}");
+}
+
+#[test]
+fn fragment_target_errors_identify_the_violated_contract() {
+    for case in [
+        "result",
+        "empty",
+        "field",
+        "count",
+        "vec4f",
+        "format",
+        "blend",
+        "nonliteral",
+        "entry",
+        "nonliteral-format",
+    ] {
+        let path = support::root().join(format!(
+            "crates/typegpu-gen/tests/fixtures/reject/rn23-target-{case}.ts"
+        ));
+        let files = support::program_files(&path);
+        let source = &files.last().expect("fixture entry").source;
+        let expected = source
+            .lines()
+            .find_map(|line| line.strip_prefix("// expected-message: "))
+            .expect("fixture message");
+        let errors = subscript_typegpu_gen::generate(&files).expect_err(case);
+        assert_eq!(errors.len(), 1, "{case}: {errors:?}");
+        let message = &errors[0].message;
+        assert!(
+            message.starts_with("RN23:")
+                && message.contains(expected)
+                && message.ends_with("(author)"),
+            "{case}: {message}"
+        );
+    }
+}
+
+#[test]
+fn a_varyings_class_can_also_supply_two_color_outputs() {
+    let generated = generate(
+        r#"
+import { renderPipeline } from "./typegpu";
+import { Vec4f } from "./typegpu-types";
+@ValueType class Vertex { constructor(public point: Vec4f) {} }
+@ValueType class Varyings { constructor(public position: Vec4f, public tint: Vec4f) {} }
+function vert(v: Vertex): Varyings { return new Varyings(v.point, v.point); }
+function colors(v: Varyings): Varyings { return v; }
+function frag(v: Varyings): Varyings {
+  if (v.position.x > 0.0) return colors(v);
+  return colors(v);
+}
+const tri = renderPipeline(vert, frag, {
+  format: "rgba8unorm", targets: [{ format: "rgba8unorm" }, { format: "rgba16float" }],
+});
+"#,
+    );
+    let wgsl = &generated.pipelines[0].1;
+    validate(wgsl);
+    assert!(wgsl.contains("struct _g_ColorResult {\n  @location(0u) position: vec4<f32>,\n  @location(1u) tint: vec4<f32>,\n}"));
+    let fragment = wgsl.split_once("@fragment\n").expect("fragment entry").1;
+    assert!(fragment.contains("fn frag(v: Varyings) -> _g_ColorResult"));
+    assert_eq!(fragment.matches("colors(v)").count(), 2, "{fragment}");
+    for index in 0..2 {
+        let local = format!("_g_colors_{index}");
+        assert!(
+            fragment.contains(&format!("let {local} = colors(v);")),
+            "{fragment}"
+        );
+        assert!(
+            fragment.contains(&format!(
+                "return _g_ColorResult({local}.position, {local}.tint);"
+            )),
+            "{fragment}"
+        );
+    }
+    assert!(generated
+        .support_module
+        .contains("tri_TARGET_FORMATS: GPUTextureFormat[] = [\"rgba8unorm\", \"rgba16float\"]"));
+}
+
+#[test]
+fn a_vertex_schema_can_also_supply_two_color_outputs() {
+    let generated = generate(
+        r#"
+import { renderPipeline } from "./typegpu";
+import { Vec4f } from "./typegpu-types";
+@ValueType class Vertex { constructor(public point: Vec4f, public tint: Vec4f) {} }
+@ValueType class Varyings { constructor(public position: Vec4f, public tint: Vec4f) {} }
+function vert(v: Vertex): Varyings { return new Varyings(v.point, v.tint); }
+function frag(v: Varyings): Vertex { return new Vertex(v.position, v.tint); }
+const tri = renderPipeline(vert, frag, {
+  format: "rgba8unorm", targets: [{ format: "rgba8unorm" }, { format: "rgba16float" }],
+});
+"#,
+    );
+    let wgsl = &generated.pipelines[0].1;
+    validate(wgsl);
+    assert!(wgsl.contains("struct _g_ColorResult {\n  @location(0u) point: vec4<f32>,\n  @location(1u) tint: vec4<f32>,\n}"));
+    assert!(wgsl.contains("fn frag(v: Varyings) -> _g_ColorResult"));
+    assert!(wgsl.contains("let _g_colors_0 = Vertex(v.position, v.tint);"));
+    assert!(wgsl.contains("return _g_ColorResult(_g_colors_0.point, _g_colors_0.tint);"));
 }

@@ -2401,6 +2401,9 @@ struct Emitter<'a> {
     receiver_name: Option<String>,
     /// The builtins the body reads. The entry point declares these parameters and no other (PI4).
     used_builtins: BTreeSet<String>,
+    /// The output fields to copy if the result class also has input attributes.
+    color_result_fields: Option<&'a [String]>,
+    color_result_index: usize,
     /// The counter behind each lowered conditional's placeholder name (K9).
     conditional_index: u32,
     operand_index: usize,
@@ -2482,6 +2485,8 @@ impl<'a> Emitter<'a> {
             written_parameters: BTreeSet::new(),
             receiver_name: None,
             used_builtins: BTreeSet::new(),
+            color_result_fields: None,
+            color_result_index: 0,
             conditional_index: 0,
             operand_index: 0,
             logic_index: 0,
@@ -2526,6 +2531,8 @@ impl<'a> Emitter<'a> {
             written_parameters: BTreeSet::new(),
             receiver_name,
             used_builtins: BTreeSet::new(),
+            color_result_fields: None,
+            color_result_index: 0,
             conditional_index: 0,
             operand_index: 0,
             logic_index: 0,
@@ -4119,7 +4126,19 @@ impl<'a> Emitter<'a> {
                 if let Some(value) = value {
                     let value = self.snippet(value)?;
                     Self::emit_prelude(out, indent, value.eval.prelude);
-                    Self::line(out, indent, &format!("return {};", value.text));
+                    if let Some(fields) = self.color_result_fields {
+                        let local = format!("_g_colors_{}", self.color_result_index);
+                        self.color_result_index += 1;
+                        Self::line(out, indent, &format!("let {local} = {};", value.text));
+                        let args = fields
+                            .iter()
+                            .map(|field| format!("{local}.{}", mapping::ident(field)))
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        Self::line(out, indent, &format!("return {COLOR_RESULT}({args});"));
+                    } else {
+                        Self::line(out, indent, &format!("return {};", value.text));
+                    }
                 } else {
                     Self::line(out, indent, "return;");
                 }
@@ -6322,9 +6341,26 @@ pub(crate) fn referenced_render_schema_classes(
         .iter()
         .map(|buffer| &buffer.symbol)
         .chain(std::iter::once(&pipeline.varyings_symbol))
+        .chain(pipeline.fragment_output.iter().map(|output| &output.symbol))
         .collect::<BTreeSet<_>>();
     out.retain(|symbol| !interface_classes.contains(symbol));
     Ok(out)
+}
+
+// One source class can serve two stage interfaces with different attributes.
+const COLOR_RESULT: &str = "_g_ColorResult";
+
+fn color_result_name(pipeline: &RenderPipeline, output: &crate::render::FragmentOutput) -> String {
+    if pipeline.varyings_symbol == output.symbol
+        || pipeline
+            .vertex_buffers
+            .iter()
+            .any(|buffer| buffer.symbol == output.symbol)
+    {
+        COLOR_RESULT.to_owned()
+    } else {
+        mapping::ident(&output.name)
+    }
 }
 
 /// Emits the vertex input structs and the varyings struct of one render pipeline (RN4, RN7).
@@ -6391,6 +6427,20 @@ fn render_interface_structs(
         ));
     }
     out.push_str("}\n\n");
+    if let Some(output) = &pipeline.fragment_output {
+        out.push_str(&format!(
+            "struct {} {{\n",
+            color_result_name(pipeline, output)
+        ));
+        for (location, field) in output.fields.iter().enumerate() {
+            out.push_str(&format!(
+                "  @location({}) {}: vec4<f32>,\n",
+                crate::wgsl_u32_literal(location as u32),
+                mapping::ident(field)
+            ));
+        }
+        out.push_str("}\n\n");
+    }
     Ok(out)
 }
 
@@ -6508,6 +6558,12 @@ pub(crate) fn emit_render(
         .iter()
         .map(|buffer| buffer.schema.clone())
         .chain(std::iter::once(pipeline.varyings_name.clone()))
+        .chain(
+            pipeline
+                .fragment_output
+                .iter()
+                .map(|output| output.name.clone()),
+        )
         .collect::<Vec<_>>();
     let module_names = module_scope_names(
         module_function_names(
@@ -6544,6 +6600,15 @@ pub(crate) fn emit_render(
         &globals,
         &module_names,
     );
+    let fragment_result = if let Some(output) = &pipeline.fragment_output {
+        let name = color_result_name(pipeline, output);
+        if name == COLOR_RESULT {
+            fragment_emitter.color_result_fields = Some(&output.fields);
+        }
+        name
+    } else {
+        "@location(0u) vec4<f32>".to_owned()
+    };
     // Both bodies are emitted before the module text, because each walk records the builtins its
     // entry point declares (RN3).
     let (mut vertex_parameters, vertex_body) = vertex_emitter.parameters_and_body(
@@ -6665,7 +6730,6 @@ pub(crate) fn emit_render(
             .map(str::to_owned),
     );
     out.push_str("@fragment\n");
-    let fragment_result = "@location(0u) vec4<f32>";
     out.push_str(&format!(
         "fn {}({}) -> {fragment_result} {{\n",
         mapping::ident(&crate::base_name(&pipeline.fragment_entry)),

@@ -495,6 +495,12 @@ fn struct_closure(
         seen.insert(pipeline.varyings_name.as_str());
         seen.extend(
             pipeline
+                .fragment_output
+                .iter()
+                .map(|output| output.name.as_str()),
+        );
+        seen.extend(
+            pipeline
                 .vertex_buffers
                 .iter()
                 .map(|buffer| buffer.schema.as_str()),
@@ -685,6 +691,12 @@ fn generate_checked(entry: &str, module: Module) -> Result<Generated, Vec<Diagno
                 .iter()
                 .map(|pipeline| &pipeline.varyings_symbol),
         )
+        .chain(render_definitions.iter().filter_map(|pipeline| {
+            pipeline
+                .fragment_output
+                .as_ref()
+                .map(|output| &output.symbol)
+        }))
         .collect::<Vec<_>>();
     validate_unique_layouts(&module, &layout_symbols, &other_symbols).map_err(|item| vec![item])?;
     // Every name the emitter writes at module scope. A shell or a raw declaration that repeats one
@@ -730,6 +742,12 @@ fn generate_checked(entry: &str, module: Module) -> Result<Generated, Vec<Diagno
                 .map_err(|item| vec![item])?,
         );
     }
+    generated_names.extend(render_definitions.iter().filter_map(|pipeline| {
+        pipeline
+            .fragment_output
+            .as_ref()
+            .map(|output| output.name.clone())
+    }));
     shell::validate_collisions(&shell_program, &generated_names)?;
     // A varyings class carries `@builtin` and `@location` attributes and never gets a layout, so
     // one class cannot serve as both a varyings class and a schema (RN7).

@@ -9,6 +9,7 @@ import {
   GPUBlendComponent,
   GPUBlendState,
   GPUBuffer,
+  GPUColorTargetState,
   GPUCommandEncoder,
   GPUComputePipeline,
   GPUComputePipelineDescriptor,
@@ -1253,14 +1254,22 @@ export function simulateCompute4<L0, L1, L2, L3>(
   }
 }
 
+/** The format and optional blend state of one fragment output. */
+@Descriptor
+export class ColorTargetSpec {
+  format!: GPUTextureFormat;
+  blend?: GPUBlendState | null = null;
+}
+
 /**
  * The descriptor of a render pipeline declaration.
- * The generator reads `format` and `indexFormat`.
+ * The generator reads `format`, the target formats, and `indexFormat`.
  * The runtime passes `topology`, `cullMode`, `frontFace`, `blend`, and `depthStencil` to the pipeline descriptor.
  */
 @Descriptor
 export class RenderPipelineSpec {
   format!: GPUTextureFormat;
+  targets?: ColorTargetSpec[] = [];
   topology?: GPUPrimitiveTopology = "triangle-list";
   cullMode?: GPUCullMode = "none";
   frontFace?: GPUFrontFace = "ccw";
@@ -1346,11 +1355,12 @@ export class VertexBufferLayoutSpec {
 /**
  * Declares a render pipeline with no bindings, as a module-level `const`.
  * `V` is the vertex schema, and `O` is the varyings class, which needs a `position: Vec4f` field.
+ * The fragment result F is a Vec4f or a value class with one Vec4f field per target.
  * The generator reads both kernels and the literal spec.
  */
-export function renderPipeline<V, O>(
+export function renderPipeline<V, O, F>(
   vertex: (value: V, ctx: VertexInvocation) => O,
-  fragment: (input: O, ctx: FragmentInvocation) => Vec4f,
+  fragment: (input: O, ctx: FragmentInvocation) => F,
   spec: RenderPipelineSpec,
 ): RenderPipelineSpec {
   return {
@@ -1361,6 +1371,7 @@ export function renderPipeline<V, O>(
     indexFormat: spec.indexFormat,
     blend: spec.blend,
     depthStencil: spec.depthStencil,
+    targets: spec.targets,
   };
 }
 
@@ -1369,9 +1380,9 @@ export function renderPipeline<V, O>(
  * The bindings form group 0, and the kernels that reach a binding decide its visibility.
  * A binding no kernel reaches is a diagnostic (RN9).
  */
-export function renderPipelineL<L, V, O>(
+export function renderPipelineL<L, V, O, F>(
   vertex: (res: L, value: V, ctx: VertexInvocation) => O,
-  fragment: (res: L, input: O, ctx: FragmentInvocation) => Vec4f,
+  fragment: (res: L, input: O, ctx: FragmentInvocation) => F,
   spec: RenderPipelineSpec,
 ): RenderPipelineSpec {
   return {
@@ -1382,6 +1393,7 @@ export function renderPipelineL<L, V, O>(
     indexFormat: spec.indexFormat,
     blend: spec.blend,
     depthStencil: spec.depthStencil,
+    targets: spec.targets,
   };
 }
 
@@ -1390,9 +1402,9 @@ export function renderPipelineL<L, V, O>(
  * The instance schema `I` takes slot 1 with the step mode `instance`.
  * Its attribute locations continue after the locations of `V`.
  */
-export function renderPipelineInstanced<V, I, O>(
+export function renderPipelineInstanced<V, I, O, F>(
   vertex: (value: V, instance: I, ctx: VertexInvocation) => O,
-  fragment: (input: O, ctx: FragmentInvocation) => Vec4f,
+  fragment: (input: O, ctx: FragmentInvocation) => F,
   spec: RenderPipelineSpec,
 ): RenderPipelineSpec {
   return {
@@ -1403,6 +1415,7 @@ export function renderPipelineInstanced<V, I, O>(
     indexFormat: spec.indexFormat,
     blend: spec.blend,
     depthStencil: spec.depthStencil,
+    targets: spec.targets,
   };
 }
 
@@ -1894,6 +1907,13 @@ function renderPipelineDescriptor(
   vertexLayouts: GPUVertexBufferLayout[],
   spec: RenderPipelineSpec,
 ): GPURenderPipelineDescriptor {
+  const targets: GPUColorTargetState[] = [];
+  for (const target of spec.targets) {
+    targets.push({ format: target.format, blend: target.blend });
+  }
+  if (targets.length == 0) {
+    targets.push({ format: spec.format, blend: spec.blend });
+  }
   return {
     layout,
     vertex: { module: shader, entryPoint: vertexEntry, buffers: vertexLayouts },
@@ -1906,7 +1926,7 @@ function renderPipelineDescriptor(
     fragment: {
       module: shader,
       entryPoint: fragmentEntry,
-      targets: [{ format: spec.format, blend: spec.blend }],
+      targets,
     },
   };
 }

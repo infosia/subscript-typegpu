@@ -11,7 +11,7 @@ function vertex(value: Vertex, ctx: VertexInvocation): Varyings { return new Var
 function fragment(value: Varyings, ctx: FragmentInvocation): Vec4f { return new Vec4f(1.0, 1.0, 1.0, 1.0); }
 const format: GPUIndexFormat = "uint16";
 
-const rejected: RenderPipelineSpec = renderPipeline<Vertex, Varyings>(vertex, fragment, {
+const rejected: RenderPipelineSpec = renderPipeline<Vertex, Varyings, Vec4f>(vertex, fragment, {
   format: "rgba8unorm",
   indexFormat: format,
 });
