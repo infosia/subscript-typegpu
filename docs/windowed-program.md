@@ -364,12 +364,19 @@ return, before the script creates any resource.
 ### The device arrives borrowed
 
 ```ts program=examples/window-triangle/main.ts
-  const deviceWrapper: GPUHostOwnedDevice = GPUHostOwnedDevice.create(instance, device);
+  const deviceWrapper: GPUDevice = GPUDevice.borrow(instance, device);
 ```
 
-`GPUHostOwnedDevice` is a distinct class from `GPUDevice`. It carries the same
-creation methods and no `destroy`. Its `dispose` releases its cached queue
-reference. The host owns the device.
+A program uses `GPUDevice.borrow` for the host device and can pass the wrapper
+to a library that takes `GPUDevice`. Its `dispose()` releases the cached queue
+reference and keeps the host device alive. Its `destroy()` records a usage
+error. In the triangle's synchronous `init`, `popErrorScopeSync()` returns the
+pipeline validation result. `GPUHostOwnedDevice` gives the same lifetime with
+a separate type.
+
+```ts program=programs/b38-borrowed-device.ts
+  const renderer = new Renderer(GPUDevice.borrow(gpu.instance, handle));
+```
 
 ### The geometry, once
 
@@ -424,7 +431,7 @@ The device lends its cached queue. The script disposes the device wrapper in
     [tri_VERTEX_LAYOUT0],
     tri,
   );
-  const validationError = deviceWrapper.popErrorScope();
+  const validationError = deviceWrapper.popErrorScopeSync();
 ```
 
 Read the argument list against the constants table above. The script passes the
@@ -432,9 +439,9 @@ generated WGSL, the two entry names, an empty bind group layout list, the
 generated vertex layout, and the declaration itself. This pipeline reads no
 binding, so the layout list is empty.
 
-`popErrorScope` returns a value here and awaits nothing. The host-owned form
-polls the future and pumps the event queue until the answer arrives. On a device
-the script owns, the same call is an `await`.
+`popErrorScopeSync()` pumps the instance event loop until the scope result is
+ready. An async caller can use `await device.popErrorScope()`. Both methods
+work on owned and borrowed devices.
 
 ```ts program=examples/window-triangle/main.ts
   if (validationError != null) {
@@ -453,7 +460,7 @@ buffer, and cached queue reference by name.
 ### Module state last
 
 ```ts program=examples/window-triangle/main.ts
-  ownedDevice = deviceWrapper;
+  borrowedDevice = deviceWrapper;
   vertexBuffer = vertices;
   pipeline = createdPipeline;
 }
@@ -464,7 +471,7 @@ never sees a half-built pipeline. The state itself is four module-level
 bindings.
 
 ```ts program=examples/window-triangle/main.ts
-let ownedDevice: GPUHostOwnedDevice | null = null;
+let borrowedDevice: GPUDevice | null = null;
 let pipeline: RenderPipeline | null = null;
 let vertexBuffer: GPUBuffer | null = null;
 let clearIndex: u32 = 0;
@@ -483,7 +490,7 @@ command buffer and returns. It never waits and never loops.
 ### Null instead of an exception
 
 ```ts program=examples/window-triangle/main.ts
-  const activeDevice: GPUHostOwnedDevice | null = ownedDevice;
+  const activeDevice: GPUDevice | null = borrowedDevice;
   const activePipeline: RenderPipeline | null = pipeline;
   const activeVertices: GPUBuffer | null = vertexBuffer;
   if (activeDevice == null) {
@@ -578,8 +585,8 @@ export function shutdown(): void {
   vertexBuffer = null;
   pipeline?.dispose();
   pipeline = null;
-  if (ownedDevice != null) ownedDevice.dispose();
-  ownedDevice = null;
+  if (borrowedDevice != null) borrowedDevice.dispose();
+  borrowedDevice = null;
 }
 ```
 
@@ -705,9 +712,9 @@ sequenceDiagram
 Every callback the facade registers uses the process-events mode and terminates
 inside the facade. No callback unwinds into Rust and none calls back into
 webgpu.h. A future is an integer id, its status is an integer, and the result
-comes out through a take call. That design is the reason a script polls around
-`Context.suspend` instead of receiving a promise, and the reason the host-owned
-`popErrorScope` can return a value.
+comes out through a take call. An async method can suspend between polls with
+`Context.suspend()`. The synchronous `popErrorScopeSync()` method keeps pumping
+the instance event loop until the result arrives.
 
 A failed status drops the future and produces one message that names the step and
 the backend's status constant.
@@ -861,8 +868,9 @@ and goes back in `shutdown`.
 offsets exist as constants before the program starts. A layout mistake is a
 build error.
 
-**`frame` is synchronous.** The host owns the loop and the cadence. An `init`
-export can be `async`, and the host drains it before the first frame.
+**`frame` is synchronous.** The host owns the loop and the cadence. The host
+calls the three-argument `init` synchronously, then drains pending work before
+the first frame.
 
 **The target format is a literal.** The declaration fixes it, and the script
 compares the host's format against the generated constant. A mismatch ends the

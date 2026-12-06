@@ -190,3 +190,55 @@ subscript repository.
   of the defect report, against the API layer without J16, ends with
   a signal. b37 reads `disposed`, so b37 does not type-check without
   J16.
+
+- **J17 — A borrowed `GPUDevice`.** Rev 0, 2026-12-06. Source: a
+  request of 2026-12-06 from a downstream renderer. Its library
+  classes take `GPUDevice`. A window host owns its device, and
+  `GPUHostOwnedDevice` is a different class, so the library cannot
+  take that device. The policy interface `GPUDeviceCreation` is a
+  constraint only, so it is not a field type (S100, measured by the
+  requester at `9376447`).
+  1. `GPUDevice.borrow(instance: SubscriptTypegpuInstance, device:
+     SubscriptTypegpuDevice): GPUDevice` returns a borrowed wrapper.
+     It acquires and caches one queue reference, as the constructor
+     does. The constructor keeps its J13 shape and makes an owned
+     wrapper.
+  2. The first `dispose()` of a borrowed wrapper releases the queue
+     reference and does not release the device. It sets the disposed
+     state of J16. A later `dispose()` calls nothing.
+  3. `destroy()` of a borrowed wrapper calls nothing. It records the
+     usage error `GPUDevice.destroy: GPUDevice is borrowed`. After
+     `dispose()`, the J16 text applies.
+  4. Each other member of a borrowed wrapper is the member of an
+     owned wrapper, the J16 guard included.
+  5. `GPUHostOwnedDevice` stays with no change. A program that gives
+     a host device to a library uses `GPUDevice.borrow`.
+  6. `GPUDevice.popErrorScopeSync(): GPUError | null` pops the error
+     scope and returns its result with no suspension. It pumps the
+     instance event loop until the future completes, as
+     `GPUHostOwnedDevice.popErrorScope` does, and gives the same
+     result. It serves an owned wrapper and a borrowed wrapper, so a
+     synchronous host export such as `init` pops its scope through a
+     `GPUDevice`. The J16 guard applies with the failure value `null`.
+     `popErrorScope` stays `async`. The pump has no limit. If the
+     future never completes, the call does not return, as for
+     `GPUHostOwnedDevice.popErrorScope`. Owner decision 2026-12-06.
+  7. The policy row of `GPUDevice` states the borrowed form and
+     `popErrorScopeSync`. Neither has an IDL counterpart.
+  Tests: `programs/b38-borrowed-device.ts` runs headless under dev and
+  ship. The program requests its own device. A class with a
+  `GPUDevice` field takes `GPUDevice.borrow` of the device handle. The
+  program writes and reads a buffer through the borrowed wrapper,
+  disposes it two times, and calls `destroy()` on a second borrowed
+  wrapper. Then it writes and reads a buffer through the owned
+  wrapper. A use of the disposed borrowed wrapper prints its J16 usage
+  error. The program prints each usage error, and a device error scope
+  around the owned use prints no error. b38 also pops a
+  validation scope with `popErrorScopeSync` on the borrowed wrapper
+  around an invalid buffer creation and prints the error type, then
+  around a valid one and prints `null`. `examples/window-triangle`
+  uses `GPUDevice.borrow` and `popErrorScopeSync`.
+  `tools/window.sh` runs it for 30 frames. Red: the borrowed form
+  does not exist before J17, so b38 fails the checker. A borrowed
+  `dispose()` that releases the device ends b38 with a signal on each
+  tier.

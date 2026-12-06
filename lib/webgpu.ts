@@ -27,7 +27,7 @@
 // - GPU.requestAdapter: the facade exports only subscript_typegpu_instance_request_adapter(instance) and no options-bearing entry point, so this API drops the IDL options argument and polls the facade future explicitly
 // - GPUAdapter.requestDevice: GPUDeviceDescriptor is lowered through the facade's WithDescriptor route and requiredFeatures entries are passed without filtering, so an unsupported feature fails the request rather than being dropped. JavaScript rejects requestDevice with a DOMException on failure, while this API resolves null without an error reason or message
 // - GPUDeviceDescriptor.requiredLimits: WebIDL accepts an open record<DOMString, GPUSize64>, while this API uses a fixed-key GPURequiredLimits descriptor for the 32 fields exposed by the facade (29 u32 and 3 u64), so arbitrary keys, the four compatibility-only limits, and values above u32 for narrowed fields are unavailable. Public zero is reserved for omission and cannot request a real zero-valued limit, lowering u32 omission to WGPU_LIMIT_U32_UNDEFINED and leaving the three u64 fields for the facade's F13 zero-to-undefined rule
-// - GPUDevice.@constructor: JavaScript exposes no GPUDevice constructor. The owning constructor and GPUHostOwnedDevice.create each acquire and cache one queue reference. Both classes implement GPUDeviceCreation and lend their cached queue. GPUHostOwnedDevice.dispose releases only the queue reference. The host owns the device and destroys it.
+// - GPUDevice.@constructor: JavaScript exposes no GPUDevice constructor. The constructor owns the device. GPUDevice.borrow has no IDL counterpart and returns a GPUDevice for a host-owned device. GPUHostOwnedDevice.create gives the same lifetime with a separate type. Each form acquires and caches one queue reference. Disposing either borrowed form releases only that reference. Calling destroy on a borrowed GPUDevice records a usage error. GPUDevice.popErrorScopeSync also has no IDL counterpart. It pumps the instance event loop and returns the scope result synchronously for owned and borrowed devices.
 // - GPUDeviceCreation.@interface: The interface declares shared creation methods, hasFeature, and the borrowed queue accessor. An interface is a type parameter constraint and has no value form.
 // - GPUBuffer.mapAsync: the facade accepts explicit offset and size values and exposes mapping completion as Promise<boolean> while encapsulating future polling
 // - GPUBuffer.getMappedRange: ArrayBuffer and raw pointers are unavailable, so readMappedRange(offset, size) and writeMappedRange(offset, data) require explicit ranges. Failed reads return an empty u8[] indistinguishable from zero-size success
@@ -2232,12 +2232,20 @@ export class GPUDevice implements GPUDeviceCreation {
   private instance: SubscriptTypegpuInstance;
   private device: SubscriptTypegpuDevice;
   private disposedValue: boolean = false;
+  private borrowed: boolean = false;
   queueValue: GPUQueue;
 
   constructor(instance: SubscriptTypegpuInstance, device: SubscriptTypegpuDevice) {
     this.instance = instance;
     this.device = device;
     this.queueValue = new GPUQueue(this.instance, subscript_typegpu_device_get_queue(this.device));
+  }
+
+  /** Borrows a host device and acquires one queue reference. */
+  static borrow(instance: SubscriptTypegpuInstance, device: SubscriptTypegpuDevice): GPUDevice {
+    const wrapper = new GPUDevice(instance, device);
+    wrapper.borrowed = true;
+    return wrapper;
   }
 
   get disposed(): boolean {
@@ -2283,6 +2291,10 @@ export class GPUDevice implements GPUDeviceCreation {
   destroy(): void {
     if (this.disposedValue) {
       recordUsageError("GPUDevice.destroy: GPUDevice is disposed");
+      return;
+    }
+    if (this.borrowed) {
+      recordUsageError("GPUDevice.destroy: GPUDevice is borrowed");
       return;
     }
     subscript_typegpu_device_destroy(this.device);
@@ -2505,6 +2517,29 @@ export class GPUDevice implements GPUDeviceCreation {
     return fromSubscriptTypegpuErrorRecord(record);
   }
 
+  popErrorScopeSync(): GPUError | null {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.popErrorScopeSync: GPUDevice is disposed");
+      return null;
+    }
+    const future: SubscriptTypegpuFutureId = subscript_typegpu_device_pop_error_scope(this.device);
+    let status: i32 = subscript_typegpu_future_status(this.instance, future);
+    while (status == 0) {
+      subscript_typegpu_instance_process_events(this.instance);
+      status = subscript_typegpu_future_status(this.instance, future);
+    }
+    if (status != 1) {
+      subscript_typegpu_future_drop(this.instance, future);
+      return null;
+    }
+    const record: SubscriptTypegpuErrorRecord = new SubscriptTypegpuErrorRecord(SubscriptTypegpuErrorType.SUBSCRIPT_TYPEGPU_ERROR_TYPE_NO_ERROR, "");
+    if (!subscript_typegpu_pop_error_scope_take(this.instance, future, record)) {
+      subscript_typegpu_future_drop(this.instance, future);
+      return null;
+    }
+    return fromSubscriptTypegpuErrorRecord(record);
+  }
+
   nextUncapturedError(): GPUError | null {
     if (this.disposedValue) {
       recordUsageError("GPUDevice.nextUncapturedError: GPUDevice is disposed");
@@ -2528,7 +2563,7 @@ export class GPUDevice implements GPUDeviceCreation {
   dispose(): void {
     if (this.disposedValue) return;
     this.queueValue.dispose();
-    subscript_typegpu_device_release(this.device);
+    if (!this.borrowed) subscript_typegpu_device_release(this.device);
     this.device = nullDevice;
     this.disposedValue = true;
   }

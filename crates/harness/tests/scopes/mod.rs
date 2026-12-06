@@ -105,20 +105,21 @@ fn is_module_factory(module: &Module, symbol: &Symbol) -> bool {
     }), .. }] if is_library_creation(module, factory))
 }
 
+fn is_gpu_device(module: &Module, receiver: &Expr) -> bool {
+    matches!(&receiver.ty, Type::Class(id)
+        if module.classes[id.0].name == "GPUDevice"
+            && registered_library(module, &module.classes[id.0].pos.file) == Some("webgpu.ts"))
+}
+
 fn is_device_creation(module: &Module, receiver: &Expr, name: &str) -> bool {
-    if !matches!(
+    matches!(
         name,
         "createShaderModule"
             | "createComputePipeline"
             | "createComputePipelineAsync"
             | "createRenderPipeline"
             | "createRenderPipelineAsync"
-    ) {
-        return false;
-    }
-    matches!(&receiver.ty, Type::Class(id)
-        if module.classes[id.0].name == "GPUDevice"
-            && registered_library(module, &module.classes[id.0].pos.file) == Some("webgpu.ts"))
+    ) && is_gpu_device(module, receiver)
 }
 
 fn visit_expr(
@@ -155,6 +156,12 @@ fn visit_expr(
                 callee: AsyncCallee::Method { name, .. },
                 ..
             } if name.source_name() == "popErrorScope" => calls.push(ProgramCall::Pop),
+            ExprKind::Call {
+                callee: Callee::Method { name, recv },
+                ..
+            } if name.source_name() == "popErrorScopeSync" && is_gpu_device(module, recv) => {
+                calls.push(ProgramCall::Pop);
+            }
             ExprKind::Call {
                 callee: Callee::Func(name),
                 args: _,

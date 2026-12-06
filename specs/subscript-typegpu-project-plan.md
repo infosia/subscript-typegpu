@@ -1210,6 +1210,22 @@ Exit:
 - the cost of the guard for one draw call, measured and recorded;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P34 — a borrowed `GPUDevice` (after P33)
+
+A downstream renderer takes `GPUDevice` in its library classes. A
+window host owns its device. `api-layer.md` J17 adds
+`GPUDevice.borrow`, whose `dispose()` does not release the device. The
+record is `specs/tracking/p34-borrowed-device.md`.
+
+Exit:
+
+- gate-green, with b38 as the change in the count;
+- `tools/window.sh` green with `examples/window-triangle` for 30
+  frames;
+- each other golden unchanged;
+- a recorded red: b38 against the API layer without J17;
+- a phase review with no open CRITICAL or MAJOR.
+
 ### U0–U4 — the immediate-mode GUI (branch `imgui`, after P16)
 
 Owner decision 2026-09-05: an immediate-mode GUI authored in

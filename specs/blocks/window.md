@@ -45,7 +45,14 @@ script side is the API layer (`api-layer.md`) and the TypeGPU layer.
   Rev 5, 2026-10-30 (P17): its `dispose()` releases only the queue
   reference that `create` cached (api-layer.md Rev 1), and the script
   calls it in `shutdown`. The script disposes no view. A harness test checks the
-  three signatures of the example through the HIR.
+  three signatures of the example through the HIR. Rev 10,
+  2026-12-06 (api-layer.md J17): the script can wrap the device with
+  `GPUDevice.borrow(instance, device)`, and
+  `examples/window-triangle` does so. A borrowed `dispose()` releases
+  only its cached queue reference. A borrowed `destroy()` calls
+  nothing and records a usage error. `popErrorScopeSync` pops the
+  validation scope in `init`. The other examples keep
+  `GPUHostOwnedDevice`.
   Rev 3: four optional entries. When the script exports them, the
   host calls `wheel(deltaX: f32, deltaY: f32): void`,
   `keyDown(key: u32): void`, `keyUp(key: u32): void`, and

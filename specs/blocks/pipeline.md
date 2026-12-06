@@ -280,7 +280,9 @@ this block. Kernels are `kernel.md`. The runtime classes live in
   harness test asserts, through the HIR, that every program with a
   creation call contains one `pushErrorScope("validation")` before
   one `popErrorScope`, and that a program without a creation call
-  contains neither.
+  contains neither. Rev 2, 2026-12-06 (api-layer.md J17 rule 6):
+  `popErrorScopeSync` on a `GPUDevice` counts as the pop. The test
+  examines only the body of `main`.
 
 ## Rejections
 

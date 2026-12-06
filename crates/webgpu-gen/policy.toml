@@ -2144,7 +2144,7 @@ pattern = "dictionary-field"
 [[api.deviations]]
 member = "GPUDevice.@constructor"
 pattern = "host-owned-wrapper"
-reason = "JavaScript exposes no GPUDevice constructor. The owning constructor and GPUHostOwnedDevice.create each acquire and cache one queue reference. Both classes implement GPUDeviceCreation and lend their cached queue. GPUHostOwnedDevice.dispose releases only the queue reference. The host owns the device and destroys it."
+reason = "JavaScript exposes no GPUDevice constructor. The constructor owns the device. GPUDevice.borrow has no IDL counterpart and returns a GPUDevice for a host-owned device. GPUHostOwnedDevice.create gives the same lifetime with a separate type. Each form acquires and caches one queue reference. Disposing either borrowed form releases only that reference. Calling destroy on a borrowed GPUDevice records a usage error. GPUDevice.popErrorScopeSync also has no IDL counterpart. It pumps the instance event loop and returns the scope result synchronously for owned and borrowed devices."
 
 [[api.deviations]]
 member = "GPUDeviceCreation.@interface"

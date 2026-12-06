@@ -34,13 +34,14 @@ fn red(policy: &str, expected: &str) {
     assert_eq!(error, expected);
 }
 
-fn constructor_row() -> &'static str {
-    "[[api.deviations]]\nmember = \"GPUDevice.@constructor\"\npattern = \"host-owned-wrapper\"\nreason = \"JavaScript exposes no GPUDevice constructor. The owning constructor and GPUHostOwnedDevice.create each acquire and cache one queue reference. Both classes implement GPUDeviceCreation and lend their cached queue. GPUHostOwnedDevice.dispose releases only the queue reference. The host owns the device and destroys it.\"\n\n"
-}
-
 #[test]
 fn cached_queue_constructor_requires_an_ownership_deviation() {
-    let policy = repo_file("crates/webgpu-gen/policy.toml").replace(constructor_row(), "");
+    let mut policy = repo_file("crates/webgpu-gen/policy.toml");
+    let start = policy
+        .find("[[api.deviations]]\nmember = \"GPUDevice.@constructor\"")
+        .expect("constructor row");
+    let end = start + policy[start..].find("\n\n").expect("row end") + 2;
+    policy.replace_range(start..end, "");
     red(
         &policy,
         "api policy error (unpoliced): `GPUDevice.@constructor` is reachable from the selected IDL subset but is neither generated, deviation-rowed, nor excluded",
@@ -153,4 +154,75 @@ fn device_wrappers_share_creation_signatures_and_cache_their_queues() {
             assert!(!class.contains("destroy():"));
         }
     }
+}
+
+#[test]
+fn borrowed_device_guards_destroy_and_releases_only_its_queue() {
+    let api = subscript_typegpu_webgpu_gen::generate_api(
+        &gpuweb(),
+        &support::require_base_mirror!(),
+        &repo_file("crates/webgpu-gen/policy.toml"),
+    )
+    .expect("generate borrowed device")
+    .source;
+    let device = api
+        .split_once("export class GPUDevice implements GPUDeviceCreation {")
+        .expect("GPUDevice declaration")
+        .1
+        .split_once("\n}\n")
+        .expect("GPUDevice body")
+        .0;
+    assert!(device.contains(
+        "  static borrow(instance: SubscriptTypegpuInstance, device: SubscriptTypegpuDevice): GPUDevice {
+    const wrapper = new GPUDevice(instance, device);
+    wrapper.borrowed = true;
+    return wrapper;
+  }"
+    ));
+    assert!(device.contains(
+        r#"  popErrorScopeSync(): GPUError | null {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.popErrorScopeSync: GPUDevice is disposed");
+      return null;
+    }
+    const future: SubscriptTypegpuFutureId = subscript_typegpu_device_pop_error_scope(this.device);
+    let status: i32 = subscript_typegpu_future_status(this.instance, future);
+    while (status == 0) {
+      subscript_typegpu_instance_process_events(this.instance);
+      status = subscript_typegpu_future_status(this.instance, future);
+    }
+    if (status != 1) {
+      subscript_typegpu_future_drop(this.instance, future);
+      return null;
+    }
+    const record: SubscriptTypegpuErrorRecord = new SubscriptTypegpuErrorRecord(SubscriptTypegpuErrorType.SUBSCRIPT_TYPEGPU_ERROR_TYPE_NO_ERROR, "");
+    if (!subscript_typegpu_pop_error_scope_take(this.instance, future, record)) {
+      subscript_typegpu_future_drop(this.instance, future);
+      return null;
+    }
+    return fromSubscriptTypegpuErrorRecord(record);
+  }"#
+    ));
+    assert!(device.contains(
+        r#"  destroy(): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.destroy: GPUDevice is disposed");
+      return;
+    }
+    if (this.borrowed) {
+      recordUsageError("GPUDevice.destroy: GPUDevice is borrowed");
+      return;
+    }
+    subscript_typegpu_device_destroy(this.device);
+  }"#
+    ));
+    assert!(device.contains(
+        "  dispose(): void {
+    if (this.disposedValue) return;
+    this.queueValue.dispose();
+    if (!this.borrowed) subscript_typegpu_device_release(this.device);
+    this.device = nullDevice;
+    this.disposedValue = true;
+  }"
+    ));
 }

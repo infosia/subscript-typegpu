@@ -6830,6 +6830,10 @@ fn render_interface_class(
         }
     }
     out.push_str("  private disposedValue: boolean = false;\n");
+    let supports_borrow = interface.host_owned && !host_owned;
+    if supports_borrow {
+        out.push_str("  private borrowed: boolean = false;\n");
+    }
     for method in &interface.methods {
         if let MethodPlan::Attribute {
             name,
@@ -6904,6 +6908,8 @@ fn render_interface_class(
             "  /** Creates a wrapper for a host-owned device. */\n  static create(instance: SubscriptTypegpuInstance, {0}: SubscriptTypegpu{1}): GPUHostOwnedDevice {{\n    return new GPUHostOwnedDevice(instance, {0});\n  }}\n\n",
             interface.raw_field, interface.boundary,
         ));
+    } else if supports_borrow {
+        out.push_str("  /** Borrows a host device and acquires one queue reference. */\n  static borrow(instance: SubscriptTypegpuInstance, device: SubscriptTypegpuDevice): GPUDevice {\n    const wrapper = new GPUDevice(instance, device);\n    wrapper.borrowed = true;\n    return wrapper;\n  }\n\n");
     }
 
     let guard = MethodGuard {
@@ -6989,6 +6995,7 @@ fn render_interface_class(
                 call_args,
                 default_variant.as_ref(),
                 needs,
+                supports_borrow,
             )?,
             MethodPlan::MappedRange { read, write } => {
                 render_mapped_range_methods(out, &guard, interface, read, write)
@@ -7018,20 +7025,28 @@ fn render_interface_class(
                 nullable,
                 conversion,
                 seed_values,
-            } => render_error_scope_pop_method(
-                out,
-                &guard,
-                interface,
-                name,
-                begin,
-                take,
-                record,
-                result_class,
-                *nullable,
-                conversion,
-                seed_values,
-                host_owned,
-            ),
+            } => {
+                let mut render_pop = |method_name: &str, synchronous| {
+                    render_error_scope_pop_method(
+                        out,
+                        &guard,
+                        interface,
+                        method_name,
+                        begin,
+                        take,
+                        record,
+                        result_class,
+                        *nullable,
+                        conversion,
+                        seed_values,
+                        synchronous,
+                    );
+                };
+                render_pop(name, host_owned);
+                if supports_borrow {
+                    render_pop("popErrorScopeSync", true);
+                }
+            }
             MethodPlan::RecordDrain {
                 name,
                 function,
@@ -7086,8 +7101,13 @@ fn render_interface_class(
         out.push_str("    this.queueValue.dispose();\n");
     }
     if !host_owned {
+        out.push_str(if supports_borrow {
+            "    if (!this.borrowed) "
+        } else {
+            "    "
+        });
         out.push_str(&format!(
-            "    subscript_typegpu_{}_release(this.{field});\n",
+            "subscript_typegpu_{}_release(this.{field});\n",
             naming::snake(boundary)
         ));
     }
@@ -7277,8 +7297,7 @@ fn render_typed_read_f32(
 
 /// Renders the error-scope pop method (G2).
 ///
-/// The host-owned form is synchronous, because it holds no suspend point. Both forms construct
-/// the record from its seed values before the take call.
+/// Both forms pump the instance event loop. Only the async form can suspend between pumps.
 #[allow(clippy::too_many_arguments)]
 fn render_error_scope_pop_method(
     out: &mut String,
@@ -7292,10 +7311,10 @@ fn render_error_scope_pop_method(
     nullable: bool,
     conversion: &str,
     seed_values: &[String],
-    host_owned: bool,
+    synchronous: bool,
 ) {
     let result = format!("{result_class}{}", if nullable { " | null" } else { "" });
-    if host_owned {
+    if synchronous {
         out.push_str(&format!("  {name}(): {result} {{\n"));
     } else {
         out.push_str(&format!("  async {name}(): Promise<{result}> {{\n"));
@@ -7309,7 +7328,7 @@ fn render_error_scope_pop_method(
     out.push_str("    while (status == 0) {\n");
     out.push_str("      subscript_typegpu_instance_process_events(this.instance);\n");
     out.push_str("      status = subscript_typegpu_future_status(this.instance, future);\n");
-    if !host_owned {
+    if !synchronous {
         out.push_str("      if (status == 0) {\n");
         out.push_str("        await Context.suspend();\n");
         out.push_str("      }\n");
@@ -7419,6 +7438,7 @@ fn render_operation_method(
     boundary_args: &[String],
     default_variant: Option<&DefaultVariantPlan>,
     needs: &BTreeMap<&str, bool>,
+    supports_borrow: bool,
 ) -> Result<(), ApiPolicyError> {
     out.push_str(&format!(
         "  {name}({}): {return_type} {{\n",
@@ -7429,6 +7449,9 @@ fn render_operation_method(
             .join(", ")
     ));
     guard.emit(out, name, guard_params(params), &guard.failure(return_type));
+    if supports_borrow && name == "destroy" {
+        out.push_str("    if (this.borrowed) {\n      recordUsageError(\"GPUDevice.destroy: GPUDevice is borrowed\");\n      return;\n    }\n");
+    }
     let nullable_descriptors = params
         .iter()
         .filter_map(|parameter| {

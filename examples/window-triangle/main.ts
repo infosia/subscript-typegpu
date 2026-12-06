@@ -15,7 +15,7 @@ import {
 import {
   GPUBuffer,
   GPUBufferUsage,
-  GPUHostOwnedDevice,
+  GPUDevice,
   GPUTextureView,
 } from "./webgpu";
 import {
@@ -61,7 +61,7 @@ const tri: RenderPipelineSpec = renderPipeline(vert, frag, {
 
 // The host calls `init`, `frame`, and `shutdown` at different times, so the handles live
 // at module scope. The script owns the pipeline and the buffer, and the host owns the device.
-let ownedDevice: GPUHostOwnedDevice | null = null;
+let borrowedDevice: GPUDevice | null = null;
 let pipeline: RenderPipeline | null = null;
 let vertexBuffer: GPUBuffer | null = null;
 let clearIndex: u32 = 0;
@@ -79,7 +79,7 @@ export function init(
   }
   // The host owns the device and the instance. The wrapper adds the API-layer surface and
   // disposes neither.
-  const deviceWrapper: GPUHostOwnedDevice = GPUHostOwnedDevice.create(instance, device);
+  const deviceWrapper: GPUDevice = GPUDevice.borrow(instance, device);
   // Three clip-space corners. The example writes them one time, because the geometry never
   // changes.
   const values: FixedArray<Vertex, 3> = [
@@ -102,8 +102,8 @@ export function init(
     0,
     Context.bytesOf<FixedArray<Vertex, 3>>(values),
   );
-  // The scope catches a validation error from the pipeline creation. The host-owned device
-  // pumps the event loop itself, so the error arrives without an await.
+  // The scope catches validation errors from pipeline creation. popErrorScopeSync pumps
+  // the instance event loop until the result is ready.
   deviceWrapper.pushErrorScope("validation");
   const createdPipeline = createRenderPipeline(
     deviceWrapper,
@@ -114,7 +114,7 @@ export function init(
     [tri_VERTEX_LAYOUT0],
     tri,
   );
-  const validationError = deviceWrapper.popErrorScope();
+  const validationError = deviceWrapper.popErrorScopeSync();
   // The script releases its resources and queue reference before it reports the
   // failure and leaves the module state empty.
   if (validationError != null) {
@@ -126,7 +126,7 @@ export function init(
   }
   // The module state takes the handles only after validation passes, so `frame` never sees
   // a half-built pipeline.
-  ownedDevice = deviceWrapper;
+  borrowedDevice = deviceWrapper;
   vertexBuffer = vertices;
   pipeline = createdPipeline;
 }
@@ -142,7 +142,7 @@ export function frame(
 ): void {
   // A failed `init` leaves the module state empty. The layers carry no exceptions, so a null
   // check ends the frame where TypeGPU throws.
-  const activeDevice: GPUHostOwnedDevice | null = ownedDevice;
+  const activeDevice: GPUDevice | null = borrowedDevice;
   const activePipeline: RenderPipeline | null = pipeline;
   const activeVertices: GPUBuffer | null = vertexBuffer;
   if (activeDevice == null) {
@@ -200,6 +200,6 @@ export function shutdown(): void {
   vertexBuffer = null;
   pipeline?.dispose();
   pipeline = null;
-  if (ownedDevice != null) ownedDevice.dispose();
-  ownedDevice = null;
+  if (borrowedDevice != null) borrowedDevice.dispose();
+  borrowedDevice = null;
 }
