@@ -161,6 +161,7 @@ pub(crate) enum DescriptorFieldKind {
     Struct,
     StructPointer,
     Object,
+    U32Array,
     EnumArray,
     StructArray,
     ObjectArray,
@@ -418,7 +419,7 @@ pub(crate) enum ArrayElement {
 }
 
 /// One count-first array operation.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct ArrayOp {
     /// The yml object that owns the method.
     pub receiver: String,
@@ -1253,9 +1254,11 @@ pub(crate) fn build(yml: &Yml, policy: &Policy) -> Result<Plan, PolicyError> {
 
     let tiled = !policy.tiled_exports.is_empty()
         || policy.api.as_ref().is_some_and(|api| {
-            api.deviations
-                .iter()
-                .any(|row| row.pattern == "tiled-discovery")
+            !api.subpass.is_empty()
+                || api
+                    .deviations
+                    .iter()
+                    .any(|row| row.pattern == "tiled-discovery")
         });
     if tiled {
         use crate::patterns::tiled::Query;
@@ -1293,6 +1296,9 @@ pub(crate) fn build(yml: &Yml, policy: &Policy) -> Result<Plan, PolicyError> {
         }
     }
 
+    if tiled {
+        crate::patterns::subpass::extend_records(&mut structs)?;
+    }
     Ok(Plan {
         tiled,
         objects: policy.slice.objects.clone(),

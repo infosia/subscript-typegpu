@@ -269,12 +269,23 @@ pub(crate) fn rust_sync_export(op: &SyncOp, drain_callbacks: bool) -> String {
     let recv_ty = naming::subscript_typegpu_type(&op.receiver);
     // Each argument contributes a null guard, a conversion, or neither. The three strings hold
     // the emitted order: the receiver check, the handle guards, the conversions, then the call.
-    let mut guards = String::new();
+    let (mut guards, function) = if op.receiver == "subpass_render_pass_encoder" {
+        (
+            "    let Some(tiled) = tiled_table() else { return; };\n".to_owned(),
+            format!("(tiled.{})", op.wgpu_fn),
+        )
+    } else {
+        (String::new(), op.wgpu_fn.clone())
+    };
     let mut conversions = String::new();
     let mut arg_values = Vec::new();
     for arg in &op.args {
         let name = naming::camel(arg_name(arg));
         match arg {
+            MethodArg::Enum(..) if op.receiver == "subpass_render_pass_encoder" => {
+                // yawgpu declares its index format as a native unsigned enum.
+                arg_values.push(format!("{name} as u32"));
+            }
             MethodArg::Scalar(..) | MethodArg::Bitflag(..) | MethodArg::Enum(..) => {
                 arg_values.push(name);
             }
@@ -333,7 +344,7 @@ pub(crate) fn rust_sync_export(op: &SyncOp, drain_callbacks: bool) -> String {
             String::new(),
             format!(
                 "    unsafe {{ {}({call_args}) }}\n{}",
-                op.wgpu_fn,
+                function,
                 if drain_callbacks {
                     "    release_deferred_handles();\n"
                 } else {

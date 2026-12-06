@@ -288,3 +288,62 @@ subscript repository.
      reason, because none has an IDL counterpart.
   Tests: b40 and x35 (`facade.md` L16).
 
+- **J20 — Subpasses.** Rev 0, 2026-12-06. Source: `facade.md` L17.
+  The names come from the request and from yawgpu.
+  1. `GPUDevice.createSubpassPassLayout(descriptor:
+     GPUSubpassPassLayoutDescriptor): GPUSubpassPassLayout`. The
+     descriptor is `{ label?, colorAttachments: GPUAttachmentLayout[],
+     depthStencilAttachment?: GPUAttachmentLayout | null, subpasses:
+     GPUSubpassLayout[], dependencies?: GPUSubpassDependency[] }`.
+     `GPUAttachmentLayout` is `{ format, sampleCount?: u32 = 1 }`.
+     `GPUSubpassLayout` is `{ colorAttachmentIndices: u32[],
+     usesDepthStencil?: boolean = false, inputAttachments?:
+     GPUSubpassInputAttachment[] }`, and an input attachment is
+     `{ group, binding, sourceSubpass, sourceAttachment }`, each a
+     `u32`. `GPUSubpassDependency` is `{ srcSubpass, dstSubpass,
+     dependencyType: GPUSubpassDependencyType, byRegion?: boolean =
+     true }`. `GPUSubpassDependencyType` is `"color-to-input" |
+     "depth-to-input" | "color-depth-to-input"`.
+  2. `GPUDevice.createSubpassRenderPipeline(descriptor:
+     GPURenderPipelineDescriptor, passLayout: GPUSubpassPassLayout,
+     subpassIndex: u32): GPURenderPipeline`.
+  3. `GPUCommandEncoder.beginSubpassRenderPass(descriptor:
+     GPUSubpassRenderPassDescriptor): GPUSubpassRenderPassEncoder`.
+     The descriptor is `{ label?, passLayout, extent: GPUExtent3D,
+     colorAttachments: GPUSubpassColorAttachment[],
+     depthStencilAttachment?: GPUSubpassDepthStencilAttachment | null }`.
+     A color attachment is `{ view, resolveTarget?: GPUTextureView |
+     null, loadOp, storeOp, clearValue? }`. A depth-stencil attachment
+     has the members of `GPURenderPassDepthStencilAttachment` that
+     yawgpu declares.
+  4. `GPUSubpassRenderPassEncoder` has `setPipeline`, `setBindGroup`,
+     `setVertexBuffer`, `setIndexBuffer`, `draw`, `drawIndexed`,
+     `setViewport`, `setScissorRect`, `nextSubpass`, and `end`, with
+     the shapes of `GPURenderPassEncoder`.
+  5. `GPUBindGroupLayoutEntry` gains `inputAttachment?:
+     GPUInputAttachmentBindingLayout | null = null`, which is
+     `{ sampleType?: GPUTextureSampleType = "float", multisampled?:
+     boolean = false }`.
+  6. `GPUSubpassPassLayout` and `GPUSubpassRenderPassEncoder` have
+     `dispose()` and the J16 state and guard.
+  7. With no L16 table, each J20 member calls nothing. It records the
+     usage error `<Class>.<member>: the backend has no tiled
+     extension` and returns the J16 failure value.
+  8. Each J20 member and type has a policy row with a reason, because
+     none has an IDL counterpart.
+  Tests: `programs/a07-subpass-api.ts` runs headless under dev and
+  ship with a WGSL text written in the program. It creates a pass
+  layout of two color slots and a depth slot, and two subpass
+  pipelines. A pass draws in subpass 0, calls `nextSubpass`, and draws
+  in subpass 1. It prints `validation=null` for an error scope around
+  the calls. A subpass pass after a copy command in the same encoder
+  prints the error type of the device error. A call on a disposed
+  pass layout and on a disposed encoder prints each J16 usage error.
+  `programs/x36-live-subpass-api.ts` runs the same two subpasses on a
+  device. Subpass 0 writes a constant color to slot 0, subpass 1
+  reads it through an input attachment and writes it to slot 1, and a
+  readback of slot 1 prints the color. Red: a07 fails the checker
+  before J20. Rule 7 has no API-layer test, because the gate library
+  has the L16 table. The facade half of rule 7 is L17 rule 4, and the
+  L17 unit test covers it.
+

@@ -43,7 +43,8 @@ fn c_field_type(field: &DescriptorField) -> Result<String, crate::policy::Policy
                 "struct pointers are emitted specially",
             ))
         }
-        DescriptorFieldKind::EnumArray
+        DescriptorFieldKind::U32Array
+        | DescriptorFieldKind::EnumArray
         | DescriptorFieldKind::StructArray
         | DescriptorFieldKind::ObjectArray => {
             return Err(crate::internal(
@@ -59,7 +60,8 @@ fn c_field_type(field: &DescriptorField) -> Result<String, crate::policy::Policy
 fn is_array(field: &DescriptorField) -> bool {
     matches!(
         field.kind,
-        DescriptorFieldKind::EnumArray
+        DescriptorFieldKind::U32Array
+            | DescriptorFieldKind::EnumArray
             | DescriptorFieldKind::StructArray
             | DescriptorFieldKind::ObjectArray
     )
@@ -84,7 +86,11 @@ pub(crate) fn c_struct(shape: &StructPlan) -> Result<String, crate::policy::Poli
             out.push_str(&format!("    size_t {count};\n"));
             out.push_str(&format!(
                 "    const {}* {name};\n",
-                naming::subscript_typegpu_type(named(field)?),
+                if field.kind == DescriptorFieldKind::U32Array {
+                    "uint32_t".into()
+                } else {
+                    naming::subscript_typegpu_type(named(field)?)
+                },
             ));
         } else if field.kind == DescriptorFieldKind::StructPointer {
             out.push_str(&format!(
@@ -140,14 +146,14 @@ fn rust_field_type(
         DescriptorFieldKind::Bool => if backend { "u32" } else { "bool" }.into(),
         DescriptorFieldKind::Struct => {
             if backend {
-                naming::wgpu_type(named(field)?)
+                super::subpass::native_type(named(field)?)
             } else {
                 naming::subscript_typegpu_type(named(field)?)
             }
         }
         DescriptorFieldKind::StructPointer => {
             let ty = if backend {
-                naming::wgpu_type(named(field)?)
+                super::subpass::native_type(named(field)?)
             } else {
                 naming::subscript_typegpu_type(named(field)?)
             };
@@ -155,15 +161,16 @@ fn rust_field_type(
         }
         DescriptorFieldKind::Object => {
             if backend {
-                naming::wgpu_type(named(field)?)
+                super::subpass::native_type(named(field)?)
             } else {
                 naming::subscript_typegpu_type(named(field)?)
             }
         }
+        DescriptorFieldKind::U32Array => "*const u32".into(),
         DescriptorFieldKind::EnumArray => "*const i32".into(),
         DescriptorFieldKind::StructArray | DescriptorFieldKind::ObjectArray => {
             let ty = if backend {
-                naming::wgpu_type(named(field)?)
+                super::subpass::native_type(named(field)?)
             } else {
                 naming::subscript_typegpu_type(named(field)?)
             };
@@ -194,31 +201,43 @@ pub(crate) fn rust_structs(shape: &StructPlan) -> Result<String, crate::policy::
     } else {
         ""
     };
+    let abi = if shape.wgpu_struct.starts_with("YaWGPU") {
+        "yawgpu"
+    } else {
+        "webgpu.h"
+    };
     let mut out = format!(
-        "/// webgpu.h `{}`.\n#[repr(C)]\n{derive}struct {} {{\n",
+        "/// {abi} `{}`.\n#[repr(C)]\n{derive}struct {} {{\n",
         shape.wgpu_struct, shape.wgpu_struct,
     );
     if shape.extensible {
         out.push_str("    next_in_chain: *mut WGPUChainedStruct,\n");
     }
+    if shape.source == "input_attachment_binding_layout" {
+        out.push_str("    chain: WGPUChainedStruct,\n");
+    }
     for field in &shape.fields {
-        if is_array(field) {
-            out.push_str(&format!(
-                "    {}: usize,\n",
-                field
-                    .backend_count_name
-                    .as_deref()
-                    .ok_or_else(|| crate::internal(
-                        "patterns::descriptor::rust_structs",
-                        "missing backend array count name"
-                    ))?,
-            ));
+        if field.name == "input_attachment" {
+            continue; // Lowered into the entry's chain head.
         }
-        out.push_str(&format!(
+        let member = format!(
             "    {}: {},\n",
             naming::rust_ident(&field.name),
-            rust_field_type(field, true)?,
-        ));
+            rust_field_type(field, true)?
+        );
+        if let Some(count) = &field.backend_count_name {
+            let count = format!("    {count}: usize,\n");
+            // yawgpu's tiled structs put the pointer first. The public ABI always uses B1.
+            if shape.source.starts_with("subpass_") {
+                out.push_str(&member);
+                out.push_str(&count);
+            } else {
+                out.push_str(&count);
+                out.push_str(&member);
+            }
+        } else {
+            out.push_str(&member);
+        }
     }
     out.push_str("}\n\n");
     out.push_str(&format!(
@@ -327,14 +346,14 @@ pub(crate) fn rust_conversion(shape: &StructPlan) -> Result<String, crate::polic
                     let ty = if field.nested_owns_storage {
                         format!("Converted{}", naming::pascal(named(field)?))
                     } else {
-                        naming::wgpu_type(named(field)?)
+                        super::subpass::native_type(named(field)?)
                     };
                     out.push_str(&format!("    _{}: Option<Box<{ty}>>,\n", field.name));
                 }
                 DescriptorFieldKind::StructArray => {
                     if field.nested_owns_storage {
                         out.push_str(&format!(
-                            "    _{}_converted: Vec<Box<Converted{}>>,\n",
+                            "    _{}_converted: Vec<Converted{}>,\n",
                             field.name,
                             naming::pascal(named(field)?),
                         ));
@@ -342,7 +361,7 @@ pub(crate) fn rust_conversion(shape: &StructPlan) -> Result<String, crate::polic
                     out.push_str(&format!(
                         "    _{}: Vec<{}>,\n",
                         field.name,
-                        naming::wgpu_type(named(field)?),
+                        super::subpass::native_type(named(field)?),
                     ));
                 }
                 _ => {}
@@ -372,30 +391,36 @@ pub(crate) fn rust_conversion(shape: &StructPlan) -> Result<String, crate::polic
             }
             DescriptorFieldKind::StructPointer => {
                 out.push_str(&format!(
-                    "    let {name} = if source.{name}.is_null() {{\n        None\n    }} else {{\n        // SAFETY: a non-null struct pointer is readable for this call.\n        Some(Box::new(convert_{element}(unsafe {{ *source.{name} }})))\n    }};\n",
+                    "    let {name} = if source.{name}.is_null(){absent} {{\n        None\n    }} else {{\n        // SAFETY: a non-null struct pointer is readable for this call.\n        Some(Box::new(convert_{element}(unsafe {{ *source.{name} }})))\n    }};\n",
                     element = named(field)?,
+                    absent = if field.name == "input_attachment" { " || tiled_table().is_none()" } else { "" },
                 ));
                 let pointer = if field.nested_owns_storage {
                     "&value.value as *const _"
                 } else {
                     "value.as_ref() as *const _"
                 };
+                let annotation = if field.name == "input_attachment" {
+                    format!(": *const {}", super::subpass::native_type(named(field)?))
+                } else {
+                    String::new()
+                };
                 out.push_str(&format!(
-                    "    let {name}_ptr = {name}.as_ref().map_or(std::ptr::null(), |value| {pointer});\n"
+                    "    let {name}_ptr{annotation} = {name}.as_ref().map_or(std::ptr::null(), |value| {pointer});\n"
                 ));
             }
             DescriptorFieldKind::StructArray => {
                 if field.nested_owns_storage {
                     out.push_str(&format!(
-                        "    let {name}_converted: Vec<Box<Converted{pascal}>> = if source.{name}.is_null() {{\n        Vec::new()\n    }} else {{\n        // SAFETY: the boundary pair promises `count` readable elements.\n        unsafe {{ std::slice::from_raw_parts(source.{name}, source.{name}_count) }}\n            .iter()\n            .copied()\n            .map(|item| Box::new(convert_{element}(item)))\n            .collect()\n    }};\n    let {name}: Vec<{wgpu}> = {name}_converted.iter().map(|item| item.value).collect();\n",
+                        "    let {name}_converted: Vec<Converted{pascal}> = if source.{name}.is_null() {{\n        Vec::new()\n    }} else {{\n        // SAFETY: the boundary pair promises `count` readable elements.\n        unsafe {{ std::slice::from_raw_parts(source.{name}, source.{name}_count) }}\n            .iter()\n            .copied()\n            .map(convert_{element})\n            .collect()\n    }};\n    let {name}: Vec<{wgpu}> = {name}_converted.iter().map(|item| item.value).collect();\n",
                         pascal = naming::pascal(named(field)?),
                         element = named(field)?,
-                        wgpu = naming::wgpu_type(named(field)?),
+                        wgpu = super::subpass::native_type(named(field)?),
                     ));
                 } else {
                     out.push_str(&format!(
                         "    let {name}: Vec<{wgpu}> = if source.{name}.is_null() {{\n        Vec::new()\n    }} else {{\n        // SAFETY: the boundary pair promises `count` readable elements.\n        unsafe {{ std::slice::from_raw_parts(source.{name}, source.{name}_count) }}\n            .iter()\n            .copied()\n            .map(convert_{element})\n            .collect()\n    }};\n",
-                        wgpu = naming::wgpu_type(named(field)?),
+                        wgpu = super::subpass::native_type(named(field)?),
                         element = named(field)?,
                     ));
                 }
@@ -409,7 +434,11 @@ pub(crate) fn rust_conversion(shape: &StructPlan) -> Result<String, crate::polic
     // The literal keeps the yml field order: the chain head first, then each array count
     // directly before its pointer (F12, B1).
     let mut fields = String::new();
-    if shape.extensible {
+    if shape.fields.iter().any(|f| f.name == "input_attachment") {
+        fields.push_str("        next_in_chain: input_attachment_ptr.cast_mut().cast(),\n");
+    } else if shape.source == "input_attachment_binding_layout" {
+        fields.push_str("        chain: WGPUChainedStruct { next: std::ptr::null_mut(), s_type: 0x7000_0010 },\n");
+    } else if shape.extensible {
         fields.push_str("        next_in_chain: std::ptr::null_mut(),\n");
     }
     for field in &shape.fields {
@@ -425,6 +454,9 @@ pub(crate) fn rust_conversion(shape: &StructPlan) -> Result<String, crate::polic
                     ))?,
                 naming::rust_ident(&field.name),
             ));
+        }
+        if field.name == "input_attachment" {
+            continue;
         }
         let value = if matches!(
             field.kind,

@@ -14,6 +14,7 @@ pub(crate) mod label;
 pub(crate) mod map_async;
 pub(crate) mod shader_wgsl;
 pub(crate) mod strings;
+pub(crate) mod subpass;
 pub(crate) mod sync;
 pub(crate) mod tiled;
 pub(crate) mod typed_pair;

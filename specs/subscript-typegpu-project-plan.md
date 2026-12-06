@@ -1259,9 +1259,14 @@ covers a library without the tiled symbols.
   L16, `api-layer.md` J19). Record:
   `specs/tracking/p37-tiled-discovery.md`.
 - **P38** — the API layer: the pass layout, the subpass pipeline, and
-  the subpass encoder, with the J16 guard.
+  the subpass encoder, with the J16 guard (`facade.md` L17,
+  `api-layer.md` J20). Record: `specs/tracking/p38-subpass-api.md`.
 - **P39** — the typed layer: the input attachment resource, the
   output slot location, `createSubpassRenderPipeline`, and the guide.
+
+P38 exit: gate-green with a07 and the L17 unit test, `tools/live.sh`
+green with x36, each other golden unchanged, a recorded red, and a
+phase review with no open CRITICAL or MAJOR.
 
 P37 exit: gate-green with b40 and the L16 unit test, `tools/live.sh`
 green with x35, each other golden unchanged, a recorded red, and a

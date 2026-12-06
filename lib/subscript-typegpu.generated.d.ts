@@ -42,6 +42,7 @@
 // @subscript-c-cenum typedef="SubscriptTypegpuDeviceLostReason" alias="GPUDeviceLostReason"
 // @subscript-c-cenum typedef="SubscriptTypegpuFeatureName" alias="GPUFeatureName"
 // @subscript-c-member aggregate="SubscriptTypegpuTextureDescriptor" member="viewFormats" const=true order=count-first
+// @subscript-c-member aggregate="SubscriptTypegpuBindGroupLayoutEntry" member="inputAttachment" const=true
 // @subscript-c-member aggregate="SubscriptTypegpuBindGroupLayoutDescriptor" member="entries" const=true order=count-first
 // @subscript-c-member aggregate="SubscriptTypegpuBindGroupDescriptor" member="entries" const=true order=count-first
 // @subscript-c-member aggregate="SubscriptTypegpuPipelineLayoutDescriptor" member="bindGroupLayouts" const=true order=count-first
@@ -59,6 +60,14 @@
 // @subscript-c-member aggregate="SubscriptTypegpuRenderPassDescriptor" member="colorAttachments" const=true order=count-first
 // @subscript-c-member aggregate="SubscriptTypegpuRenderPassDescriptor" member="depthStencilAttachment" const=true
 // @subscript-c-member aggregate="SubscriptTypegpuRenderPassDescriptor" member="timestampWrites" const=true
+// @subscript-c-member aggregate="SubscriptTypegpuSubpassLayout" member="colorAttachmentIndices" const=true order=count-first
+// @subscript-c-member aggregate="SubscriptTypegpuSubpassLayout" member="inputAttachments" const=true order=count-first
+// @subscript-c-member aggregate="SubscriptTypegpuSubpassPassLayoutDescriptor" member="colorAttachments" const=true order=count-first
+// @subscript-c-member aggregate="SubscriptTypegpuSubpassPassLayoutDescriptor" member="depthStencilAttachment" const=true
+// @subscript-c-member aggregate="SubscriptTypegpuSubpassPassLayoutDescriptor" member="subpasses" const=true order=count-first
+// @subscript-c-member aggregate="SubscriptTypegpuSubpassPassLayoutDescriptor" member="dependencies" const=true order=count-first
+// @subscript-c-member aggregate="SubscriptTypegpuSubpassRenderPassDescriptor" member="colorAttachments" const=true order=count-first
+// @subscript-c-member aggregate="SubscriptTypegpuSubpassRenderPassDescriptor" member="depthStencilAttachment" const=true
 // @subscript-c-member aggregate="SubscriptTypegpuDeviceDescriptor" member="requiredFeatures" const=true order=count-first
 // @subscript-c-member aggregate="SubscriptTypegpuDeviceDescriptor" member="requiredLimits" const=true
 // @subscript-c-parameter function="subscript_typegpu_adapter_get_limits" parameter="out" const=false
@@ -140,6 +149,10 @@
 // @subscript-c-string-view function="subscript_typegpu_render_bundle_encoder_set_label" parameter="label" aggregate="SubscriptTypegpuStringView"
 // @subscript-c-string-view function="subscript_typegpu_render_bundle_set_label" parameter="label" aggregate="SubscriptTypegpuStringView"
 // @subscript-c-string-view function="subscript_typegpu_query_set_set_label" parameter="label" aggregate="SubscriptTypegpuStringView"
+// @subscript-c-parameter function="subscript_typegpu_device_create_subpass_pass_layout" parameter="descriptor" const=true
+// @subscript-c-parameter function="subscript_typegpu_device_create_subpass_render_pipeline" parameter="descriptor" const=true
+// @subscript-c-parameter function="subscript_typegpu_command_encoder_begin_subpass_render_pass" parameter="descriptor" const=true
+// @subscript-c-scalar-pair function="subscript_typegpu_subpass_render_pass_encoder_set_bind_group" parameter="dynamicOffsets" element="uint32_t" const=true
 // @subscript-c-parameter function="subscript_typegpu_adapter_get_tiled_capabilities" parameter="out" const=false
 
 interface SubscriptTypegpuInstance {
@@ -224,6 +237,14 @@ interface SubscriptTypegpuRenderBundle {
 
 interface SubscriptTypegpuQuerySet {
   readonly __sub_handle_SubscriptTypegpuQuerySet: never;
+}
+
+interface SubscriptTypegpuSubpassPassLayout {
+  readonly __sub_handle_SubscriptTypegpuSubpassPassLayout: never;
+}
+
+interface SubscriptTypegpuSubpassRenderPassEncoder {
+  readonly __sub_handle_SubscriptTypegpuSubpassRenderPassEncoder: never;
 }
 
 declare enum SubscriptTypegpuOptionalBool {
@@ -403,6 +424,12 @@ declare class SubscriptTypegpuStorageTextureBindingLayout {
   constructor(access: GPUStorageTextureAccess, format: GPUTextureFormat, viewDimension: GPUTextureViewDimension);
 }
 
+declare class SubscriptTypegpuInputAttachmentBindingLayout {
+  sampleType: GPUTextureSampleType;
+  multisampled: boolean;
+  constructor(sampleType: GPUTextureSampleType, multisampled: boolean);
+}
+
 declare class SubscriptTypegpuBindGroupLayoutEntry {
   binding: u32;
   visibility: SubscriptTypegpuShaderStage;
@@ -411,7 +438,8 @@ declare class SubscriptTypegpuBindGroupLayoutEntry {
   sampler: SubscriptTypegpuSamplerBindingLayout;
   texture: SubscriptTypegpuTextureBindingLayout;
   storageTexture: SubscriptTypegpuStorageTextureBindingLayout;
-  constructor(binding: u32, visibility: SubscriptTypegpuShaderStage, bindingArraySize: u32, buffer: SubscriptTypegpuBufferBindingLayout, sampler: SubscriptTypegpuSamplerBindingLayout, texture: SubscriptTypegpuTextureBindingLayout, storageTexture: SubscriptTypegpuStorageTextureBindingLayout);
+  inputAttachment: SubscriptTypegpuInputAttachmentBindingLayout | null;
+  constructor(binding: u32, visibility: SubscriptTypegpuShaderStage, bindingArraySize: u32, buffer: SubscriptTypegpuBufferBindingLayout, sampler: SubscriptTypegpuSamplerBindingLayout, texture: SubscriptTypegpuTextureBindingLayout, storageTexture: SubscriptTypegpuStorageTextureBindingLayout, inputAttachment: SubscriptTypegpuInputAttachmentBindingLayout | null);
 }
 
 declare class SubscriptTypegpuBindGroupLayoutDescriptor {
@@ -689,6 +717,73 @@ declare class SubscriptTypegpuRenderBundleDescriptor {
   constructor(label: string);
 }
 
+declare class SubscriptTypegpuAttachmentLayout {
+  format: GPUTextureFormat;
+  sampleCount: u32;
+  constructor(format: GPUTextureFormat, sampleCount: u32);
+}
+
+declare class SubscriptTypegpuSubpassInputAttachment {
+  group: u32;
+  binding: u32;
+  sourceSubpass: u32;
+  sourceAttachment: u32;
+  constructor(group: u32, binding: u32, sourceSubpass: u32, sourceAttachment: u32);
+}
+
+declare class SubscriptTypegpuSubpassDependency {
+  srcSubpass: u32;
+  dstSubpass: u32;
+  dependencyType: u32;
+  byRegion: boolean;
+  constructor(srcSubpass: u32, dstSubpass: u32, dependencyType: u32, byRegion: boolean);
+}
+
+declare class SubscriptTypegpuSubpassLayout {
+  colorAttachmentIndices: u32[];
+  usesDepthStencil: boolean;
+  inputAttachments: SubscriptTypegpuSubpassInputAttachment[];
+  constructor(colorAttachmentIndices: u32[], usesDepthStencil: boolean, inputAttachments: SubscriptTypegpuSubpassInputAttachment[]);
+}
+
+declare class SubscriptTypegpuSubpassPassLayoutDescriptor {
+  label: string;
+  colorAttachments: SubscriptTypegpuAttachmentLayout[];
+  depthStencilAttachment: SubscriptTypegpuAttachmentLayout | null;
+  subpasses: SubscriptTypegpuSubpassLayout[];
+  dependencies: SubscriptTypegpuSubpassDependency[];
+  constructor(label: string, colorAttachments: SubscriptTypegpuAttachmentLayout[], depthStencilAttachment: SubscriptTypegpuAttachmentLayout | null, subpasses: SubscriptTypegpuSubpassLayout[], dependencies: SubscriptTypegpuSubpassDependency[]);
+}
+
+declare class SubscriptTypegpuSubpassColorAttachment {
+  view: SubscriptTypegpuTextureView;
+  resolveTarget: SubscriptTypegpuTextureView | null;
+  loadOp: GPULoadOp;
+  storeOp: GPUStoreOp;
+  clearValue: SubscriptTypegpuColor;
+  constructor(view: SubscriptTypegpuTextureView, resolveTarget: SubscriptTypegpuTextureView | null, loadOp: GPULoadOp, storeOp: GPUStoreOp, clearValue: SubscriptTypegpuColor);
+}
+
+declare class SubscriptTypegpuSubpassDepthStencilAttachment {
+  view: SubscriptTypegpuTextureView;
+  depthLoadOp: GPULoadOp;
+  depthStoreOp: GPUStoreOp;
+  depthClearValue: f32;
+  stencilLoadOp: GPULoadOp;
+  stencilStoreOp: GPUStoreOp;
+  stencilClearValue: u32;
+  constructor(view: SubscriptTypegpuTextureView, depthLoadOp: GPULoadOp, depthStoreOp: GPUStoreOp, depthClearValue: f32, stencilLoadOp: GPULoadOp, stencilStoreOp: GPUStoreOp, stencilClearValue: u32);
+}
+
+declare class SubscriptTypegpuSubpassRenderPassDescriptor {
+  label: string;
+  passLayout: SubscriptTypegpuSubpassPassLayout;
+  extent: SubscriptTypegpuExtent3D;
+  colorAttachments: SubscriptTypegpuSubpassColorAttachment[];
+  depthStencilAttachment: SubscriptTypegpuSubpassDepthStencilAttachment | null;
+  constructor(label: string, passLayout: SubscriptTypegpuSubpassPassLayout, extent: SubscriptTypegpuExtent3D, colorAttachments: SubscriptTypegpuSubpassColorAttachment[], depthStencilAttachment: SubscriptTypegpuSubpassDepthStencilAttachment | null);
+}
+
 declare class SubscriptTypegpuTiledCapabilities {
   maxSubpasses: u32;
   maxSubpassColorAttachments: u32;
@@ -890,6 +985,23 @@ declare function subscript_typegpu_device_null(): SubscriptTypegpuDevice;
 declare function subscript_typegpu_device_release(device: SubscriptTypegpuDevice): void;
 declare function subscript_typegpu_adapter_null(): SubscriptTypegpuAdapter;
 declare function subscript_typegpu_adapter_release(adapter: SubscriptTypegpuAdapter): void;
+declare function subscript_typegpu_device_create_subpass_pass_layout(device: SubscriptTypegpuDevice, descriptor: SubscriptTypegpuSubpassPassLayoutDescriptor | null): SubscriptTypegpuSubpassPassLayout;
+declare function subscript_typegpu_device_create_subpass_render_pipeline(device: SubscriptTypegpuDevice, descriptor: SubscriptTypegpuRenderPipelineDescriptor | null, passLayout: SubscriptTypegpuSubpassPassLayout, subpassIndex: u32): SubscriptTypegpuRenderPipeline;
+declare function subscript_typegpu_command_encoder_begin_subpass_render_pass(commandEncoder: SubscriptTypegpuCommandEncoder, descriptor: SubscriptTypegpuSubpassRenderPassDescriptor | null): SubscriptTypegpuSubpassRenderPassEncoder;
+declare function subscript_typegpu_subpass_render_pass_encoder_set_pipeline(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, pipeline: SubscriptTypegpuRenderPipeline): void;
+declare function subscript_typegpu_subpass_render_pass_encoder_set_bind_group(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, groupIndex: u32, group: SubscriptTypegpuBindGroup | null, dynamicOffsets: u32[]): void;
+declare function subscript_typegpu_subpass_render_pass_encoder_set_vertex_buffer(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, slot: u32, buffer: SubscriptTypegpuBuffer | null, offset: u64, size: u64): void;
+declare function subscript_typegpu_subpass_render_pass_encoder_set_index_buffer(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, buffer: SubscriptTypegpuBuffer, format: GPUIndexFormat, offset: u64, size: u64): void;
+declare function subscript_typegpu_subpass_render_pass_encoder_draw(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, vertexCount: u32, instanceCount: u32, firstVertex: u32, firstInstance: u32): void;
+declare function subscript_typegpu_subpass_render_pass_encoder_draw_indexed(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, indexCount: u32, instanceCount: u32, firstIndex: u32, baseVertex: i32, firstInstance: u32): void;
+declare function subscript_typegpu_subpass_render_pass_encoder_set_viewport(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, x: f32, y: f32, width: f32, height: f32, minDepth: f32, maxDepth: f32): void;
+declare function subscript_typegpu_subpass_render_pass_encoder_set_scissor_rect(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, x: u32, y: u32, width: u32, height: u32): void;
+declare function subscript_typegpu_subpass_render_pass_encoder_next_subpass(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder): void;
+declare function subscript_typegpu_subpass_render_pass_encoder_end(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder): void;
+declare function subscript_typegpu_subpass_pass_layout_null(): SubscriptTypegpuSubpassPassLayout;
+declare function subscript_typegpu_subpass_pass_layout_release(subpassPassLayout: SubscriptTypegpuSubpassPassLayout): void;
+declare function subscript_typegpu_subpass_render_pass_encoder_null(): SubscriptTypegpuSubpassRenderPassEncoder;
+declare function subscript_typegpu_subpass_render_pass_encoder_release(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder): void;
 declare function subscript_typegpu_tiled_available(): i32;
 declare function subscript_typegpu_adapter_has_multi_subpass(adapter: SubscriptTypegpuAdapter): i32;
 declare function subscript_typegpu_device_has_multi_subpass(device: SubscriptTypegpuDevice): i32;

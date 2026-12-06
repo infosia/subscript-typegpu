@@ -1,5 +1,7 @@
 //! API-layer join, J9 validation, and byte-stable source emission.
 
+mod subpass;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -204,6 +206,7 @@ struct RequiredLimitFieldPlan {
 /// `Direct` copies the value. Every other variant carries the names the emitted constructor
 /// needs: a boundary class, a public class, a raw handle field, or the absent-value list.
 enum DescriptorFieldConversion {
+    DependencyType,
     Direct,
     Enum,
     OptionalEnum {
@@ -973,7 +976,7 @@ fn build_plan(
         &classified,
         &enums,
     )?;
-    let descriptors = build_descriptors(
+    let mut descriptors = build_descriptors(
         mirror,
         &policy,
         &ordered_dictionary_members,
@@ -981,6 +984,15 @@ fn build_plan(
         &enums,
         &result_records,
     )?;
+    let subpasses = !policy.subpass.is_empty()
+        || policy
+            .deviations
+            .iter()
+            .any(|r| r.pattern == "tiled-discovery");
+    if subpasses {
+        subpass::validate_policy(&policy)?;
+        subpass::add_descriptors(mirror, &mut descriptors)?;
+    }
     validate_no_migrated_enum_array_reads(mirror, &enums, &descriptors)?;
     let namespaces = build_namespaces(mirror, &policy, &ordered_namespace_members, &classified)?;
     let mut interfaces = build_interfaces(
@@ -992,11 +1004,14 @@ fn build_plan(
         &enums,
         &result_records,
     )?;
+    if subpasses {
+        subpass::add_interfaces(mirror, &mut interfaces)?;
+    }
     compute_instance_needs(&mut interfaces, &policy.singleton_interface);
 
     let pattern_members = policy.generate.len();
-    let override_members = policy.deviations.len();
-    let wrapper_constructs = policy.interfaces.len();
+    let override_members = policy.deviations.len() + policy.subpass.len();
+    let wrapper_constructs = interfaces.len();
     let has_tiled_capabilities = interfaces
         .iter()
         .flat_map(|i| &i.methods)
@@ -2329,6 +2344,9 @@ fn build_descriptors(
                 default: if required { None } else { field_default },
                 conversion,
             });
+        }
+        if name == "GPUBindGroupLayoutEntry" && !policy.subpass.is_empty() {
+            fields.push(subpass::input_field(&boundary_fields)?);
         }
         for field in &boundary_fields {
             if !fields.iter().any(|candidate| candidate.name == field.name)
@@ -4053,6 +4071,33 @@ fn result_record_boundary_seed(
     }
 }
 
+fn validate_handle(mirror: &MirrorModel, boundary: &str) -> Result<(), ApiPolicyError> {
+    let handle = format!("SubscriptTypegpu{boundary}");
+    if !mirror.handles.contains(&handle) {
+        return Err(unknown(&format!("mirror.{handle}")));
+    }
+    let release = format!("subscript_typegpu_{}_release", naming::snake(boundary));
+    if !mirror.functions.contains_key(&release) {
+        return Err(unknown(&format!("mirror.{release}")));
+    }
+    let null_export = format!("subscript_typegpu_{}_null", naming::snake(boundary));
+    let null = mirror
+        .functions
+        .get(&null_export)
+        .ok_or_else(|| unknown(&format!("mirror.{null_export}")))?;
+    validate_parameter_types(null, &[])?;
+    if null.return_type != handle {
+        return Err(ApiPolicyError::Invalid {
+            entry: format!("mirror.{null_export}"),
+            message: format!(
+                "null export returns `{}`, expected `{handle}`",
+                null.return_type
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// Builds one class plan per selected IDL interface.
 ///
 /// The boundary name comes from the interface name, except for the singleton, which the policy
@@ -4080,29 +4125,7 @@ fn build_interfaces(
                 })?
                 .to_owned()
         };
-        let handle = format!("SubscriptTypegpu{boundary}");
-        if !mirror.handles.contains(&handle) {
-            return Err(unknown(&format!("mirror.{handle}")));
-        }
-        let release = format!("subscript_typegpu_{}_release", naming::snake(&boundary));
-        if !mirror.functions.contains_key(&release) {
-            return Err(unknown(&format!("mirror.{release}")));
-        }
-        let null_export = format!("subscript_typegpu_{}_null", naming::snake(&boundary));
-        let null = mirror
-            .functions
-            .get(&null_export)
-            .ok_or_else(|| unknown(&format!("mirror.{null_export}")))?;
-        validate_parameter_types(null, &[])?;
-        if null.return_type != handle {
-            return Err(ApiPolicyError::Invalid {
-                entry: format!("mirror.{null_export}"),
-                message: format!(
-                    "null export returns `{}`, expected `{handle}`",
-                    null.return_type
-                ),
-            });
-        }
+        validate_handle(mirror, &boundary)?;
         let mut methods = Vec::new();
         for member in ordered.get(interface).ok_or_else(|| unknown(interface))? {
             let member_key = member.key();
@@ -5796,6 +5819,9 @@ fn render(plan: &ApiPlan) -> Result<String, ApiPolicyError> {
     for row in &plan.policy.deviations {
         out.push_str(&format!("// - {}: {}\n", row.member, row.reason));
     }
+    for row in &plan.policy.subpass {
+        out.push_str(&format!("// - {}: {}\n", row.name, row.reason));
+    }
     for namespace in &plan.policy.namespaces {
         out.push_str(&format!(
             "// - {namespace}: {}\n",
@@ -5840,6 +5866,9 @@ fn render(plan: &ApiPlan) -> Result<String, ApiPolicyError> {
     }
     if plan.has_tiled_capabilities {
         out.push_str("export type GPUTiledCapabilities = SubscriptTypegpuTiledCapabilities;\n\n");
+    }
+    if !plan.policy.subpass.is_empty() {
+        out.push_str(subpass::DEPENDENCY_TYPE);
     }
     render_record_entries(&mut out, &plan.descriptors)?;
     render_required_limits(&mut out, &plan.descriptors)?;
@@ -6440,6 +6469,7 @@ fn descriptor_field_expression(
 ) -> Result<String, ApiPolicyError> {
     let raw = descriptor_raw_expression(field, descriptor, policy);
     Ok(match &field.conversion {
+        DescriptorFieldConversion::DependencyType => format!("toSubpassDependencyType({raw})"),
         DescriptorFieldConversion::Direct => raw,
         DescriptorFieldConversion::Enum => raw,
         DescriptorFieldConversion::OptionalEnum { public_name, .. } => {
@@ -6723,6 +6753,17 @@ impl MethodGuard<'_> {
             self.checks
                 .render_value(out, ty, value, &member, failure, "    ");
         }
+    }
+
+    fn emit_tiled(&self, out: &mut String, member: &str, failure: &str) {
+        let class = self.class;
+        out.push_str(&format!(
+            r#"    if (subscript_typegpu_tiled_available() == 0) {{
+      recordUsageError("{class}.{member}: the backend has no tiled extension");
+      {failure}
+    }}
+"#
+        ));
     }
 
     fn failure(&self, return_type: &str) -> String {
@@ -7063,6 +7104,12 @@ fn render_interface(
     let field = &interface.raw_field;
     let boundary = &interface.boundary;
     out.push_str("  dispose(): void {\n    if (this.disposedValue) return;\n");
+    if matches!(
+        boundary.as_str(),
+        "SubpassPassLayout" | "SubpassRenderPassEncoder"
+    ) {
+        guard.emit_tiled(out, "dispose", "return;");
+    }
     if interface.supports_borrow {
         out.push_str("    this.queueValue.dispose();\n");
     }
@@ -7442,6 +7489,26 @@ fn render_operation_method(
             .join(", ")
     ));
     guard.emit(out, name, guard_params(params), &guard.failure(return_type));
+    if interface.name == "GPUSubpassRenderPassEncoder"
+        || matches!(
+            name,
+            "createSubpassPassLayout" | "createSubpassRenderPipeline" | "beginSubpassRenderPass"
+        )
+    {
+        guard.emit_tiled(out, name, &guard.failure(return_type));
+    }
+    if name == "createBindGroupLayout" && guard.checks.wrappers.contains_key("GPUSubpassPassLayout")
+    {
+        out.push_str(
+            r#"    for (const entry of descriptor.entries) {
+      if (entry.inputAttachment != null && subscript_typegpu_tiled_available() == 0) {
+        recordUsageError("GPUDevice.createBindGroupLayout: the backend has no tiled extension");
+        return GPUBindGroupLayout.disposedResult();
+      }
+    }
+"#,
+        );
+    }
     if interface.supports_borrow && name == "destroy" {
         out.push_str("    if (this.borrowed) {\n      recordUsageError(\"GPUDevice.destroy: GPUDevice is borrowed\");\n      return;\n    }\n");
     }

@@ -1918,6 +1918,7 @@ fn convert_sampler_descriptor(source: SubscriptTypegpuSamplerDescriptor) -> WGPU
 
 /// webgpu.h `WGPUBufferBindingLayout`.
 #[repr(C)]
+#[derive(Clone, Copy)]
 struct WGPUBufferBindingLayout {
     next_in_chain: *mut WGPUChainedStruct,
     r#type: i32,
@@ -1949,6 +1950,7 @@ fn convert_buffer_binding_layout(source: SubscriptTypegpuBufferBindingLayout) ->
 
 /// webgpu.h `WGPUSamplerBindingLayout`.
 #[repr(C)]
+#[derive(Clone, Copy)]
 struct WGPUSamplerBindingLayout {
     next_in_chain: *mut WGPUChainedStruct,
     r#type: i32,
@@ -1972,6 +1974,7 @@ fn convert_sampler_binding_layout(source: SubscriptTypegpuSamplerBindingLayout) 
 
 /// webgpu.h `WGPUTextureBindingLayout`.
 #[repr(C)]
+#[derive(Clone, Copy)]
 struct WGPUTextureBindingLayout {
     next_in_chain: *mut WGPUChainedStruct,
     sample_type: i32,
@@ -2003,6 +2006,7 @@ fn convert_texture_binding_layout(source: SubscriptTypegpuTextureBindingLayout) 
 
 /// webgpu.h `WGPUStorageTextureBindingLayout`.
 #[repr(C)]
+#[derive(Clone, Copy)]
 struct WGPUStorageTextureBindingLayout {
     next_in_chain: *mut WGPUChainedStruct,
     access: i32,
@@ -2032,8 +2036,36 @@ fn convert_storage_texture_binding_layout(source: SubscriptTypegpuStorageTexture
     }
 }
 
+/// yawgpu `YaWGPUInputAttachmentBindingLayout`.
+#[repr(C)]
+struct YaWGPUInputAttachmentBindingLayout {
+    chain: WGPUChainedStruct,
+    sample_type: i32,
+    multisampled: u32,
+}
+
+/// `subscript-typegpu.h`: chain-free struct.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SubscriptTypegpuInputAttachmentBindingLayout {
+    /// Struct field `sampleType`.
+    pub sample_type: i32,
+    /// Struct field `multisampled`.
+    pub multisampled: bool,
+}
+
+#[allow(dead_code)]
+fn convert_input_attachment_binding_layout(source: SubscriptTypegpuInputAttachmentBindingLayout) -> YaWGPUInputAttachmentBindingLayout {
+    YaWGPUInputAttachmentBindingLayout {
+        chain: WGPUChainedStruct { next: std::ptr::null_mut(), s_type: 0x7000_0010 },
+        sample_type: source.sample_type,
+        multisampled: u32::from(source.multisampled),
+    }
+}
+
 /// webgpu.h `WGPUBindGroupLayoutEntry`.
 #[repr(C)]
+#[derive(Clone, Copy)]
 struct WGPUBindGroupLayoutEntry {
     next_in_chain: *mut WGPUChainedStruct,
     binding: u32,
@@ -2063,12 +2095,26 @@ pub struct SubscriptTypegpuBindGroupLayoutEntry {
     pub texture: SubscriptTypegpuTextureBindingLayout,
     /// Struct field `storageTexture`.
     pub storage_texture: SubscriptTypegpuStorageTextureBindingLayout,
+    /// Struct field `inputAttachment`.
+    pub input_attachment: *const SubscriptTypegpuInputAttachmentBindingLayout,
+}
+
+struct ConvertedBindGroupLayoutEntry {
+    value: WGPUBindGroupLayoutEntry,
+    _input_attachment: Option<Box<YaWGPUInputAttachmentBindingLayout>>,
 }
 
 #[allow(dead_code)]
-fn convert_bind_group_layout_entry(source: SubscriptTypegpuBindGroupLayoutEntry) -> WGPUBindGroupLayoutEntry {
-    WGPUBindGroupLayoutEntry {
-        next_in_chain: std::ptr::null_mut(),
+fn convert_bind_group_layout_entry(source: SubscriptTypegpuBindGroupLayoutEntry) -> ConvertedBindGroupLayoutEntry {
+    let input_attachment = if source.input_attachment.is_null() || tiled_table().is_none() {
+        None
+    } else {
+        // SAFETY: a non-null struct pointer is readable for this call.
+        Some(Box::new(convert_input_attachment_binding_layout(unsafe { *source.input_attachment })))
+    };
+    let input_attachment_ptr: *const YaWGPUInputAttachmentBindingLayout = input_attachment.as_ref().map_or(std::ptr::null(), |value| value.as_ref() as *const _);
+    let value = WGPUBindGroupLayoutEntry {
+        next_in_chain: input_attachment_ptr.cast_mut().cast(),
         binding: source.binding,
         visibility: source.visibility,
         binding_array_size: source.binding_array_size,
@@ -2076,6 +2122,10 @@ fn convert_bind_group_layout_entry(source: SubscriptTypegpuBindGroupLayoutEntry)
         sampler: convert_sampler_binding_layout(source.sampler),
         texture: convert_texture_binding_layout(source.texture),
         storage_texture: convert_storage_texture_binding_layout(source.storage_texture),
+    };
+    ConvertedBindGroupLayoutEntry {
+        value,
+        _input_attachment: input_attachment,
     }
 }
 
@@ -2102,12 +2152,13 @@ pub struct SubscriptTypegpuBindGroupLayoutDescriptor {
 
 struct ConvertedBindGroupLayoutDescriptor {
     value: WGPUBindGroupLayoutDescriptor,
+    _entries_converted: Vec<ConvertedBindGroupLayoutEntry>,
     _entries: Vec<WGPUBindGroupLayoutEntry>,
 }
 
 #[allow(dead_code)]
 fn convert_bind_group_layout_descriptor(source: SubscriptTypegpuBindGroupLayoutDescriptor) -> ConvertedBindGroupLayoutDescriptor {
-    let entries: Vec<WGPUBindGroupLayoutEntry> = if source.entries.is_null() {
+    let entries_converted: Vec<ConvertedBindGroupLayoutEntry> = if source.entries.is_null() {
         Vec::new()
     } else {
         // SAFETY: the boundary pair promises `count` readable elements.
@@ -2117,6 +2168,7 @@ fn convert_bind_group_layout_descriptor(source: SubscriptTypegpuBindGroupLayoutD
             .map(convert_bind_group_layout_entry)
             .collect()
     };
+    let entries: Vec<WGPUBindGroupLayoutEntry> = entries_converted.iter().map(|item| item.value).collect();
     let entries_ptr = if source.entries.is_null() {
         std::ptr::null()
     } else {
@@ -2130,6 +2182,7 @@ fn convert_bind_group_layout_descriptor(source: SubscriptTypegpuBindGroupLayoutD
     };
     ConvertedBindGroupLayoutDescriptor {
         value,
+        _entries_converted: entries_converted,
         _entries: entries,
     }
 }
@@ -2537,7 +2590,7 @@ pub struct SubscriptTypegpuVertexState {
 struct ConvertedVertexState {
     value: WGPUVertexState,
     _constants: Vec<WGPUConstantEntry>,
-    _buffers_converted: Vec<Box<ConvertedVertexBufferLayout>>,
+    _buffers_converted: Vec<ConvertedVertexBufferLayout>,
     _buffers: Vec<WGPUVertexBufferLayout>,
 }
 
@@ -2558,14 +2611,14 @@ fn convert_vertex_state(source: SubscriptTypegpuVertexState) -> ConvertedVertexS
     } else {
         constants.as_ptr()
     };
-    let buffers_converted: Vec<Box<ConvertedVertexBufferLayout>> = if source.buffers.is_null() {
+    let buffers_converted: Vec<ConvertedVertexBufferLayout> = if source.buffers.is_null() {
         Vec::new()
     } else {
         // SAFETY: the boundary pair promises `count` readable elements.
         unsafe { std::slice::from_raw_parts(source.buffers, source.buffers_count) }
             .iter()
             .copied()
-            .map(|item| Box::new(convert_vertex_buffer_layout(item)))
+            .map(convert_vertex_buffer_layout)
             .collect()
     };
     let buffers: Vec<WGPUVertexBufferLayout> = buffers_converted.iter().map(|item| item.value).collect();
@@ -2889,7 +2942,7 @@ pub struct SubscriptTypegpuFragmentState {
 struct ConvertedFragmentState {
     value: WGPUFragmentState,
     _constants: Vec<WGPUConstantEntry>,
-    _targets_converted: Vec<Box<ConvertedColorTargetState>>,
+    _targets_converted: Vec<ConvertedColorTargetState>,
     _targets: Vec<WGPUColorTargetState>,
 }
 
@@ -2910,14 +2963,14 @@ fn convert_fragment_state(source: SubscriptTypegpuFragmentState) -> ConvertedFra
     } else {
         constants.as_ptr()
     };
-    let targets_converted: Vec<Box<ConvertedColorTargetState>> = if source.targets.is_null() {
+    let targets_converted: Vec<ConvertedColorTargetState> = if source.targets.is_null() {
         Vec::new()
     } else {
         // SAFETY: the boundary pair promises `count` readable elements.
         unsafe { std::slice::from_raw_parts(source.targets, source.targets_count) }
             .iter()
             .copied()
-            .map(|item| Box::new(convert_color_target_state(item)))
+            .map(convert_color_target_state)
             .collect()
     };
     let targets: Vec<WGPUColorTargetState> = targets_converted.iter().map(|item| item.value).collect();
@@ -3626,44 +3679,476 @@ fn convert_render_bundle_descriptor(source: SubscriptTypegpuRenderBundleDescript
     }
 }
 
-#[allow(dead_code)] // Discovery requires every entry, including rendering commands.
+/// yawgpu `YaWGPUAttachmentLayout`.
+#[repr(C)]
+struct YaWGPUAttachmentLayout {
+    format: i32,
+    sample_count: u32,
+}
+
+/// `subscript-typegpu.h`: chain-free struct.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SubscriptTypegpuAttachmentLayout {
+    /// Struct field `format`.
+    pub format: i32,
+    /// Struct field `sampleCount`.
+    pub sample_count: u32,
+}
+
+#[allow(dead_code)]
+fn convert_attachment_layout(source: SubscriptTypegpuAttachmentLayout) -> YaWGPUAttachmentLayout {
+    YaWGPUAttachmentLayout {
+        format: source.format,
+        sample_count: source.sample_count,
+    }
+}
+
+/// yawgpu `YaWGPUSubpassInputAttachment`.
+#[repr(C)]
+struct YaWGPUSubpassInputAttachment {
+    group: u32,
+    binding: u32,
+    source_subpass: u32,
+    source_attachment: u32,
+}
+
+/// `subscript-typegpu.h`: chain-free struct.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SubscriptTypegpuSubpassInputAttachment {
+    /// Struct field `group`.
+    pub group: u32,
+    /// Struct field `binding`.
+    pub binding: u32,
+    /// Struct field `sourceSubpass`.
+    pub source_subpass: u32,
+    /// Struct field `sourceAttachment`.
+    pub source_attachment: u32,
+}
+
+#[allow(dead_code)]
+fn convert_subpass_input_attachment(source: SubscriptTypegpuSubpassInputAttachment) -> YaWGPUSubpassInputAttachment {
+    YaWGPUSubpassInputAttachment {
+        group: source.group,
+        binding: source.binding,
+        source_subpass: source.source_subpass,
+        source_attachment: source.source_attachment,
+    }
+}
+
+/// yawgpu `YaWGPUSubpassDependency`.
+#[repr(C)]
+struct YaWGPUSubpassDependency {
+    src_subpass: u32,
+    dst_subpass: u32,
+    dependency_type: u32,
+    by_region: u32,
+}
+
+/// `subscript-typegpu.h`: chain-free struct.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SubscriptTypegpuSubpassDependency {
+    /// Struct field `srcSubpass`.
+    pub src_subpass: u32,
+    /// Struct field `dstSubpass`.
+    pub dst_subpass: u32,
+    /// Struct field `dependencyType`.
+    pub dependency_type: u32,
+    /// Struct field `byRegion`.
+    pub by_region: bool,
+}
+
+#[allow(dead_code)]
+fn convert_subpass_dependency(source: SubscriptTypegpuSubpassDependency) -> YaWGPUSubpassDependency {
+    YaWGPUSubpassDependency {
+        src_subpass: source.src_subpass,
+        dst_subpass: source.dst_subpass,
+        dependency_type: source.dependency_type,
+        by_region: u32::from(source.by_region),
+    }
+}
+
+/// yawgpu `YaWGPUSubpassLayout`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct YaWGPUSubpassLayout {
+    color_attachment_indices: *const u32,
+    color_attachment_index_count: usize,
+    uses_depth_stencil: u32,
+    input_attachments: *const YaWGPUSubpassInputAttachment,
+    input_attachment_count: usize,
+}
+
+/// `subscript-typegpu.h`: chain-free struct.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SubscriptTypegpuSubpassLayout {
+    /// Element count for `colorAttachmentIndices`.
+    pub color_attachment_indices_count: usize,
+    /// Struct field `colorAttachmentIndices`.
+    pub color_attachment_indices: *const u32,
+    /// Struct field `usesDepthStencil`.
+    pub uses_depth_stencil: bool,
+    /// Element count for `inputAttachments`.
+    pub input_attachments_count: usize,
+    /// Struct field `inputAttachments`.
+    pub input_attachments: *const SubscriptTypegpuSubpassInputAttachment,
+}
+
+struct ConvertedSubpassLayout {
+    value: YaWGPUSubpassLayout,
+    _input_attachments: Vec<YaWGPUSubpassInputAttachment>,
+}
+
+#[allow(dead_code)]
+fn convert_subpass_layout(source: SubscriptTypegpuSubpassLayout) -> ConvertedSubpassLayout {
+    let input_attachments: Vec<YaWGPUSubpassInputAttachment> = if source.input_attachments.is_null() {
+        Vec::new()
+    } else {
+        // SAFETY: the boundary pair promises `count` readable elements.
+        unsafe { std::slice::from_raw_parts(source.input_attachments, source.input_attachments_count) }
+            .iter()
+            .copied()
+            .map(convert_subpass_input_attachment)
+            .collect()
+    };
+    let input_attachments_ptr = if source.input_attachments.is_null() {
+        std::ptr::null()
+    } else {
+        input_attachments.as_ptr()
+    };
+    let value = YaWGPUSubpassLayout {
+        color_attachment_index_count: source.color_attachment_indices_count,
+        color_attachment_indices: source.color_attachment_indices,
+        uses_depth_stencil: u32::from(source.uses_depth_stencil),
+        input_attachment_count: source.input_attachments_count,
+        input_attachments: input_attachments_ptr,
+    };
+    ConvertedSubpassLayout {
+        value,
+        _input_attachments: input_attachments,
+    }
+}
+
+/// yawgpu `YaWGPUSubpassPassLayoutDescriptor`.
+#[repr(C)]
+struct YaWGPUSubpassPassLayoutDescriptor {
+    next_in_chain: *mut WGPUChainedStruct,
+    label: WGPUStringView,
+    color_attachments: *const YaWGPUAttachmentLayout,
+    color_attachment_count: usize,
+    depth_stencil_attachment: *const YaWGPUAttachmentLayout,
+    subpasses: *const YaWGPUSubpassLayout,
+    subpass_count: usize,
+    dependencies: *const YaWGPUSubpassDependency,
+    dependency_count: usize,
+}
+
+/// `subscript-typegpu.h`: chain-free struct.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SubscriptTypegpuSubpassPassLayoutDescriptor {
+    /// Struct field `label`.
+    pub label: SubscriptTypegpuStringView,
+    /// Element count for `colorAttachments`.
+    pub color_attachments_count: usize,
+    /// Struct field `colorAttachments`.
+    pub color_attachments: *const SubscriptTypegpuAttachmentLayout,
+    /// Struct field `depthStencilAttachment`.
+    pub depth_stencil_attachment: *const SubscriptTypegpuAttachmentLayout,
+    /// Element count for `subpasses`.
+    pub subpasses_count: usize,
+    /// Struct field `subpasses`.
+    pub subpasses: *const SubscriptTypegpuSubpassLayout,
+    /// Element count for `dependencies`.
+    pub dependencies_count: usize,
+    /// Struct field `dependencies`.
+    pub dependencies: *const SubscriptTypegpuSubpassDependency,
+}
+
+struct ConvertedSubpassPassLayoutDescriptor {
+    value: YaWGPUSubpassPassLayoutDescriptor,
+    _color_attachments: Vec<YaWGPUAttachmentLayout>,
+    _depth_stencil_attachment: Option<Box<YaWGPUAttachmentLayout>>,
+    _subpasses_converted: Vec<ConvertedSubpassLayout>,
+    _subpasses: Vec<YaWGPUSubpassLayout>,
+    _dependencies: Vec<YaWGPUSubpassDependency>,
+}
+
+#[allow(dead_code)]
+fn convert_subpass_pass_layout_descriptor(source: SubscriptTypegpuSubpassPassLayoutDescriptor) -> ConvertedSubpassPassLayoutDescriptor {
+    let color_attachments: Vec<YaWGPUAttachmentLayout> = if source.color_attachments.is_null() {
+        Vec::new()
+    } else {
+        // SAFETY: the boundary pair promises `count` readable elements.
+        unsafe { std::slice::from_raw_parts(source.color_attachments, source.color_attachments_count) }
+            .iter()
+            .copied()
+            .map(convert_attachment_layout)
+            .collect()
+    };
+    let color_attachments_ptr = if source.color_attachments.is_null() {
+        std::ptr::null()
+    } else {
+        color_attachments.as_ptr()
+    };
+    let depth_stencil_attachment = if source.depth_stencil_attachment.is_null() {
+        None
+    } else {
+        // SAFETY: a non-null struct pointer is readable for this call.
+        Some(Box::new(convert_attachment_layout(unsafe { *source.depth_stencil_attachment })))
+    };
+    let depth_stencil_attachment_ptr = depth_stencil_attachment.as_ref().map_or(std::ptr::null(), |value| value.as_ref() as *const _);
+    let subpasses_converted: Vec<ConvertedSubpassLayout> = if source.subpasses.is_null() {
+        Vec::new()
+    } else {
+        // SAFETY: the boundary pair promises `count` readable elements.
+        unsafe { std::slice::from_raw_parts(source.subpasses, source.subpasses_count) }
+            .iter()
+            .copied()
+            .map(convert_subpass_layout)
+            .collect()
+    };
+    let subpasses: Vec<YaWGPUSubpassLayout> = subpasses_converted.iter().map(|item| item.value).collect();
+    let subpasses_ptr = if source.subpasses.is_null() {
+        std::ptr::null()
+    } else {
+        subpasses.as_ptr()
+    };
+    let dependencies: Vec<YaWGPUSubpassDependency> = if source.dependencies.is_null() {
+        Vec::new()
+    } else {
+        // SAFETY: the boundary pair promises `count` readable elements.
+        unsafe { std::slice::from_raw_parts(source.dependencies, source.dependencies_count) }
+            .iter()
+            .copied()
+            .map(convert_subpass_dependency)
+            .collect()
+    };
+    let dependencies_ptr = if source.dependencies.is_null() {
+        std::ptr::null()
+    } else {
+        dependencies.as_ptr()
+    };
+    let value = YaWGPUSubpassPassLayoutDescriptor {
+        next_in_chain: std::ptr::null_mut(),
+        label: wgpu_string_view(source.label),
+        color_attachment_count: source.color_attachments_count,
+        color_attachments: color_attachments_ptr,
+        depth_stencil_attachment: depth_stencil_attachment_ptr,
+        subpass_count: source.subpasses_count,
+        subpasses: subpasses_ptr,
+        dependency_count: source.dependencies_count,
+        dependencies: dependencies_ptr,
+    };
+    ConvertedSubpassPassLayoutDescriptor {
+        value,
+        _color_attachments: color_attachments,
+        _depth_stencil_attachment: depth_stencil_attachment,
+        _subpasses_converted: subpasses_converted,
+        _subpasses: subpasses,
+        _dependencies: dependencies,
+    }
+}
+
+/// yawgpu `YaWGPUSubpassColorAttachment`.
+#[repr(C)]
+struct YaWGPUSubpassColorAttachment {
+    view: WGPUTextureView,
+    resolve_target: WGPUTextureView,
+    load_op: i32,
+    store_op: i32,
+    clear_value: WGPUColor,
+}
+
+/// `subscript-typegpu.h`: chain-free struct.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SubscriptTypegpuSubpassColorAttachment {
+    /// Struct field `view`.
+    pub view: SubscriptTypegpuTextureView,
+    /// Struct field `resolveTarget`.
+    pub resolve_target: SubscriptTypegpuTextureView,
+    /// Struct field `loadOp`.
+    pub load_op: i32,
+    /// Struct field `storeOp`.
+    pub store_op: i32,
+    /// Struct field `clearValue`.
+    pub clear_value: SubscriptTypegpuColor,
+}
+
+#[allow(dead_code)]
+fn convert_subpass_color_attachment(source: SubscriptTypegpuSubpassColorAttachment) -> YaWGPUSubpassColorAttachment {
+    YaWGPUSubpassColorAttachment {
+        view: source.view.cast(),
+        resolve_target: source.resolve_target.cast(),
+        load_op: source.load_op,
+        store_op: source.store_op,
+        clear_value: convert_color(source.clear_value),
+    }
+}
+
+/// yawgpu `YaWGPUSubpassDepthStencilAttachment`.
+#[repr(C)]
+struct YaWGPUSubpassDepthStencilAttachment {
+    view: WGPUTextureView,
+    depth_load_op: i32,
+    depth_store_op: i32,
+    depth_clear_value: f32,
+    stencil_load_op: i32,
+    stencil_store_op: i32,
+    stencil_clear_value: u32,
+}
+
+/// `subscript-typegpu.h`: chain-free struct.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SubscriptTypegpuSubpassDepthStencilAttachment {
+    /// Struct field `view`.
+    pub view: SubscriptTypegpuTextureView,
+    /// Struct field `depthLoadOp`.
+    pub depth_load_op: i32,
+    /// Struct field `depthStoreOp`.
+    pub depth_store_op: i32,
+    /// Struct field `depthClearValue`.
+    pub depth_clear_value: f32,
+    /// Struct field `stencilLoadOp`.
+    pub stencil_load_op: i32,
+    /// Struct field `stencilStoreOp`.
+    pub stencil_store_op: i32,
+    /// Struct field `stencilClearValue`.
+    pub stencil_clear_value: u32,
+}
+
+#[allow(dead_code)]
+fn convert_subpass_depth_stencil_attachment(source: SubscriptTypegpuSubpassDepthStencilAttachment) -> YaWGPUSubpassDepthStencilAttachment {
+    YaWGPUSubpassDepthStencilAttachment {
+        view: source.view.cast(),
+        depth_load_op: source.depth_load_op,
+        depth_store_op: source.depth_store_op,
+        depth_clear_value: source.depth_clear_value,
+        stencil_load_op: source.stencil_load_op,
+        stencil_store_op: source.stencil_store_op,
+        stencil_clear_value: source.stencil_clear_value,
+    }
+}
+
+/// yawgpu `YaWGPUSubpassRenderPassDescriptor`.
+#[repr(C)]
+struct YaWGPUSubpassRenderPassDescriptor {
+    next_in_chain: *mut WGPUChainedStruct,
+    label: WGPUStringView,
+    pass_layout: YaWGPUSubpassPassLayout,
+    extent: WGPUExtent3D,
+    color_attachments: *const YaWGPUSubpassColorAttachment,
+    color_attachment_count: usize,
+    depth_stencil_attachment: *const YaWGPUSubpassDepthStencilAttachment,
+}
+
+/// `subscript-typegpu.h`: chain-free struct.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SubscriptTypegpuSubpassRenderPassDescriptor {
+    /// Struct field `label`.
+    pub label: SubscriptTypegpuStringView,
+    /// Struct field `passLayout`.
+    pub pass_layout: SubscriptTypegpuSubpassPassLayout,
+    /// Struct field `extent`.
+    pub extent: SubscriptTypegpuExtent3D,
+    /// Element count for `colorAttachments`.
+    pub color_attachments_count: usize,
+    /// Struct field `colorAttachments`.
+    pub color_attachments: *const SubscriptTypegpuSubpassColorAttachment,
+    /// Struct field `depthStencilAttachment`.
+    pub depth_stencil_attachment: *const SubscriptTypegpuSubpassDepthStencilAttachment,
+}
+
+struct ConvertedSubpassRenderPassDescriptor {
+    value: YaWGPUSubpassRenderPassDescriptor,
+    _color_attachments: Vec<YaWGPUSubpassColorAttachment>,
+    _depth_stencil_attachment: Option<Box<YaWGPUSubpassDepthStencilAttachment>>,
+}
+
+#[allow(dead_code)]
+fn convert_subpass_render_pass_descriptor(source: SubscriptTypegpuSubpassRenderPassDescriptor) -> ConvertedSubpassRenderPassDescriptor {
+    let color_attachments: Vec<YaWGPUSubpassColorAttachment> = if source.color_attachments.is_null() {
+        Vec::new()
+    } else {
+        // SAFETY: the boundary pair promises `count` readable elements.
+        unsafe { std::slice::from_raw_parts(source.color_attachments, source.color_attachments_count) }
+            .iter()
+            .copied()
+            .map(convert_subpass_color_attachment)
+            .collect()
+    };
+    let color_attachments_ptr = if source.color_attachments.is_null() {
+        std::ptr::null()
+    } else {
+        color_attachments.as_ptr()
+    };
+    let depth_stencil_attachment = if source.depth_stencil_attachment.is_null() {
+        None
+    } else {
+        // SAFETY: a non-null struct pointer is readable for this call.
+        Some(Box::new(convert_subpass_depth_stencil_attachment(unsafe { *source.depth_stencil_attachment })))
+    };
+    let depth_stencil_attachment_ptr = depth_stencil_attachment.as_ref().map_or(std::ptr::null(), |value| value.as_ref() as *const _);
+    let value = YaWGPUSubpassRenderPassDescriptor {
+        next_in_chain: std::ptr::null_mut(),
+        label: wgpu_string_view(source.label),
+        pass_layout: source.pass_layout.cast(),
+        extent: convert_extent_3D(source.extent),
+        color_attachment_count: source.color_attachments_count,
+        color_attachments: color_attachments_ptr,
+        depth_stencil_attachment: depth_stencil_attachment_ptr,
+    };
+    ConvertedSubpassRenderPassDescriptor {
+        value,
+        _color_attachments: color_attachments,
+        _depth_stencil_attachment: depth_stencil_attachment,
+    }
+}
+
+#[allow(dead_code)] // Discovery requires every entry, including both AddRef functions.
 struct TiledTable {
     // SAFETY: signature from yawgpu ffi/tiled.rs.
     yawgpuAdapterGetTiledCapabilities: unsafe extern "C" fn(WGPUAdapter, *mut YaWGPUTiledCapabilities) -> u32,
     // SAFETY: signature from yawgpu ffi/tiled.rs.
-    yawgpuDeviceCreateSubpassPassLayout: unsafe extern "C" fn(WGPUDevice, *const c_void) -> *mut c_void,
+    yawgpuDeviceCreateSubpassPassLayout: unsafe extern "C" fn(WGPUDevice, *const YaWGPUSubpassPassLayoutDescriptor) -> YaWGPUSubpassPassLayout,
     // SAFETY: signature from yawgpu ffi/tiled.rs.
-    yawgpuSubpassPassLayoutAddRef: unsafe extern "C" fn(*mut c_void),
+    yawgpuSubpassPassLayoutAddRef: unsafe extern "C" fn(YaWGPUSubpassPassLayout),
     // SAFETY: signature from yawgpu ffi/tiled.rs.
-    yawgpuSubpassPassLayoutRelease: unsafe extern "C" fn(*mut c_void),
+    yawgpuSubpassPassLayoutRelease: unsafe extern "C" fn(YaWGPUSubpassPassLayout),
     // SAFETY: signature from yawgpu ffi/tiled.rs.
-    yawgpuDeviceCreateSubpassRenderPipeline: unsafe extern "C" fn(WGPUDevice, *const c_void) -> WGPURenderPipeline,
+    yawgpuDeviceCreateSubpassRenderPipeline: unsafe extern "C" fn(WGPUDevice, *const YaWGPUSubpassRenderPipelineDescriptor) -> WGPURenderPipeline,
     // SAFETY: signature from yawgpu ffi/tiled.rs.
-    yawgpuCommandEncoderBeginSubpassRenderPass: unsafe extern "C" fn(WGPUCommandEncoder, *const c_void) -> *mut c_void,
+    yawgpuCommandEncoderBeginSubpassRenderPass: unsafe extern "C" fn(WGPUCommandEncoder, *const YaWGPUSubpassRenderPassDescriptor) -> YaWGPUSubpassRenderPassEncoder,
     // SAFETY: signature from yawgpu ffi/tiled.rs.
-    yawgpuSubpassRenderPassEncoderNextSubpass: unsafe extern "C" fn(*mut c_void),
+    yawgpuSubpassRenderPassEncoderNextSubpass: unsafe extern "C" fn(YaWGPUSubpassRenderPassEncoder),
     // SAFETY: signature from yawgpu ffi/tiled.rs.
-    yawgpuSubpassRenderPassEncoderEnd: unsafe extern "C" fn(*mut c_void),
+    yawgpuSubpassRenderPassEncoderEnd: unsafe extern "C" fn(YaWGPUSubpassRenderPassEncoder),
     // SAFETY: signature from yawgpu ffi/tiled.rs.
-    yawgpuSubpassRenderPassEncoderSetPipeline: unsafe extern "C" fn(*mut c_void, WGPURenderPipeline),
+    yawgpuSubpassRenderPassEncoderSetPipeline: unsafe extern "C" fn(YaWGPUSubpassRenderPassEncoder, WGPURenderPipeline),
     // SAFETY: signature from yawgpu ffi/tiled.rs.
-    yawgpuSubpassRenderPassEncoderSetBindGroup: unsafe extern "C" fn(*mut c_void, u32, WGPUBindGroup, usize, *const u32),
+    yawgpuSubpassRenderPassEncoderSetBindGroup: unsafe extern "C" fn(YaWGPUSubpassRenderPassEncoder, u32, WGPUBindGroup, usize, *const u32),
     // SAFETY: signature from yawgpu ffi/tiled.rs.
-    yawgpuSubpassRenderPassEncoderSetVertexBuffer: unsafe extern "C" fn(*mut c_void, u32, WGPUBuffer, u64, u64),
+    yawgpuSubpassRenderPassEncoderSetVertexBuffer: unsafe extern "C" fn(YaWGPUSubpassRenderPassEncoder, u32, WGPUBuffer, u64, u64),
     // SAFETY: signature from yawgpu ffi/tiled.rs.
-    yawgpuSubpassRenderPassEncoderSetIndexBuffer: unsafe extern "C" fn(*mut c_void, WGPUBuffer, u32, u64, u64),
+    yawgpuSubpassRenderPassEncoderSetIndexBuffer: unsafe extern "C" fn(YaWGPUSubpassRenderPassEncoder, WGPUBuffer, u32, u64, u64),
     // SAFETY: signature from yawgpu ffi/tiled.rs.
-    yawgpuSubpassRenderPassEncoderDraw: unsafe extern "C" fn(*mut c_void, u32, u32, u32, u32),
+    yawgpuSubpassRenderPassEncoderDraw: unsafe extern "C" fn(YaWGPUSubpassRenderPassEncoder, u32, u32, u32, u32),
     // SAFETY: signature from yawgpu ffi/tiled.rs.
-    yawgpuSubpassRenderPassEncoderDrawIndexed: unsafe extern "C" fn(*mut c_void, u32, u32, u32, i32, u32),
+    yawgpuSubpassRenderPassEncoderDrawIndexed: unsafe extern "C" fn(YaWGPUSubpassRenderPassEncoder, u32, u32, u32, i32, u32),
     // SAFETY: signature from yawgpu ffi/tiled.rs.
-    yawgpuSubpassRenderPassEncoderSetViewport: unsafe extern "C" fn(*mut c_void, f32, f32, f32, f32, f32, f32),
+    yawgpuSubpassRenderPassEncoderSetViewport: unsafe extern "C" fn(YaWGPUSubpassRenderPassEncoder, f32, f32, f32, f32, f32, f32),
     // SAFETY: signature from yawgpu ffi/tiled.rs.
-    yawgpuSubpassRenderPassEncoderSetScissorRect: unsafe extern "C" fn(*mut c_void, u32, u32, u32, u32),
+    yawgpuSubpassRenderPassEncoderSetScissorRect: unsafe extern "C" fn(YaWGPUSubpassRenderPassEncoder, u32, u32, u32, u32),
     // SAFETY: signature from yawgpu ffi/tiled.rs.
-    yawgpuSubpassRenderPassEncoderAddRef: unsafe extern "C" fn(*mut c_void),
+    yawgpuSubpassRenderPassEncoderAddRef: unsafe extern "C" fn(YaWGPUSubpassRenderPassEncoder),
     // SAFETY: signature from yawgpu ffi/tiled.rs.
-    yawgpuSubpassRenderPassEncoderRelease: unsafe extern "C" fn(*mut c_void),
+    yawgpuSubpassRenderPassEncoderRelease: unsafe extern "C" fn(YaWGPUSubpassRenderPassEncoder),
 }
 
 impl TiledTable {
@@ -9408,6 +9893,227 @@ pub extern "C" fn subscript_typegpu_adapter_release(adapter: SubscriptTypegpuAda
     // SAFETY: non-null handle owned by the caller.
     unsafe { wgpuAdapterRelease(adapter.cast()) }
     runtime::release_adapter_info_strings(adapter as usize);
+}
+
+opaque!(
+    pub
+    SubscriptTypegpuSubpassPassLayoutImpl,
+    SubscriptTypegpuSubpassRenderPassEncoderImpl,
+);
+/// `subscript-typegpu.h`: opaque subpass pass layout handle.
+pub type SubscriptTypegpuSubpassPassLayout = *mut SubscriptTypegpuSubpassPassLayoutImpl;
+/// `subscript-typegpu.h`: opaque subpass render pass encoder handle.
+pub type SubscriptTypegpuSubpassRenderPassEncoder = *mut SubscriptTypegpuSubpassRenderPassEncoderImpl;
+
+type YaWGPUSubpassPassLayout = SubscriptTypegpuSubpassPassLayout;
+type YaWGPUSubpassRenderPassEncoder = SubscriptTypegpuSubpassRenderPassEncoder;
+
+#[repr(C)]
+struct YaWGPUSubpassRenderPipelineDescriptor {
+    next_in_chain: *const WGPUChainedStruct,
+    base: WGPURenderPipelineDescriptor,
+    pass_layout: YaWGPUSubpassPassLayout,
+    subpass_index: u32,
+}
+
+fn tiled_table() -> Option<&'static TiledTable> {
+    runtime::table().and_then(|table| table.tiled.as_ref())
+}
+/// Creates the tiled subpass_pass_layout and records its owning instance.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_device_create_subpass_pass_layout(device: SubscriptTypegpuDevice, descriptor: *const SubscriptTypegpuSubpassPassLayoutDescriptor) -> SubscriptTypegpuSubpassPassLayout {
+    let Some(tiled) = tiled_table() else { return std::ptr::null_mut(); };
+    if device.is_null() || descriptor.is_null() { return std::ptr::null_mut(); }
+    // SAFETY: the caller supplies a readable descriptor and nested inputs for the call.
+    let source = unsafe { *descriptor };
+    let converted = convert_subpass_pass_layout_descriptor(source);
+    let descriptor = converted.value;
+    // SAFETY: the converted storage outlives this synchronous call.
+    let created = unsafe { (tiled.yawgpuDeviceCreateSubpassPassLayout)(device.cast(), &descriptor).cast() };
+    runtime::inherit_handle_instance(device as usize, created as usize);
+    created
+}
+
+/// Creates the tiled render_pipeline and records its owning instance.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_device_create_subpass_render_pipeline(device: SubscriptTypegpuDevice, descriptor: *const SubscriptTypegpuRenderPipelineDescriptor, pass_layout: SubscriptTypegpuSubpassPassLayout, subpass_index: u32) -> SubscriptTypegpuRenderPipeline {
+    let Some(tiled) = tiled_table() else { return std::ptr::null_mut(); };
+    if device.is_null() || descriptor.is_null() || pass_layout.is_null() { return std::ptr::null_mut(); }
+    // SAFETY: the caller supplies a readable descriptor and nested inputs for the call.
+    let source = unsafe { *descriptor };
+    let converted = convert_render_pipeline_descriptor(source);
+    let descriptor = YaWGPUSubpassRenderPipelineDescriptor { next_in_chain: std::ptr::null(), base: converted.value, pass_layout, subpass_index };
+    // SAFETY: the converted storage outlives this synchronous call.
+    let created = unsafe { (tiled.yawgpuDeviceCreateSubpassRenderPipeline)(device.cast(), &descriptor).cast() };
+    runtime::inherit_handle_instance(device as usize, created as usize);
+    created
+}
+
+/// Creates the tiled subpass_render_pass_encoder and records its owning instance.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_command_encoder_begin_subpass_render_pass(commandEncoder: SubscriptTypegpuCommandEncoder, descriptor: *const SubscriptTypegpuSubpassRenderPassDescriptor) -> SubscriptTypegpuSubpassRenderPassEncoder {
+    let Some(tiled) = tiled_table() else { return std::ptr::null_mut(); };
+    if commandEncoder.is_null() || descriptor.is_null() { return std::ptr::null_mut(); }
+    // SAFETY: the caller supplies a readable descriptor and nested inputs for the call.
+    let source = unsafe { *descriptor };
+    if source.pass_layout.is_null() { return std::ptr::null_mut(); }
+    let converted = convert_subpass_render_pass_descriptor(source);
+    let descriptor = converted.value;
+    // SAFETY: the converted storage outlives this synchronous call.
+    let created = unsafe { (tiled.yawgpuCommandEncoderBeginSubpassRenderPass)(commandEncoder.cast(), &descriptor).cast() };
+    runtime::inherit_handle_instance(commandEncoder as usize, created as usize);
+    created
+}
+
+/// `subscript-typegpu.h`: forwards to `yawgpuSubpassRenderPassEncoderSetPipeline`.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_subpass_render_pass_encoder_set_pipeline(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, pipeline: SubscriptTypegpuRenderPipeline) {
+    if subpassRenderPassEncoder.is_null() {
+        return;
+    }
+    let Some(tiled) = tiled_table() else { return; };
+    if pipeline.is_null() {
+        return;
+    }
+    // SAFETY: non-null handle owned by the caller.
+    unsafe { (tiled.yawgpuSubpassRenderPassEncoderSetPipeline)(subpassRenderPassEncoder.cast(), pipeline.cast()) }
+}
+
+/// `subscript-typegpu.h`: forwards a count-first input array.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_subpass_render_pass_encoder_set_bind_group(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, groupIndex: u32, group: SubscriptTypegpuBindGroup, dynamicOffsets_count: usize, dynamicOffsets: *const u32) {
+    if subpassRenderPassEncoder.is_null() {
+        return;
+    }
+    let Some(tiled) = tiled_table() else { return; };
+    if dynamicOffsets_count != 0 && dynamicOffsets.is_null() {
+        return;
+    }
+    // SAFETY: non-null receiver and the pair promises `count` readable elements.
+    unsafe { (tiled.yawgpuSubpassRenderPassEncoderSetBindGroup)(subpassRenderPassEncoder.cast(), groupIndex, group.cast(), dynamicOffsets_count, dynamicOffsets) }
+}
+
+/// `subscript-typegpu.h`: forwards to `yawgpuSubpassRenderPassEncoderSetVertexBuffer`.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_subpass_render_pass_encoder_set_vertex_buffer(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, slot: u32, buffer: SubscriptTypegpuBuffer, offset: u64, size: u64) {
+    if subpassRenderPassEncoder.is_null() {
+        return;
+    }
+    let Some(tiled) = tiled_table() else { return; };
+    // SAFETY: non-null handle owned by the caller.
+    unsafe { (tiled.yawgpuSubpassRenderPassEncoderSetVertexBuffer)(subpassRenderPassEncoder.cast(), slot, buffer.cast(), offset, size) }
+}
+
+/// `subscript-typegpu.h`: forwards to `yawgpuSubpassRenderPassEncoderSetIndexBuffer`.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_subpass_render_pass_encoder_set_index_buffer(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, buffer: SubscriptTypegpuBuffer, format: i32, offset: u64, size: u64) {
+    if subpassRenderPassEncoder.is_null() {
+        return;
+    }
+    let Some(tiled) = tiled_table() else { return; };
+    if buffer.is_null() {
+        return;
+    }
+    // SAFETY: non-null handle owned by the caller.
+    unsafe { (tiled.yawgpuSubpassRenderPassEncoderSetIndexBuffer)(subpassRenderPassEncoder.cast(), buffer.cast(), format as u32, offset, size) }
+}
+
+/// `subscript-typegpu.h`: forwards to `yawgpuSubpassRenderPassEncoderDraw`.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_subpass_render_pass_encoder_draw(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, vertexCount: u32, instanceCount: u32, firstVertex: u32, firstInstance: u32) {
+    if subpassRenderPassEncoder.is_null() {
+        return;
+    }
+    let Some(tiled) = tiled_table() else { return; };
+    // SAFETY: non-null handle owned by the caller.
+    unsafe { (tiled.yawgpuSubpassRenderPassEncoderDraw)(subpassRenderPassEncoder.cast(), vertexCount, instanceCount, firstVertex, firstInstance) }
+}
+
+/// `subscript-typegpu.h`: forwards to `yawgpuSubpassRenderPassEncoderDrawIndexed`.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_subpass_render_pass_encoder_draw_indexed(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, indexCount: u32, instanceCount: u32, firstIndex: u32, baseVertex: i32, firstInstance: u32) {
+    if subpassRenderPassEncoder.is_null() {
+        return;
+    }
+    let Some(tiled) = tiled_table() else { return; };
+    // SAFETY: non-null handle owned by the caller.
+    unsafe { (tiled.yawgpuSubpassRenderPassEncoderDrawIndexed)(subpassRenderPassEncoder.cast(), indexCount, instanceCount, firstIndex, baseVertex, firstInstance) }
+}
+
+/// `subscript-typegpu.h`: forwards to `yawgpuSubpassRenderPassEncoderSetViewport`.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_subpass_render_pass_encoder_set_viewport(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, x: f32, y: f32, width: f32, height: f32, minDepth: f32, maxDepth: f32) {
+    if subpassRenderPassEncoder.is_null() {
+        return;
+    }
+    let Some(tiled) = tiled_table() else { return; };
+    // SAFETY: non-null handle owned by the caller.
+    unsafe { (tiled.yawgpuSubpassRenderPassEncoderSetViewport)(subpassRenderPassEncoder.cast(), x, y, width, height, minDepth, maxDepth) }
+}
+
+/// `subscript-typegpu.h`: forwards to `yawgpuSubpassRenderPassEncoderSetScissorRect`.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_subpass_render_pass_encoder_set_scissor_rect(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, x: u32, y: u32, width: u32, height: u32) {
+    if subpassRenderPassEncoder.is_null() {
+        return;
+    }
+    let Some(tiled) = tiled_table() else { return; };
+    // SAFETY: non-null handle owned by the caller.
+    unsafe { (tiled.yawgpuSubpassRenderPassEncoderSetScissorRect)(subpassRenderPassEncoder.cast(), x, y, width, height) }
+}
+
+/// `subscript-typegpu.h`: forwards to `yawgpuSubpassRenderPassEncoderNextSubpass`.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_subpass_render_pass_encoder_next_subpass(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder) {
+    if subpassRenderPassEncoder.is_null() {
+        return;
+    }
+    let Some(tiled) = tiled_table() else { return; };
+    // SAFETY: non-null handle owned by the caller.
+    unsafe { (tiled.yawgpuSubpassRenderPassEncoderNextSubpass)(subpassRenderPassEncoder.cast()) }
+}
+
+/// `subscript-typegpu.h`: forwards to `yawgpuSubpassRenderPassEncoderEnd`.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_subpass_render_pass_encoder_end(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder) {
+    if subpassRenderPassEncoder.is_null() {
+        return;
+    }
+    let Some(tiled) = tiled_table() else { return; };
+    // SAFETY: non-null handle owned by the caller.
+    unsafe { (tiled.yawgpuSubpassRenderPassEncoderEnd)(subpassRenderPassEncoder.cast()) }
+}
+
+/// Returns a null subpass_pass_layout handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_subpass_pass_layout_null() -> SubscriptTypegpuSubpassPassLayout {
+    std::ptr::null_mut()
+}
+
+/// Releases one owned tiled handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_subpass_pass_layout_release(handle: SubscriptTypegpuSubpassPassLayout) {
+    let Some(tiled) = tiled_table() else { return; };
+    if handle.is_null() { return; }
+    runtime::release_handle_instance(handle as usize);
+    // SAFETY: the caller owns a live handle.
+    unsafe { (tiled.yawgpuSubpassPassLayoutRelease)(handle.cast()) }
+}
+
+/// Returns a null subpass_render_pass_encoder handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_subpass_render_pass_encoder_null() -> SubscriptTypegpuSubpassRenderPassEncoder {
+    std::ptr::null_mut()
+}
+
+/// Releases one owned tiled handle.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_subpass_render_pass_encoder_release(handle: SubscriptTypegpuSubpassRenderPassEncoder) {
+    let Some(tiled) = tiled_table() else { return; };
+    if handle.is_null() { return; }
+    runtime::release_handle_instance(handle as usize);
+    // SAFETY: the caller owns a live handle.
+    unsafe { (tiled.yawgpuSubpassRenderPassEncoderRelease)(handle.cast()) }
 }
 
 /// Tiled rendering limits returned by the adapter (L16).

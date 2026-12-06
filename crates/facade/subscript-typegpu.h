@@ -48,6 +48,8 @@ typedef struct SubscriptTypegpuCommandBufferImpl* SubscriptTypegpuCommandBuffer;
 typedef struct SubscriptTypegpuRenderBundleEncoderImpl* SubscriptTypegpuRenderBundleEncoder;
 typedef struct SubscriptTypegpuRenderBundleImpl* SubscriptTypegpuRenderBundle;
 typedef struct SubscriptTypegpuQuerySetImpl* SubscriptTypegpuQuerySet;
+typedef struct SubscriptTypegpuSubpassPassLayoutImpl* SubscriptTypegpuSubpassPassLayout;
+typedef struct SubscriptTypegpuSubpassRenderPassEncoderImpl* SubscriptTypegpuSubpassRenderPassEncoder;
 
 typedef uint64_t SubscriptTypegpuBufferUsage;
 static const SubscriptTypegpuBufferUsage SUBSCRIPT_TYPEGPU_BUFFER_USAGE_NONE = 0x0;
@@ -663,6 +665,11 @@ typedef struct SubscriptTypegpuStorageTextureBindingLayout {
     SubscriptTypegpuTextureViewDimension viewDimension;
 } SubscriptTypegpuStorageTextureBindingLayout;
 
+typedef struct SubscriptTypegpuInputAttachmentBindingLayout {
+    SubscriptTypegpuTextureSampleType sampleType;
+    bool multisampled;
+} SubscriptTypegpuInputAttachmentBindingLayout;
+
 typedef struct SubscriptTypegpuBindGroupLayoutEntry {
     uint32_t binding;
     SubscriptTypegpuShaderStage visibility;
@@ -671,6 +678,7 @@ typedef struct SubscriptTypegpuBindGroupLayoutEntry {
     SubscriptTypegpuSamplerBindingLayout sampler;
     SubscriptTypegpuTextureBindingLayout texture;
     SubscriptTypegpuStorageTextureBindingLayout storageTexture;
+    const SubscriptTypegpuInputAttachmentBindingLayout* inputAttachment;
 } SubscriptTypegpuBindGroupLayoutEntry;
 
 typedef struct SubscriptTypegpuBindGroupLayoutDescriptor {
@@ -923,6 +931,71 @@ typedef struct SubscriptTypegpuTexelCopyBufferInfo {
 typedef struct SubscriptTypegpuRenderBundleDescriptor {
     SubscriptTypegpuStringView label;
 } SubscriptTypegpuRenderBundleDescriptor;
+
+typedef struct SubscriptTypegpuAttachmentLayout {
+    SubscriptTypegpuTextureFormat format;
+    uint32_t sampleCount;
+} SubscriptTypegpuAttachmentLayout;
+
+typedef struct SubscriptTypegpuSubpassInputAttachment {
+    uint32_t group;
+    uint32_t binding;
+    uint32_t sourceSubpass;
+    uint32_t sourceAttachment;
+} SubscriptTypegpuSubpassInputAttachment;
+
+typedef struct SubscriptTypegpuSubpassDependency {
+    uint32_t srcSubpass;
+    uint32_t dstSubpass;
+    uint32_t dependencyType;
+    bool byRegion;
+} SubscriptTypegpuSubpassDependency;
+
+typedef struct SubscriptTypegpuSubpassLayout {
+    size_t colorAttachmentIndicesCount;
+    const uint32_t* colorAttachmentIndices;
+    bool usesDepthStencil;
+    size_t inputAttachmentsCount;
+    const SubscriptTypegpuSubpassInputAttachment* inputAttachments;
+} SubscriptTypegpuSubpassLayout;
+
+typedef struct SubscriptTypegpuSubpassPassLayoutDescriptor {
+    SubscriptTypegpuStringView label;
+    size_t colorAttachmentsCount;
+    const SubscriptTypegpuAttachmentLayout* colorAttachments;
+    const SubscriptTypegpuAttachmentLayout* depthStencilAttachment;
+    size_t subpassesCount;
+    const SubscriptTypegpuSubpassLayout* subpasses;
+    size_t dependenciesCount;
+    const SubscriptTypegpuSubpassDependency* dependencies;
+} SubscriptTypegpuSubpassPassLayoutDescriptor;
+
+typedef struct SubscriptTypegpuSubpassColorAttachment {
+    SubscriptTypegpuTextureView view;
+    SubscriptTypegpuTextureView _Nullable resolveTarget;
+    SubscriptTypegpuLoadOp loadOp;
+    SubscriptTypegpuStoreOp storeOp;
+    SubscriptTypegpuColor clearValue;
+} SubscriptTypegpuSubpassColorAttachment;
+
+typedef struct SubscriptTypegpuSubpassDepthStencilAttachment {
+    SubscriptTypegpuTextureView view;
+    SubscriptTypegpuLoadOp depthLoadOp;
+    SubscriptTypegpuStoreOp depthStoreOp;
+    float depthClearValue;
+    SubscriptTypegpuLoadOp stencilLoadOp;
+    SubscriptTypegpuStoreOp stencilStoreOp;
+    uint32_t stencilClearValue;
+} SubscriptTypegpuSubpassDepthStencilAttachment;
+
+typedef struct SubscriptTypegpuSubpassRenderPassDescriptor {
+    SubscriptTypegpuStringView label;
+    SubscriptTypegpuSubpassPassLayout passLayout;
+    SubscriptTypegpuExtent3D extent;
+    size_t colorAttachmentsCount;
+    const SubscriptTypegpuSubpassColorAttachment* colorAttachments;
+    const SubscriptTypegpuSubpassDepthStencilAttachment* depthStencilAttachment;
+} SubscriptTypegpuSubpassRenderPassDescriptor;
 
 typedef struct SubscriptTypegpuTiledCapabilities {
     uint32_t maxSubpasses;
@@ -1267,6 +1340,24 @@ SubscriptTypegpuDevice subscript_typegpu_device_null(void);
 void subscript_typegpu_device_release(SubscriptTypegpuDevice device);
 SubscriptTypegpuAdapter subscript_typegpu_adapter_null(void);
 void subscript_typegpu_adapter_release(SubscriptTypegpuAdapter adapter);
+
+SubscriptTypegpuSubpassPassLayout subscript_typegpu_device_create_subpass_pass_layout(SubscriptTypegpuDevice device, const SubscriptTypegpuSubpassPassLayoutDescriptor* descriptor);
+SubscriptTypegpuRenderPipeline subscript_typegpu_device_create_subpass_render_pipeline(SubscriptTypegpuDevice device, const SubscriptTypegpuRenderPipelineDescriptor* descriptor, SubscriptTypegpuSubpassPassLayout passLayout, uint32_t subpassIndex);
+SubscriptTypegpuSubpassRenderPassEncoder subscript_typegpu_command_encoder_begin_subpass_render_pass(SubscriptTypegpuCommandEncoder commandEncoder, const SubscriptTypegpuSubpassRenderPassDescriptor* descriptor);
+void subscript_typegpu_subpass_render_pass_encoder_set_pipeline(SubscriptTypegpuSubpassRenderPassEncoder subpassRenderPassEncoder, SubscriptTypegpuRenderPipeline pipeline);
+void subscript_typegpu_subpass_render_pass_encoder_set_bind_group(SubscriptTypegpuSubpassRenderPassEncoder subpassRenderPassEncoder, uint32_t groupIndex, SubscriptTypegpuBindGroup _Nullable group, size_t dynamicOffsetsCount, const uint32_t* dynamicOffsets);
+void subscript_typegpu_subpass_render_pass_encoder_set_vertex_buffer(SubscriptTypegpuSubpassRenderPassEncoder subpassRenderPassEncoder, uint32_t slot, SubscriptTypegpuBuffer _Nullable buffer, uint64_t offset, uint64_t size);
+void subscript_typegpu_subpass_render_pass_encoder_set_index_buffer(SubscriptTypegpuSubpassRenderPassEncoder subpassRenderPassEncoder, SubscriptTypegpuBuffer buffer, SubscriptTypegpuIndexFormat format, uint64_t offset, uint64_t size);
+void subscript_typegpu_subpass_render_pass_encoder_draw(SubscriptTypegpuSubpassRenderPassEncoder subpassRenderPassEncoder, uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance);
+void subscript_typegpu_subpass_render_pass_encoder_draw_indexed(SubscriptTypegpuSubpassRenderPassEncoder subpassRenderPassEncoder, uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t baseVertex, uint32_t firstInstance);
+void subscript_typegpu_subpass_render_pass_encoder_set_viewport(SubscriptTypegpuSubpassRenderPassEncoder subpassRenderPassEncoder, float x, float y, float width, float height, float minDepth, float maxDepth);
+void subscript_typegpu_subpass_render_pass_encoder_set_scissor_rect(SubscriptTypegpuSubpassRenderPassEncoder subpassRenderPassEncoder, uint32_t x, uint32_t y, uint32_t width, uint32_t height);
+void subscript_typegpu_subpass_render_pass_encoder_next_subpass(SubscriptTypegpuSubpassRenderPassEncoder subpassRenderPassEncoder);
+void subscript_typegpu_subpass_render_pass_encoder_end(SubscriptTypegpuSubpassRenderPassEncoder subpassRenderPassEncoder);
+SubscriptTypegpuSubpassPassLayout subscript_typegpu_subpass_pass_layout_null(void);
+void subscript_typegpu_subpass_pass_layout_release(SubscriptTypegpuSubpassPassLayout subpassPassLayout);
+SubscriptTypegpuSubpassRenderPassEncoder subscript_typegpu_subpass_render_pass_encoder_null(void);
+void subscript_typegpu_subpass_render_pass_encoder_release(SubscriptTypegpuSubpassRenderPassEncoder subpassRenderPassEncoder);
 
 int32_t subscript_typegpu_tiled_available(void);
 int32_t subscript_typegpu_adapter_has_multi_subpass(SubscriptTypegpuAdapter adapter);

@@ -111,6 +111,73 @@
 // - GPURenderBundle.label: the facade exposes no label getter, and subscript R37 rejects an isolated write accessor, so no accessor pair is possible and label(value) stays write-only
 // - GPUQuerySet.label: the facade exposes no label getter, and subscript R37 rejects an isolated write accessor, so no accessor pair is possible and label(value) stays write-only
 // - GPUError.message: GPUValidationError, GPUOutOfMemoryError, and GPUInternalError are flattened into GPUError(type, message). Callers retain a string type but lose subclass constructors and err instanceof GPUValidationError-style checks
+// - GPUInputAttachmentBindingLayout: projects the yawgpu InputAttachmentBindingLayout record
+// - GPUInputAttachmentBindingLayout.sampleType: maps the sampleType field of the yawgpu InputAttachmentBindingLayout record
+// - GPUInputAttachmentBindingLayout.multisampled: maps the multisampled field of the yawgpu InputAttachmentBindingLayout record
+// - GPUAttachmentLayout: projects the yawgpu AttachmentLayout record
+// - GPUAttachmentLayout.format: maps the format field of the yawgpu AttachmentLayout record
+// - GPUAttachmentLayout.sampleCount: maps the sampleCount field of the yawgpu AttachmentLayout record
+// - GPUSubpassInputAttachment: projects the yawgpu SubpassInputAttachment record
+// - GPUSubpassInputAttachment.group: maps the group field of the yawgpu SubpassInputAttachment record
+// - GPUSubpassInputAttachment.binding: maps the binding field of the yawgpu SubpassInputAttachment record
+// - GPUSubpassInputAttachment.sourceSubpass: maps the sourceSubpass field of the yawgpu SubpassInputAttachment record
+// - GPUSubpassInputAttachment.sourceAttachment: maps the sourceAttachment field of the yawgpu SubpassInputAttachment record
+// - GPUSubpassDependency: projects the yawgpu SubpassDependency record
+// - GPUSubpassDependency.srcSubpass: maps the srcSubpass field of the yawgpu SubpassDependency record
+// - GPUSubpassDependency.dstSubpass: maps the dstSubpass field of the yawgpu SubpassDependency record
+// - GPUSubpassDependency.dependencyType: maps the dependencyType field of the yawgpu SubpassDependency record
+// - GPUSubpassDependency.byRegion: maps the byRegion field of the yawgpu SubpassDependency record
+// - GPUSubpassLayout: projects the yawgpu SubpassLayout record
+// - GPUSubpassLayout.colorAttachmentIndices: maps the colorAttachmentIndices field of the yawgpu SubpassLayout record
+// - GPUSubpassLayout.usesDepthStencil: maps the usesDepthStencil field of the yawgpu SubpassLayout record
+// - GPUSubpassLayout.inputAttachments: maps the inputAttachments field of the yawgpu SubpassLayout record
+// - GPUSubpassPassLayoutDescriptor: projects the yawgpu SubpassPassLayoutDescriptor record
+// - GPUSubpassPassLayoutDescriptor.label: maps the label field of the yawgpu SubpassPassLayoutDescriptor record
+// - GPUSubpassPassLayoutDescriptor.colorAttachments: maps the colorAttachments field of the yawgpu SubpassPassLayoutDescriptor record
+// - GPUSubpassPassLayoutDescriptor.depthStencilAttachment: maps the depthStencilAttachment field of the yawgpu SubpassPassLayoutDescriptor record
+// - GPUSubpassPassLayoutDescriptor.subpasses: maps the subpasses field of the yawgpu SubpassPassLayoutDescriptor record
+// - GPUSubpassPassLayoutDescriptor.dependencies: maps the dependencies field of the yawgpu SubpassPassLayoutDescriptor record
+// - GPUSubpassColorAttachment: projects the yawgpu SubpassColorAttachment record
+// - GPUSubpassColorAttachment.view: maps the view field of the yawgpu SubpassColorAttachment record
+// - GPUSubpassColorAttachment.resolveTarget: maps the resolveTarget field of the yawgpu SubpassColorAttachment record
+// - GPUSubpassColorAttachment.loadOp: maps the loadOp field of the yawgpu SubpassColorAttachment record
+// - GPUSubpassColorAttachment.storeOp: maps the storeOp field of the yawgpu SubpassColorAttachment record
+// - GPUSubpassColorAttachment.clearValue: maps the clearValue field of the yawgpu SubpassColorAttachment record
+// - GPUSubpassDepthStencilAttachment: projects the yawgpu SubpassDepthStencilAttachment record
+// - GPUSubpassDepthStencilAttachment.view: maps the view field of the yawgpu SubpassDepthStencilAttachment record
+// - GPUSubpassDepthStencilAttachment.depthLoadOp: maps the depthLoadOp field of the yawgpu SubpassDepthStencilAttachment record
+// - GPUSubpassDepthStencilAttachment.depthStoreOp: maps the depthStoreOp field of the yawgpu SubpassDepthStencilAttachment record
+// - GPUSubpassDepthStencilAttachment.depthClearValue: maps the depthClearValue field of the yawgpu SubpassDepthStencilAttachment record
+// - GPUSubpassDepthStencilAttachment.stencilLoadOp: maps the stencilLoadOp field of the yawgpu SubpassDepthStencilAttachment record
+// - GPUSubpassDepthStencilAttachment.stencilStoreOp: maps the stencilStoreOp field of the yawgpu SubpassDepthStencilAttachment record
+// - GPUSubpassDepthStencilAttachment.stencilClearValue: maps the stencilClearValue field of the yawgpu SubpassDepthStencilAttachment record
+// - GPUSubpassRenderPassDescriptor: projects the yawgpu SubpassRenderPassDescriptor record
+// - GPUSubpassRenderPassDescriptor.label: maps the label field of the yawgpu SubpassRenderPassDescriptor record
+// - GPUSubpassRenderPassDescriptor.passLayout: maps the passLayout field of the yawgpu SubpassRenderPassDescriptor record
+// - GPUSubpassRenderPassDescriptor.extent: maps the extent field of the yawgpu SubpassRenderPassDescriptor record
+// - GPUSubpassRenderPassDescriptor.colorAttachments: maps the colorAttachments field of the yawgpu SubpassRenderPassDescriptor record
+// - GPUSubpassRenderPassDescriptor.depthStencilAttachment: maps the depthStencilAttachment field of the yawgpu SubpassRenderPassDescriptor record
+// - GPUSubpassPassLayout: owns the yawgpu SubpassPassLayout handle
+// - GPUSubpassPassLayout.dispose: exposes dispose on the owned tiled handle
+// - GPUSubpassPassLayout.disposed: exposes disposed on the owned tiled handle
+// - GPUSubpassRenderPassEncoder: owns the yawgpu SubpassRenderPassEncoder handle
+// - GPUSubpassRenderPassEncoder.dispose: exposes dispose on the owned tiled handle
+// - GPUSubpassRenderPassEncoder.disposed: exposes disposed on the owned tiled handle
+// - GPUSubpassRenderPassEncoder.nextSubpass: exposes nextSubpass on the owned tiled handle
+// - GPUSubpassRenderPassEncoder.end: exposes end on the owned tiled handle
+// - GPUSubpassRenderPassEncoder.draw: exposes draw on the owned tiled handle
+// - GPUSubpassRenderPassEncoder.drawIndexed: exposes drawIndexed on the owned tiled handle
+// - GPUSubpassRenderPassEncoder.setPipeline: exposes setPipeline on the owned tiled handle
+// - GPUSubpassRenderPassEncoder.setBindGroup: exposes setBindGroup on the owned tiled handle
+// - GPUSubpassRenderPassEncoder.setVertexBuffer: exposes setVertexBuffer on the owned tiled handle
+// - GPUSubpassRenderPassEncoder.setIndexBuffer: exposes setIndexBuffer on the owned tiled handle
+// - GPUSubpassRenderPassEncoder.setViewport: exposes setViewport on the owned tiled handle
+// - GPUSubpassRenderPassEncoder.setScissorRect: exposes setScissorRect on the owned tiled handle
+// - GPUDevice.createSubpassPassLayout: creates the shared subpass layout
+// - GPUDevice.createSubpassRenderPipeline: specializes a render pipeline for a layout and subpass
+// - GPUCommandEncoder.beginSubpassRenderPass: begins a native tiled render pass
+// - GPUBindGroupLayoutEntry.inputAttachment: chains the pass-local input binding layout
+// - GPUSubpassDependencyType: maps the three yawgpu dependency values
 // - GPUBufferUsage: subscript has no user-defined namespace, so each WebIDL namespace becomes a class of static readonly constants
 // - GPUMapMode: subscript has no user-defined namespace, so each WebIDL namespace becomes a class of static readonly constants
 // - GPUTextureUsage: subscript has no user-defined namespace, so each WebIDL namespace becomes a class of static readonly constants
@@ -260,6 +327,14 @@ function fromSubscriptTypegpuAdapterInfo(value: SubscriptTypegpuAdapterInfo): GP
 }
 
 export type GPUTiledCapabilities = SubscriptTypegpuTiledCapabilities;
+
+export type GPUSubpassDependencyType = "color-to-input" | "depth-to-input" | "color-depth-to-input";
+
+function toSubpassDependencyType(value: GPUSubpassDependencyType): u32 {
+  if (value == "color-to-input") return 0;
+  if (value == "depth-to-input") return 1;
+  return 2;
+}
 
 @Descriptor
 export class GPUPipelineConstantEntry {
@@ -501,6 +576,7 @@ export class GPUBindGroupLayoutEntry {
   sampler?: GPUSamplerBindingLayout | null = null;
   texture?: GPUTextureBindingLayout | null = null;
   storageTexture?: GPUStorageTextureBindingLayout | null = null;
+  inputAttachment?: GPUInputAttachmentBindingLayout | null = null;
 }
 
 @Descriptor
@@ -765,6 +841,79 @@ export class GPUDeviceDescriptor {
   defaultQueue?: GPUQueueDescriptor = {};
 }
 
+@Descriptor
+export class GPUInputAttachmentBindingLayout {
+  sampleType?: GPUTextureSampleType = "float";
+  multisampled?: boolean = false;
+}
+
+@Descriptor
+export class GPUAttachmentLayout {
+  format!: GPUTextureFormat;
+  sampleCount?: u32 = 1;
+}
+
+@Descriptor
+export class GPUSubpassInputAttachment {
+  group!: u32;
+  binding!: u32;
+  sourceSubpass!: u32;
+  sourceAttachment!: u32;
+}
+
+@Descriptor
+export class GPUSubpassDependency {
+  srcSubpass!: u32;
+  dstSubpass!: u32;
+  dependencyType!: GPUSubpassDependencyType;
+  byRegion?: boolean = true;
+}
+
+@Descriptor
+export class GPUSubpassLayout {
+  colorAttachmentIndices!: u32[];
+  usesDepthStencil?: boolean = false;
+  inputAttachments?: GPUSubpassInputAttachment[] = [];
+}
+
+@Descriptor
+export class GPUSubpassPassLayoutDescriptor {
+  label?: string = "";
+  colorAttachments!: GPUAttachmentLayout[];
+  depthStencilAttachment?: GPUAttachmentLayout | null = null;
+  subpasses!: GPUSubpassLayout[];
+  dependencies?: GPUSubpassDependency[] = [];
+}
+
+@Descriptor
+export class GPUSubpassColorAttachment {
+  view!: GPUTextureView;
+  resolveTarget?: GPUTextureView | null = null;
+  loadOp!: GPULoadOp;
+  storeOp!: GPUStoreOp;
+  clearValue?: GPUColor = { r: 0, g: 0, b: 0, a: 0 };
+}
+
+@Descriptor
+export class GPUSubpassDepthStencilAttachment {
+  view!: GPUTextureView;
+  depthLoadOp?: GPULoadOp;
+  depthStoreOp?: GPUStoreOp;
+  depthClearValue!: f32;
+  stencilLoadOp?: GPULoadOp;
+  stencilStoreOp?: GPUStoreOp;
+  stencilClearValue?: u32 = 0;
+}
+
+@Descriptor
+export class GPUSubpassRenderPassDescriptor {
+  label?: string = "";
+  passLayout!: GPUSubpassPassLayout;
+  extent!: GPUExtent3D;
+  colorAttachments!: GPUSubpassColorAttachment[];
+  depthStencilAttachment?: GPUSubpassDepthStencilAttachment | null = null;
+}
+
 function toOptionalSubscriptTypegpuBufferBindingLayout(value: GPUBufferBindingLayout | null): SubscriptTypegpuBufferBindingLayout {
   if (value == null) {
     return new SubscriptTypegpuBufferBindingLayout("binding-not-used", false, 0);
@@ -917,6 +1066,56 @@ function toNullableSubscriptTypegpuQuerySet(value: GPUQuerySet | null): Subscrip
     return null;
   }
   return value.querySet;
+}
+
+function toSubscriptTypegpuSubpassInputAttachmentArray(values: GPUSubpassInputAttachment[]): SubscriptTypegpuSubpassInputAttachment[] {
+  const lowered: SubscriptTypegpuSubpassInputAttachment[] = [];
+  let index: i32 = 0;
+  while (index < values.length) {
+    lowered.push(toSubscriptTypegpuSubpassInputAttachment(values[index]));
+    index += 1;
+  }
+  return lowered;
+}
+
+function toSubscriptTypegpuAttachmentLayoutArray(values: GPUAttachmentLayout[]): SubscriptTypegpuAttachmentLayout[] {
+  const lowered: SubscriptTypegpuAttachmentLayout[] = [];
+  let index: i32 = 0;
+  while (index < values.length) {
+    lowered.push(toSubscriptTypegpuAttachmentLayout(values[index]));
+    index += 1;
+  }
+  return lowered;
+}
+
+function toSubscriptTypegpuSubpassLayoutArray(values: GPUSubpassLayout[]): SubscriptTypegpuSubpassLayout[] {
+  const lowered: SubscriptTypegpuSubpassLayout[] = [];
+  let index: i32 = 0;
+  while (index < values.length) {
+    lowered.push(toSubscriptTypegpuSubpassLayout(values[index]));
+    index += 1;
+  }
+  return lowered;
+}
+
+function toSubscriptTypegpuSubpassDependencyArray(values: GPUSubpassDependency[]): SubscriptTypegpuSubpassDependency[] {
+  const lowered: SubscriptTypegpuSubpassDependency[] = [];
+  let index: i32 = 0;
+  while (index < values.length) {
+    lowered.push(toSubscriptTypegpuSubpassDependency(values[index]));
+    index += 1;
+  }
+  return lowered;
+}
+
+function toSubscriptTypegpuSubpassColorAttachmentArray(values: GPUSubpassColorAttachment[]): SubscriptTypegpuSubpassColorAttachment[] {
+  const lowered: SubscriptTypegpuSubpassColorAttachment[] = [];
+  let index: i32 = 0;
+  while (index < values.length) {
+    lowered.push(toSubscriptTypegpuSubpassColorAttachment(values[index]));
+    index += 1;
+  }
+  return lowered;
 }
 
 function toSubscriptTypegpuCommandBufferArray(values: GPUCommandBuffer[]): SubscriptTypegpuCommandBuffer[] {
@@ -1083,6 +1282,7 @@ function toSubscriptTypegpuStorageTextureBindingLayout(value: GPUStorageTextureB
 }
 
 function toSubscriptTypegpuBindGroupLayoutEntry(value: GPUBindGroupLayoutEntry): SubscriptTypegpuBindGroupLayoutEntry {
+  const nullableInputAttachment: GPUInputAttachmentBindingLayout | null = defaultInputAttachment(value.inputAttachment);
   return new SubscriptTypegpuBindGroupLayoutEntry(
     value.binding,
     value.visibility,
@@ -1091,6 +1291,7 @@ function toSubscriptTypegpuBindGroupLayoutEntry(value: GPUBindGroupLayoutEntry):
     toOptionalSubscriptTypegpuSamplerBindingLayout(defaultSampler(value.sampler)),
     toOptionalSubscriptTypegpuTextureBindingLayout(defaultTexture(value.texture)),
     toOptionalSubscriptTypegpuStorageTextureBindingLayout(defaultStorageTexture(value.storageTexture)),
+    nullableInputAttachment != null ? toSubscriptTypegpuInputAttachmentBindingLayout(nullableInputAttachment) : null,
   );
 }
 
@@ -1440,6 +1641,118 @@ function toSubscriptTypegpuDeviceDescriptor(value: GPUDeviceDescriptor): Subscri
   );
 }
 
+function toSubscriptTypegpuInputAttachmentBindingLayout(value: GPUInputAttachmentBindingLayout): SubscriptTypegpuInputAttachmentBindingLayout {
+  return new SubscriptTypegpuInputAttachmentBindingLayout(
+    defaultSampleType(value.sampleType),
+    defaultMultisampled(value.multisampled),
+  );
+}
+
+function toSubscriptTypegpuAttachmentLayout(value: GPUAttachmentLayout): SubscriptTypegpuAttachmentLayout {
+  return new SubscriptTypegpuAttachmentLayout(
+    value.format,
+    defaultSampleCount(value.sampleCount),
+  );
+}
+
+function toSubscriptTypegpuSubpassInputAttachment(value: GPUSubpassInputAttachment): SubscriptTypegpuSubpassInputAttachment {
+  return new SubscriptTypegpuSubpassInputAttachment(
+    value.group,
+    value.binding,
+    value.sourceSubpass,
+    value.sourceAttachment,
+  );
+}
+
+function toSubscriptTypegpuSubpassDependency(value: GPUSubpassDependency): SubscriptTypegpuSubpassDependency {
+  return new SubscriptTypegpuSubpassDependency(
+    value.srcSubpass,
+    value.dstSubpass,
+    toSubpassDependencyType(value.dependencyType),
+    defaultByRegion(value.byRegion),
+  );
+}
+
+function toSubscriptTypegpuSubpassLayout(value: GPUSubpassLayout): SubscriptTypegpuSubpassLayout {
+  return new SubscriptTypegpuSubpassLayout(
+    value.colorAttachmentIndices,
+    defaultUsesDepthStencil(value.usesDepthStencil),
+    toSubscriptTypegpuSubpassInputAttachmentArray(defaultInputAttachments(value.inputAttachments)),
+  );
+}
+
+function toSubscriptTypegpuSubpassPassLayoutDescriptor(value: GPUSubpassPassLayoutDescriptor): SubscriptTypegpuSubpassPassLayoutDescriptor {
+  const nullableDepthStencilAttachment: GPUAttachmentLayout | null = defaultSubpassDepthLayout(value.depthStencilAttachment);
+  return new SubscriptTypegpuSubpassPassLayoutDescriptor(
+    defaultLabel(value.label),
+    toSubscriptTypegpuAttachmentLayoutArray(value.colorAttachments),
+    nullableDepthStencilAttachment != null ? toSubscriptTypegpuAttachmentLayout(nullableDepthStencilAttachment) : null,
+    toSubscriptTypegpuSubpassLayoutArray(value.subpasses),
+    toSubscriptTypegpuSubpassDependencyArray(defaultDependencies(value.dependencies)),
+  );
+}
+
+function toSubscriptTypegpuSubpassColorAttachment(value: GPUSubpassColorAttachment): SubscriptTypegpuSubpassColorAttachment {
+  return new SubscriptTypegpuSubpassColorAttachment(
+    value.view.textureView,
+    toNullableSubscriptTypegpuTextureView(defaultResolveTarget(value.resolveTarget)),
+    value.loadOp,
+    value.storeOp,
+    toSubscriptTypegpuColor(defaultClearValue(value.clearValue)),
+  );
+}
+
+function resolveGPULoadOpForGPUSubpassDepthStencilAttachmentDepthLoadOp(value: GPUSubpassDepthStencilAttachment): GPULoadOp {
+  if (value.depthLoadOp != undefined) {
+    return value.depthLoadOp;
+  }
+  return "undefined";
+}
+
+function resolveGPUStoreOpForGPUSubpassDepthStencilAttachmentDepthStoreOp(value: GPUSubpassDepthStencilAttachment): GPUStoreOp {
+  if (value.depthStoreOp != undefined) {
+    return value.depthStoreOp;
+  }
+  return "undefined";
+}
+
+function resolveGPULoadOpForGPUSubpassDepthStencilAttachmentStencilLoadOp(value: GPUSubpassDepthStencilAttachment): GPULoadOp {
+  if (value.stencilLoadOp != undefined) {
+    return value.stencilLoadOp;
+  }
+  return "undefined";
+}
+
+function resolveGPUStoreOpForGPUSubpassDepthStencilAttachmentStencilStoreOp(value: GPUSubpassDepthStencilAttachment): GPUStoreOp {
+  if (value.stencilStoreOp != undefined) {
+    return value.stencilStoreOp;
+  }
+  return "undefined";
+}
+
+function toSubscriptTypegpuSubpassDepthStencilAttachment(value: GPUSubpassDepthStencilAttachment): SubscriptTypegpuSubpassDepthStencilAttachment {
+  return new SubscriptTypegpuSubpassDepthStencilAttachment(
+    value.view.textureView,
+    resolveGPULoadOpForGPUSubpassDepthStencilAttachmentDepthLoadOp(value),
+    resolveGPUStoreOpForGPUSubpassDepthStencilAttachmentDepthStoreOp(value),
+    value.depthClearValue,
+    resolveGPULoadOpForGPUSubpassDepthStencilAttachmentStencilLoadOp(value),
+    resolveGPUStoreOpForGPUSubpassDepthStencilAttachmentStencilStoreOp(value),
+    defaultStencilClearValue(value.stencilClearValue),
+  );
+}
+
+function toSubscriptTypegpuSubpassRenderPassDescriptor(value: GPUSubpassRenderPassDescriptor): SubscriptTypegpuSubpassRenderPassDescriptor {
+  const nullableDepthStencilAttachment: GPUSubpassDepthStencilAttachment | null = defaultSubpassDepthAttachment(value.depthStencilAttachment);
+  return new SubscriptTypegpuSubpassRenderPassDescriptor(
+    defaultLabel(value.label),
+    value.passLayout.subpassPassLayout,
+    toSubscriptTypegpuExtent3D(value.extent),
+    toSubscriptTypegpuSubpassColorAttachmentArray(value.colorAttachments),
+    nullableDepthStencilAttachment != null ? toSubscriptTypegpuSubpassDepthStencilAttachment(nullableDepthStencilAttachment) : null,
+  );
+}
+
 export class GPUBufferUsage {
   static readonly MAP_READ: u64 = 0x0001;
   static readonly MAP_WRITE: u64 = 0x0002;
@@ -1636,6 +1949,10 @@ function defaultTexture(value: GPUTextureBindingLayout | null = null): GPUTextur
 }
 
 function defaultStorageTexture(value: GPUStorageTextureBindingLayout | null = null): GPUStorageTextureBindingLayout | null {
+  return value;
+}
+
+function defaultInputAttachment(value: GPUInputAttachmentBindingLayout | null = null): GPUInputAttachmentBindingLayout | null {
   return value;
 }
 
@@ -1839,6 +2156,30 @@ function defaultDefaultQueue(value: GPUQueueDescriptor = {}): GPUQueueDescriptor
   return value;
 }
 
+function defaultByRegion(value: boolean = true): boolean {
+  return value;
+}
+
+function defaultUsesDepthStencil(value: boolean = false): boolean {
+  return value;
+}
+
+function defaultInputAttachments(value: GPUSubpassInputAttachment[] = []): GPUSubpassInputAttachment[] {
+  return value;
+}
+
+function defaultSubpassDepthLayout(value: GPUAttachmentLayout | null = null): GPUAttachmentLayout | null {
+  return value;
+}
+
+function defaultDependencies(value: GPUSubpassDependency[] = []): GPUSubpassDependency[] {
+  return value;
+}
+
+function defaultSubpassDepthAttachment(value: GPUSubpassDepthStencilAttachment | null = null): GPUSubpassDepthStencilAttachment | null {
+  return value;
+}
+
 const usageErrors: string[] = [];
 
 function recordUsageError(message: string): void {
@@ -1867,6 +2208,8 @@ const nullCommandBuffer: SubscriptTypegpuCommandBuffer = subscript_typegpu_comma
 const nullRenderBundleEncoder: SubscriptTypegpuRenderBundleEncoder = subscript_typegpu_render_bundle_encoder_null();
 const nullRenderBundle: SubscriptTypegpuRenderBundle = subscript_typegpu_render_bundle_null();
 const nullQuerySet: SubscriptTypegpuQuerySet = subscript_typegpu_query_set_null();
+const nullSubpassPassLayout: SubscriptTypegpuSubpassPassLayout = subscript_typegpu_subpass_pass_layout_null();
+const nullSubpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder = subscript_typegpu_subpass_render_pass_encoder_null();
 
 function checkGPUTexelCopyTextureInfo(value: GPUTexelCopyTextureInfo, member: string): boolean {
   const texture: GPUTexture = value.texture;
@@ -2069,6 +2412,52 @@ function checkGPUTexelCopyBufferInfo(value: GPUTexelCopyBufferInfo, member: stri
   if (buffer.disposed) {
     recordUsageError(member + ": GPUBuffer is disposed");
     return false;
+  }
+  return true;
+}
+
+function checkGPUSubpassColorAttachment(value: GPUSubpassColorAttachment, member: string): boolean {
+  const view: GPUTextureView = value.view;
+  if (view.disposed) {
+    recordUsageError(member + ": GPUTextureView is disposed");
+    return false;
+  }
+  const resolveTarget: GPUTextureView | null = defaultResolveTarget(value.resolveTarget);
+  if (resolveTarget != null) {
+    if (resolveTarget.disposed) {
+      recordUsageError(member + ": GPUTextureView is disposed");
+      return false;
+    }
+  }
+  return true;
+}
+
+function checkGPUSubpassDepthStencilAttachment(value: GPUSubpassDepthStencilAttachment, member: string): boolean {
+  const view: GPUTextureView = value.view;
+  if (view.disposed) {
+    recordUsageError(member + ": GPUTextureView is disposed");
+    return false;
+  }
+  return true;
+}
+
+function checkGPUSubpassRenderPassDescriptor(value: GPUSubpassRenderPassDescriptor, member: string): boolean {
+  const passLayout: GPUSubpassPassLayout = value.passLayout;
+  if (passLayout.disposed) {
+    recordUsageError(member + ": GPUSubpassPassLayout is disposed");
+    return false;
+  }
+  const colorAttachments: GPUSubpassColorAttachment[] = value.colorAttachments;
+  for (const colorAttachmentsItem of colorAttachments) {
+    if (!checkGPUSubpassColorAttachment(colorAttachmentsItem, member)) {
+      return false;
+    }
+  }
+  const depthStencilAttachment: GPUSubpassDepthStencilAttachment | null = defaultSubpassDepthAttachment(value.depthStencilAttachment);
+  if (depthStencilAttachment != null) {
+    if (!checkGPUSubpassDepthStencilAttachment(depthStencilAttachment, member)) {
+      return false;
+    }
   }
   return true;
 }
@@ -2338,6 +2727,12 @@ export class GPUDevice {
       recordUsageError("GPUDevice.createBindGroupLayout: GPUDevice is disposed");
       return GPUBindGroupLayout.disposedResult();
     }
+    for (const entry of descriptor.entries) {
+      if (entry.inputAttachment != null && subscript_typegpu_tiled_available() == 0) {
+        recordUsageError("GPUDevice.createBindGroupLayout: the backend has no tiled extension");
+        return GPUBindGroupLayout.disposedResult();
+      }
+    }
     return new GPUBindGroupLayout(subscript_typegpu_device_create_bind_group_layout(this.device, toSubscriptTypegpuBindGroupLayoutDescriptor(descriptor)));
   }
 
@@ -2564,6 +2959,37 @@ export class GPUDevice {
       return;
     }
     subscript_typegpu_device_set_label(this.device, value);
+  }
+
+  createSubpassPassLayout(descriptor: GPUSubpassPassLayoutDescriptor): GPUSubpassPassLayout {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.createSubpassPassLayout: GPUDevice is disposed");
+      return GPUSubpassPassLayout.disposedResult();
+    }
+    if (subscript_typegpu_tiled_available() == 0) {
+      recordUsageError("GPUDevice.createSubpassPassLayout: the backend has no tiled extension");
+      return GPUSubpassPassLayout.disposedResult();
+    }
+    return new GPUSubpassPassLayout(subscript_typegpu_device_create_subpass_pass_layout(this.device, toSubscriptTypegpuSubpassPassLayoutDescriptor(descriptor)));
+  }
+
+  createSubpassRenderPipeline(descriptor: GPURenderPipelineDescriptor, passLayout: GPUSubpassPassLayout, subpassIndex: u32): GPURenderPipeline {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.createSubpassRenderPipeline: GPUDevice is disposed");
+      return GPURenderPipeline.disposedResult();
+    }
+    if (!checkGPURenderPipelineDescriptor(descriptor, "GPUDevice.createSubpassRenderPipeline")) {
+      return GPURenderPipeline.disposedResult();
+    }
+    if (passLayout.disposed) {
+      recordUsageError("GPUDevice.createSubpassRenderPipeline" + ": GPUSubpassPassLayout is disposed");
+      return GPURenderPipeline.disposedResult();
+    }
+    if (subscript_typegpu_tiled_available() == 0) {
+      recordUsageError("GPUDevice.createSubpassRenderPipeline: the backend has no tiled extension");
+      return GPURenderPipeline.disposedResult();
+    }
+    return new GPURenderPipeline(subscript_typegpu_device_create_subpass_render_pipeline(this.device, toSubscriptTypegpuRenderPipelineDescriptor(descriptor), passLayout.subpassPassLayout, subpassIndex));
   }
 
   dispose(): void {
@@ -3421,6 +3847,21 @@ export class GPUCommandEncoder {
     subscript_typegpu_command_encoder_insert_debug_marker(this.commandEncoder, markerLabel);
   }
 
+  beginSubpassRenderPass(descriptor: GPUSubpassRenderPassDescriptor): GPUSubpassRenderPassEncoder {
+    if (this.disposedValue) {
+      recordUsageError("GPUCommandEncoder.beginSubpassRenderPass: GPUCommandEncoder is disposed");
+      return GPUSubpassRenderPassEncoder.disposedResult();
+    }
+    if (!checkGPUSubpassRenderPassDescriptor(descriptor, "GPUCommandEncoder.beginSubpassRenderPass")) {
+      return GPUSubpassRenderPassEncoder.disposedResult();
+    }
+    if (subscript_typegpu_tiled_available() == 0) {
+      recordUsageError("GPUCommandEncoder.beginSubpassRenderPass: the backend has no tiled extension");
+      return GPUSubpassRenderPassEncoder.disposedResult();
+    }
+    return new GPUSubpassRenderPassEncoder(subscript_typegpu_command_encoder_begin_subpass_render_pass(this.commandEncoder, toSubscriptTypegpuSubpassRenderPassDescriptor(descriptor)));
+  }
+
   dispose(): void {
     if (this.disposedValue) return;
     subscript_typegpu_command_encoder_release(this.commandEncoder);
@@ -4058,6 +4499,208 @@ export class GPUQuerySet {
     if (this.disposedValue) return;
     subscript_typegpu_query_set_release(this.querySet);
     this.querySet = nullQuerySet;
+    this.disposedValue = true;
+  }
+
+  [Symbol.dispose](): void {
+    this.dispose();
+  }
+}
+
+export class GPUSubpassPassLayout {
+  private disposedValue: boolean = false;
+
+  constructor(public subpassPassLayout: SubscriptTypegpuSubpassPassLayout) {}
+
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
+  static disposedResult(): GPUSubpassPassLayout {
+    const result = new GPUSubpassPassLayout(nullSubpassPassLayout);
+    result.disposedValue = true;
+    return result;
+  }
+
+  dispose(): void {
+    if (this.disposedValue) return;
+    if (subscript_typegpu_tiled_available() == 0) {
+      recordUsageError("GPUSubpassPassLayout.dispose: the backend has no tiled extension");
+      return;
+    }
+    subscript_typegpu_subpass_pass_layout_release(this.subpassPassLayout);
+    this.subpassPassLayout = nullSubpassPassLayout;
+    this.disposedValue = true;
+  }
+
+  [Symbol.dispose](): void {
+    this.dispose();
+  }
+}
+
+export class GPUSubpassRenderPassEncoder {
+  private disposedValue: boolean = false;
+
+  constructor(public subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder) {}
+
+  get disposed(): boolean {
+    return this.disposedValue;
+  }
+
+  static disposedResult(): GPUSubpassRenderPassEncoder {
+    const result = new GPUSubpassRenderPassEncoder(nullSubpassRenderPassEncoder);
+    result.disposedValue = true;
+    return result;
+  }
+
+  setPipeline(pipeline: GPURenderPipeline): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUSubpassRenderPassEncoder.setPipeline: GPUSubpassRenderPassEncoder is disposed");
+      return;
+    }
+    if (pipeline.disposed) {
+      recordUsageError("GPUSubpassRenderPassEncoder.setPipeline" + ": GPURenderPipeline is disposed");
+      return;
+    }
+    if (subscript_typegpu_tiled_available() == 0) {
+      recordUsageError("GPUSubpassRenderPassEncoder.setPipeline: the backend has no tiled extension");
+      return;
+    }
+    subscript_typegpu_subpass_render_pass_encoder_set_pipeline(this.subpassRenderPassEncoder, pipeline.renderPipeline);
+  }
+
+  setBindGroup(index: u32, bindGroup: GPUBindGroup | null, dynamicOffsets: u32[] = []): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUSubpassRenderPassEncoder.setBindGroup: GPUSubpassRenderPassEncoder is disposed");
+      return;
+    }
+    if (bindGroup != null) {
+      if (bindGroup.disposed) {
+        recordUsageError("GPUSubpassRenderPassEncoder.setBindGroup" + ": GPUBindGroup is disposed");
+        return;
+      }
+    }
+    if (subscript_typegpu_tiled_available() == 0) {
+      recordUsageError("GPUSubpassRenderPassEncoder.setBindGroup: the backend has no tiled extension");
+      return;
+    }
+    subscript_typegpu_subpass_render_pass_encoder_set_bind_group(this.subpassRenderPassEncoder, index, toNullableSubscriptTypegpuBindGroup(bindGroup), dynamicOffsets);
+  }
+
+  setVertexBuffer(slot: u32, buffer: GPUBuffer | null, offset: u64, size: u64): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUSubpassRenderPassEncoder.setVertexBuffer: GPUSubpassRenderPassEncoder is disposed");
+      return;
+    }
+    if (buffer != null) {
+      if (buffer.disposed) {
+        recordUsageError("GPUSubpassRenderPassEncoder.setVertexBuffer" + ": GPUBuffer is disposed");
+        return;
+      }
+    }
+    if (subscript_typegpu_tiled_available() == 0) {
+      recordUsageError("GPUSubpassRenderPassEncoder.setVertexBuffer: the backend has no tiled extension");
+      return;
+    }
+    subscript_typegpu_subpass_render_pass_encoder_set_vertex_buffer(this.subpassRenderPassEncoder, slot, toNullableSubscriptTypegpuBuffer(buffer), offset, size);
+  }
+
+  setIndexBuffer(buffer: GPUBuffer, indexFormat: GPUIndexFormat, offset: u64, size: u64): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUSubpassRenderPassEncoder.setIndexBuffer: GPUSubpassRenderPassEncoder is disposed");
+      return;
+    }
+    if (buffer.disposed) {
+      recordUsageError("GPUSubpassRenderPassEncoder.setIndexBuffer" + ": GPUBuffer is disposed");
+      return;
+    }
+    if (subscript_typegpu_tiled_available() == 0) {
+      recordUsageError("GPUSubpassRenderPassEncoder.setIndexBuffer: the backend has no tiled extension");
+      return;
+    }
+    subscript_typegpu_subpass_render_pass_encoder_set_index_buffer(this.subpassRenderPassEncoder, buffer.buffer, indexFormat, offset, size);
+  }
+
+  draw(vertexCount: u32, instanceCount: u32 = 1, firstVertex: u32 = 0, firstInstance: u32 = 0): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUSubpassRenderPassEncoder.draw: GPUSubpassRenderPassEncoder is disposed");
+      return;
+    }
+    if (subscript_typegpu_tiled_available() == 0) {
+      recordUsageError("GPUSubpassRenderPassEncoder.draw: the backend has no tiled extension");
+      return;
+    }
+    subscript_typegpu_subpass_render_pass_encoder_draw(this.subpassRenderPassEncoder, vertexCount, instanceCount, firstVertex, firstInstance);
+  }
+
+  drawIndexed(indexCount: u32, instanceCount: u32 = 1, firstIndex: u32 = 0, baseVertex: i32 = 0, firstInstance: u32 = 0): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUSubpassRenderPassEncoder.drawIndexed: GPUSubpassRenderPassEncoder is disposed");
+      return;
+    }
+    if (subscript_typegpu_tiled_available() == 0) {
+      recordUsageError("GPUSubpassRenderPassEncoder.drawIndexed: the backend has no tiled extension");
+      return;
+    }
+    subscript_typegpu_subpass_render_pass_encoder_draw_indexed(this.subpassRenderPassEncoder, indexCount, instanceCount, firstIndex, baseVertex, firstInstance);
+  }
+
+  setViewport(x: f32, y: f32, width: f32, height: f32, minDepth: f32, maxDepth: f32): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUSubpassRenderPassEncoder.setViewport: GPUSubpassRenderPassEncoder is disposed");
+      return;
+    }
+    if (subscript_typegpu_tiled_available() == 0) {
+      recordUsageError("GPUSubpassRenderPassEncoder.setViewport: the backend has no tiled extension");
+      return;
+    }
+    subscript_typegpu_subpass_render_pass_encoder_set_viewport(this.subpassRenderPassEncoder, x, y, width, height, minDepth, maxDepth);
+  }
+
+  setScissorRect(x: u32, y: u32, width: u32, height: u32): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUSubpassRenderPassEncoder.setScissorRect: GPUSubpassRenderPassEncoder is disposed");
+      return;
+    }
+    if (subscript_typegpu_tiled_available() == 0) {
+      recordUsageError("GPUSubpassRenderPassEncoder.setScissorRect: the backend has no tiled extension");
+      return;
+    }
+    subscript_typegpu_subpass_render_pass_encoder_set_scissor_rect(this.subpassRenderPassEncoder, x, y, width, height);
+  }
+
+  nextSubpass(): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUSubpassRenderPassEncoder.nextSubpass: GPUSubpassRenderPassEncoder is disposed");
+      return;
+    }
+    if (subscript_typegpu_tiled_available() == 0) {
+      recordUsageError("GPUSubpassRenderPassEncoder.nextSubpass: the backend has no tiled extension");
+      return;
+    }
+    subscript_typegpu_subpass_render_pass_encoder_next_subpass(this.subpassRenderPassEncoder);
+  }
+
+  end(): void {
+    if (this.disposedValue) {
+      recordUsageError("GPUSubpassRenderPassEncoder.end: GPUSubpassRenderPassEncoder is disposed");
+      return;
+    }
+    if (subscript_typegpu_tiled_available() == 0) {
+      recordUsageError("GPUSubpassRenderPassEncoder.end: the backend has no tiled extension");
+      return;
+    }
+    subscript_typegpu_subpass_render_pass_encoder_end(this.subpassRenderPassEncoder);
+  }
+
+  dispose(): void {
+    if (this.disposedValue) return;
+    if (subscript_typegpu_tiled_available() == 0) {
+      recordUsageError("GPUSubpassRenderPassEncoder.dispose: the backend has no tiled extension");
+      return;
+    }
+    subscript_typegpu_subpass_render_pass_encoder_release(this.subpassRenderPassEncoder);
+    this.subpassRenderPassEncoder = nullSubpassRenderPassEncoder;
     this.disposedValue = true;
   }
 

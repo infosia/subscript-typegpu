@@ -4249,3 +4249,282 @@ reason = "the facade records callback cancellation, but the pinned IDL has no pu
 enum_name = "GPUDeviceLostReason"
 mirror = "SUBSCRIPT_TYPEGPU_DEVICE_LOST_REASON_FAILED_CREATION"
 reason = "the facade records failed creation, but the pinned IDL has no public string member for it"
+
+# Companion ABI declarations outside the pinned GPUWeb IDL.
+[[api.subpass]]
+name = "GPUInputAttachmentBindingLayout"
+reason = "projects the yawgpu InputAttachmentBindingLayout record"
+
+[[api.subpass]]
+name = "GPUInputAttachmentBindingLayout.sampleType"
+reason = "maps the sampleType field of the yawgpu InputAttachmentBindingLayout record"
+
+[[api.subpass]]
+name = "GPUInputAttachmentBindingLayout.multisampled"
+reason = "maps the multisampled field of the yawgpu InputAttachmentBindingLayout record"
+
+[[api.subpass]]
+name = "GPUAttachmentLayout"
+reason = "projects the yawgpu AttachmentLayout record"
+
+[[api.subpass]]
+name = "GPUAttachmentLayout.format"
+reason = "maps the format field of the yawgpu AttachmentLayout record"
+
+[[api.subpass]]
+name = "GPUAttachmentLayout.sampleCount"
+reason = "maps the sampleCount field of the yawgpu AttachmentLayout record"
+
+[[api.subpass]]
+name = "GPUSubpassInputAttachment"
+reason = "projects the yawgpu SubpassInputAttachment record"
+
+[[api.subpass]]
+name = "GPUSubpassInputAttachment.group"
+reason = "maps the group field of the yawgpu SubpassInputAttachment record"
+
+[[api.subpass]]
+name = "GPUSubpassInputAttachment.binding"
+reason = "maps the binding field of the yawgpu SubpassInputAttachment record"
+
+[[api.subpass]]
+name = "GPUSubpassInputAttachment.sourceSubpass"
+reason = "maps the sourceSubpass field of the yawgpu SubpassInputAttachment record"
+
+[[api.subpass]]
+name = "GPUSubpassInputAttachment.sourceAttachment"
+reason = "maps the sourceAttachment field of the yawgpu SubpassInputAttachment record"
+
+[[api.subpass]]
+name = "GPUSubpassDependency"
+reason = "projects the yawgpu SubpassDependency record"
+
+[[api.subpass]]
+name = "GPUSubpassDependency.srcSubpass"
+reason = "maps the srcSubpass field of the yawgpu SubpassDependency record"
+
+[[api.subpass]]
+name = "GPUSubpassDependency.dstSubpass"
+reason = "maps the dstSubpass field of the yawgpu SubpassDependency record"
+
+[[api.subpass]]
+name = "GPUSubpassDependency.dependencyType"
+reason = "maps the dependencyType field of the yawgpu SubpassDependency record"
+
+[[api.subpass]]
+name = "GPUSubpassDependency.byRegion"
+reason = "maps the byRegion field of the yawgpu SubpassDependency record"
+
+[[api.subpass]]
+name = "GPUSubpassLayout"
+reason = "projects the yawgpu SubpassLayout record"
+
+[[api.subpass]]
+name = "GPUSubpassLayout.colorAttachmentIndices"
+reason = "maps the colorAttachmentIndices field of the yawgpu SubpassLayout record"
+
+[[api.subpass]]
+name = "GPUSubpassLayout.usesDepthStencil"
+reason = "maps the usesDepthStencil field of the yawgpu SubpassLayout record"
+
+[[api.subpass]]
+name = "GPUSubpassLayout.inputAttachments"
+reason = "maps the inputAttachments field of the yawgpu SubpassLayout record"
+
+[[api.subpass]]
+name = "GPUSubpassPassLayoutDescriptor"
+reason = "projects the yawgpu SubpassPassLayoutDescriptor record"
+
+[[api.subpass]]
+name = "GPUSubpassPassLayoutDescriptor.label"
+reason = "maps the label field of the yawgpu SubpassPassLayoutDescriptor record"
+
+[[api.subpass]]
+name = "GPUSubpassPassLayoutDescriptor.colorAttachments"
+reason = "maps the colorAttachments field of the yawgpu SubpassPassLayoutDescriptor record"
+
+[[api.subpass]]
+name = "GPUSubpassPassLayoutDescriptor.depthStencilAttachment"
+reason = "maps the depthStencilAttachment field of the yawgpu SubpassPassLayoutDescriptor record"
+
+[[api.subpass]]
+name = "GPUSubpassPassLayoutDescriptor.subpasses"
+reason = "maps the subpasses field of the yawgpu SubpassPassLayoutDescriptor record"
+
+[[api.subpass]]
+name = "GPUSubpassPassLayoutDescriptor.dependencies"
+reason = "maps the dependencies field of the yawgpu SubpassPassLayoutDescriptor record"
+
+[[api.subpass]]
+name = "GPUSubpassColorAttachment"
+reason = "projects the yawgpu SubpassColorAttachment record"
+
+[[api.subpass]]
+name = "GPUSubpassColorAttachment.view"
+reason = "maps the view field of the yawgpu SubpassColorAttachment record"
+
+[[api.subpass]]
+name = "GPUSubpassColorAttachment.resolveTarget"
+reason = "maps the resolveTarget field of the yawgpu SubpassColorAttachment record"
+
+[[api.subpass]]
+name = "GPUSubpassColorAttachment.loadOp"
+reason = "maps the loadOp field of the yawgpu SubpassColorAttachment record"
+
+[[api.subpass]]
+name = "GPUSubpassColorAttachment.storeOp"
+reason = "maps the storeOp field of the yawgpu SubpassColorAttachment record"
+
+[[api.subpass]]
+name = "GPUSubpassColorAttachment.clearValue"
+reason = "maps the clearValue field of the yawgpu SubpassColorAttachment record"
+
+[[api.subpass]]
+name = "GPUSubpassDepthStencilAttachment"
+reason = "projects the yawgpu SubpassDepthStencilAttachment record"
+
+[[api.subpass]]
+name = "GPUSubpassDepthStencilAttachment.view"
+reason = "maps the view field of the yawgpu SubpassDepthStencilAttachment record"
+
+[[api.subpass]]
+name = "GPUSubpassDepthStencilAttachment.depthLoadOp"
+reason = "maps the depthLoadOp field of the yawgpu SubpassDepthStencilAttachment record"
+
+[[api.subpass]]
+name = "GPUSubpassDepthStencilAttachment.depthStoreOp"
+reason = "maps the depthStoreOp field of the yawgpu SubpassDepthStencilAttachment record"
+
+[[api.subpass]]
+name = "GPUSubpassDepthStencilAttachment.depthClearValue"
+reason = "maps the depthClearValue field of the yawgpu SubpassDepthStencilAttachment record"
+
+[[api.subpass]]
+name = "GPUSubpassDepthStencilAttachment.stencilLoadOp"
+reason = "maps the stencilLoadOp field of the yawgpu SubpassDepthStencilAttachment record"
+
+[[api.subpass]]
+name = "GPUSubpassDepthStencilAttachment.stencilStoreOp"
+reason = "maps the stencilStoreOp field of the yawgpu SubpassDepthStencilAttachment record"
+
+[[api.subpass]]
+name = "GPUSubpassDepthStencilAttachment.stencilClearValue"
+reason = "maps the stencilClearValue field of the yawgpu SubpassDepthStencilAttachment record"
+
+[[api.subpass]]
+name = "GPUSubpassRenderPassDescriptor"
+reason = "projects the yawgpu SubpassRenderPassDescriptor record"
+
+[[api.subpass]]
+name = "GPUSubpassRenderPassDescriptor.label"
+reason = "maps the label field of the yawgpu SubpassRenderPassDescriptor record"
+
+[[api.subpass]]
+name = "GPUSubpassRenderPassDescriptor.passLayout"
+reason = "maps the passLayout field of the yawgpu SubpassRenderPassDescriptor record"
+
+[[api.subpass]]
+name = "GPUSubpassRenderPassDescriptor.extent"
+reason = "maps the extent field of the yawgpu SubpassRenderPassDescriptor record"
+
+[[api.subpass]]
+name = "GPUSubpassRenderPassDescriptor.colorAttachments"
+reason = "maps the colorAttachments field of the yawgpu SubpassRenderPassDescriptor record"
+
+[[api.subpass]]
+name = "GPUSubpassRenderPassDescriptor.depthStencilAttachment"
+reason = "maps the depthStencilAttachment field of the yawgpu SubpassRenderPassDescriptor record"
+
+[[api.subpass]]
+name = "GPUSubpassPassLayout"
+reason = "owns the yawgpu SubpassPassLayout handle"
+
+[[api.subpass]]
+name = "GPUSubpassPassLayout.dispose"
+reason = "exposes dispose on the owned tiled handle"
+
+[[api.subpass]]
+name = "GPUSubpassPassLayout.disposed"
+reason = "exposes disposed on the owned tiled handle"
+
+[[api.subpass]]
+name = "GPUSubpassRenderPassEncoder"
+reason = "owns the yawgpu SubpassRenderPassEncoder handle"
+
+[[api.subpass]]
+name = "GPUSubpassRenderPassEncoder.dispose"
+reason = "exposes dispose on the owned tiled handle"
+
+[[api.subpass]]
+name = "GPUSubpassRenderPassEncoder.disposed"
+reason = "exposes disposed on the owned tiled handle"
+
+[[api.subpass]]
+name = "GPUSubpassRenderPassEncoder.nextSubpass"
+reason = "exposes nextSubpass on the owned tiled handle"
+
+[[api.subpass]]
+name = "GPUSubpassRenderPassEncoder.end"
+reason = "exposes end on the owned tiled handle"
+
+[[api.subpass]]
+name = "GPUSubpassRenderPassEncoder.draw"
+reason = "exposes draw on the owned tiled handle"
+
+[[api.subpass]]
+name = "GPUSubpassRenderPassEncoder.drawIndexed"
+reason = "exposes drawIndexed on the owned tiled handle"
+
+[[api.subpass]]
+name = "GPUSubpassRenderPassEncoder.setPipeline"
+reason = "exposes setPipeline on the owned tiled handle"
+
+[[api.subpass]]
+name = "GPUSubpassRenderPassEncoder.setBindGroup"
+reason = "exposes setBindGroup on the owned tiled handle"
+
+[[api.subpass]]
+name = "GPUSubpassRenderPassEncoder.setVertexBuffer"
+reason = "exposes setVertexBuffer on the owned tiled handle"
+
+[[api.subpass]]
+name = "GPUSubpassRenderPassEncoder.setIndexBuffer"
+reason = "exposes setIndexBuffer on the owned tiled handle"
+
+[[api.subpass]]
+name = "GPUSubpassRenderPassEncoder.setViewport"
+reason = "exposes setViewport on the owned tiled handle"
+
+[[api.subpass]]
+name = "GPUSubpassRenderPassEncoder.setScissorRect"
+reason = "exposes setScissorRect on the owned tiled handle"
+
+[[api.subpass]]
+name = "GPUDevice.createSubpassPassLayout"
+reason = "creates the shared subpass layout"
+
+[[api.subpass]]
+name = "GPUDevice.createSubpassRenderPipeline"
+reason = "specializes a render pipeline for a layout and subpass"
+
+[[api.subpass]]
+name = "GPUCommandEncoder.beginSubpassRenderPass"
+reason = "begins a native tiled render pass"
+
+[[api.subpass]]
+name = "GPUBindGroupLayoutEntry.inputAttachment"
+reason = "chains the pass-local input binding layout"
+
+[[api.subpass]]
+name = "GPUSubpassDependencyType"
+reason = "maps the three yawgpu dependency values"
+
+[[api.default_helper_renames]]
+member = "GPUSubpassPassLayoutDescriptor.depthStencilAttachment"
+helper = "SubpassDepthLayout"
+reason = "the optional tiled depth attachment has its own descriptor type"
+
+[[api.default_helper_renames]]
+member = "GPUSubpassRenderPassDescriptor.depthStencilAttachment"
+helper = "SubpassDepthAttachment"
+reason = "the optional tiled depth attachment has its own descriptor type"

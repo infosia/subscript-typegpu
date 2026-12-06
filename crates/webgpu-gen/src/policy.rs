@@ -59,6 +59,9 @@ pub(crate) struct Policy {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ApiSection {
+    /// J20 extension types and members with their rationale.
+    #[serde(default)]
+    pub subpass: Vec<ExportRow>,
     /// IDL interfaces emitted as wrapper classes, in output order.
     pub interfaces: Vec<String>,
     /// IDL dictionaries emitted as Q33 descriptors, in output order.
@@ -442,7 +445,7 @@ pub(crate) struct HostOnlyRow {
 }
 
 /// A named facade export with its policy reason.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ExportRow {
     /// Exact generated `subscript_typegpu_*` export name.

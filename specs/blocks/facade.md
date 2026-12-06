@@ -98,6 +98,37 @@ collide.
   Apple GPU) and `maxSubpasses>=2`. Red: b40 fails the checker before
   the API members of `api-layer.md` J19 exist.
 
+- **L17 — The tiled objects.** Rev 0, 2026-12-06. Source: the
+  request of L16, items 3 to 5. The shapes are the yawgpu `80e3c63`
+  declarations in `yawgpu/src/lib.rs` and `yawgpu/src/ffi/tiled.rs`.
+  1. Two handle types: `SubscriptTypegpuSubpassPassLayout` and
+     `SubscriptTypegpuSubpassRenderPassEncoder`. Each has a release
+     export and an A7 null export.
+  2. The descriptor structs follow the yawgpu structs field by field.
+     A pointer and a count follow B1. `dependencyType` is a `uint32_t`
+     with the values 0 (`ColorToInput`), 1 (`DepthToInput`), and 2
+     (`ColorDepthToInput`).
+  3. The exports are
+     `subscript_typegpu_device_create_subpass_pass_layout`,
+     `subscript_typegpu_device_create_subpass_render_pipeline`
+     (the existing render pipeline descriptor, the pass layout, and
+     the subpass index), `subscript_typegpu_command_encoder_begin_subpass_render_pass`,
+     and one export for each encoder function: `next_subpass`, `end`,
+     `set_pipeline`, `set_bind_group`, `set_vertex_buffer`,
+     `set_index_buffer`, `draw`, `draw_indexed`, `set_viewport`, and
+     `set_scissor_rect`.
+  4. With no L16 table, each export calls nothing. A creation export
+     returns a null handle. A creation export with a null receiver
+     also returns a null handle (L-rule null checks).
+  5. The bind group layout entry gains an input attachment kind. If
+     the entry selects it and the table exists, the lowering chains a
+     `YaWGPUInputAttachmentBindingLayout` (`sType` `0x70000010`,
+     `sampleType`, `multisampled`) on the entry.
+  6. A created pass layout and a created subpass encoder follow L11.
+  Tests: a facade unit test calls each export with no table and
+  asserts the null result. The API layer programs of `api-layer.md`
+  J20 reach each export.
+
 - **L14 — The surface family is host-only and resolved on demand.**
   Rev 0, 2026-08-23. The ten webgpu.h surface functions
   (`wgpuInstanceCreateSurface`, `wgpuSurfaceConfigure`,

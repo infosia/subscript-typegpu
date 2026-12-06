@@ -1224,30 +1224,132 @@ extern "C" fn coverage_178(adapter: SubscriptTypegpuAdapter) {
     facade::subscript_typegpu_adapter_release(adapter)
 }
 
-/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_tiled_available`].
-extern "C" fn coverage_179() -> i32 {
+/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_device_create_subpass_pass_layout`].
+extern "C" fn coverage_179(device: SubscriptTypegpuDevice, descriptor: *const SubscriptTypegpuSubpassPassLayoutDescriptor) -> SubscriptTypegpuSubpassPassLayout {
     super::coverage_hit(179);
+    facade::subscript_typegpu_device_create_subpass_pass_layout(device, descriptor)
+}
+
+/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_device_create_subpass_render_pipeline`].
+extern "C" fn coverage_180(device: SubscriptTypegpuDevice, descriptor: *const SubscriptTypegpuRenderPipelineDescriptor, pass_layout: SubscriptTypegpuSubpassPassLayout, subpass_index: u32) -> SubscriptTypegpuRenderPipeline {
+    super::coverage_hit(180);
+    facade::subscript_typegpu_device_create_subpass_render_pipeline(device, descriptor, pass_layout, subpass_index)
+}
+
+/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_command_encoder_begin_subpass_render_pass`].
+extern "C" fn coverage_181(commandEncoder: SubscriptTypegpuCommandEncoder, descriptor: *const SubscriptTypegpuSubpassRenderPassDescriptor) -> SubscriptTypegpuSubpassRenderPassEncoder {
+    super::coverage_hit(181);
+    facade::subscript_typegpu_command_encoder_begin_subpass_render_pass(commandEncoder, descriptor)
+}
+
+/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_subpass_render_pass_encoder_set_pipeline`].
+extern "C" fn coverage_182(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, pipeline: SubscriptTypegpuRenderPipeline) {
+    super::coverage_hit(182);
+    facade::subscript_typegpu_subpass_render_pass_encoder_set_pipeline(subpassRenderPassEncoder, pipeline)
+}
+
+/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_subpass_render_pass_encoder_set_bind_group`].
+extern "C" fn coverage_183(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, groupIndex: u32, group: SubscriptTypegpuBindGroup, dynamicOffsets_count: usize, dynamicOffsets: *const u32) {
+    super::coverage_hit(183);
+    facade::subscript_typegpu_subpass_render_pass_encoder_set_bind_group(subpassRenderPassEncoder, groupIndex, group, dynamicOffsets_count, dynamicOffsets)
+}
+
+/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_subpass_render_pass_encoder_set_vertex_buffer`].
+extern "C" fn coverage_184(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, slot: u32, buffer: SubscriptTypegpuBuffer, offset: u64, size: u64) {
+    super::coverage_hit(184);
+    facade::subscript_typegpu_subpass_render_pass_encoder_set_vertex_buffer(subpassRenderPassEncoder, slot, buffer, offset, size)
+}
+
+/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_subpass_render_pass_encoder_set_index_buffer`].
+extern "C" fn coverage_185(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, buffer: SubscriptTypegpuBuffer, format: i32, offset: u64, size: u64) {
+    super::coverage_hit(185);
+    facade::subscript_typegpu_subpass_render_pass_encoder_set_index_buffer(subpassRenderPassEncoder, buffer, format, offset, size)
+}
+
+/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_subpass_render_pass_encoder_draw`].
+extern "C" fn coverage_186(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, vertexCount: u32, instanceCount: u32, firstVertex: u32, firstInstance: u32) {
+    super::coverage_hit(186);
+    facade::subscript_typegpu_subpass_render_pass_encoder_draw(subpassRenderPassEncoder, vertexCount, instanceCount, firstVertex, firstInstance)
+}
+
+/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_subpass_render_pass_encoder_draw_indexed`].
+extern "C" fn coverage_187(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, indexCount: u32, instanceCount: u32, firstIndex: u32, baseVertex: i32, firstInstance: u32) {
+    super::coverage_hit(187);
+    facade::subscript_typegpu_subpass_render_pass_encoder_draw_indexed(subpassRenderPassEncoder, indexCount, instanceCount, firstIndex, baseVertex, firstInstance)
+}
+
+/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_subpass_render_pass_encoder_set_viewport`].
+extern "C" fn coverage_188(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, x: f32, y: f32, width: f32, height: f32, minDepth: f32, maxDepth: f32) {
+    super::coverage_hit(188);
+    facade::subscript_typegpu_subpass_render_pass_encoder_set_viewport(subpassRenderPassEncoder, x, y, width, height, minDepth, maxDepth)
+}
+
+/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_subpass_render_pass_encoder_set_scissor_rect`].
+extern "C" fn coverage_189(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder, x: u32, y: u32, width: u32, height: u32) {
+    super::coverage_hit(189);
+    facade::subscript_typegpu_subpass_render_pass_encoder_set_scissor_rect(subpassRenderPassEncoder, x, y, width, height)
+}
+
+/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_subpass_render_pass_encoder_next_subpass`].
+extern "C" fn coverage_190(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder) {
+    super::coverage_hit(190);
+    facade::subscript_typegpu_subpass_render_pass_encoder_next_subpass(subpassRenderPassEncoder)
+}
+
+/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_subpass_render_pass_encoder_end`].
+extern "C" fn coverage_191(subpassRenderPassEncoder: SubscriptTypegpuSubpassRenderPassEncoder) {
+    super::coverage_hit(191);
+    facade::subscript_typegpu_subpass_render_pass_encoder_end(subpassRenderPassEncoder)
+}
+
+/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_subpass_pass_layout_null`].
+extern "C" fn coverage_192() -> SubscriptTypegpuSubpassPassLayout {
+    super::coverage_hit(192);
+    facade::subscript_typegpu_subpass_pass_layout_null()
+}
+
+/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_subpass_pass_layout_release`].
+extern "C" fn coverage_193(handle: SubscriptTypegpuSubpassPassLayout) {
+    super::coverage_hit(193);
+    facade::subscript_typegpu_subpass_pass_layout_release(handle)
+}
+
+/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_subpass_render_pass_encoder_null`].
+extern "C" fn coverage_194() -> SubscriptTypegpuSubpassRenderPassEncoder {
+    super::coverage_hit(194);
+    facade::subscript_typegpu_subpass_render_pass_encoder_null()
+}
+
+/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_subpass_render_pass_encoder_release`].
+extern "C" fn coverage_195(handle: SubscriptTypegpuSubpassRenderPassEncoder) {
+    super::coverage_hit(195);
+    facade::subscript_typegpu_subpass_render_pass_encoder_release(handle)
+}
+
+/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_tiled_available`].
+extern "C" fn coverage_196() -> i32 {
+    super::coverage_hit(196);
     facade::subscript_typegpu_tiled_available()
 }
 
 /// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_adapter_has_multi_subpass`].
-extern "C" fn coverage_180(adapter: SubscriptTypegpuAdapter) -> i32 {
-    super::coverage_hit(180);
+extern "C" fn coverage_197(adapter: SubscriptTypegpuAdapter) -> i32 {
+    super::coverage_hit(197);
     facade::subscript_typegpu_adapter_has_multi_subpass(adapter)
 }
 
 /// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_device_has_multi_subpass`].
-extern "C" fn coverage_181(device: SubscriptTypegpuDevice) -> i32 {
-    super::coverage_hit(181);
+extern "C" fn coverage_198(device: SubscriptTypegpuDevice) -> i32 {
+    super::coverage_hit(198);
     facade::subscript_typegpu_device_has_multi_subpass(device)
 }
 
 /// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_adapter_get_tiled_capabilities`].
-extern "C" fn coverage_182(
+extern "C" fn coverage_199(
     adapter: SubscriptTypegpuAdapter,
     out: *mut SubscriptTypegpuTiledCapabilities,
 ) -> i32 {
-    super::coverage_hit(182);
+    super::coverage_hit(199);
     facade::subscript_typegpu_adapter_get_tiled_capabilities(adapter, out)
 }
 
@@ -1433,6 +1535,23 @@ pub fn facade_export_names() -> &'static [&'static str] {
         "subscript_typegpu_device_release",
         "subscript_typegpu_adapter_null",
         "subscript_typegpu_adapter_release",
+        "subscript_typegpu_device_create_subpass_pass_layout",
+        "subscript_typegpu_device_create_subpass_render_pipeline",
+        "subscript_typegpu_command_encoder_begin_subpass_render_pass",
+        "subscript_typegpu_subpass_render_pass_encoder_set_pipeline",
+        "subscript_typegpu_subpass_render_pass_encoder_set_bind_group",
+        "subscript_typegpu_subpass_render_pass_encoder_set_vertex_buffer",
+        "subscript_typegpu_subpass_render_pass_encoder_set_index_buffer",
+        "subscript_typegpu_subpass_render_pass_encoder_draw",
+        "subscript_typegpu_subpass_render_pass_encoder_draw_indexed",
+        "subscript_typegpu_subpass_render_pass_encoder_set_viewport",
+        "subscript_typegpu_subpass_render_pass_encoder_set_scissor_rect",
+        "subscript_typegpu_subpass_render_pass_encoder_next_subpass",
+        "subscript_typegpu_subpass_render_pass_encoder_end",
+        "subscript_typegpu_subpass_pass_layout_null",
+        "subscript_typegpu_subpass_pass_layout_release",
+        "subscript_typegpu_subpass_render_pass_encoder_null",
+        "subscript_typegpu_subpass_render_pass_encoder_release",
         "subscript_typegpu_tiled_available",
         "subscript_typegpu_adapter_has_multi_subpass",
         "subscript_typegpu_device_has_multi_subpass",
@@ -1622,6 +1741,23 @@ pub fn facade_symbols() -> Vec<(String, *const u8)> {
         ("subscript_typegpu_device_release".to_owned(), facade::subscript_typegpu_device_release as *const u8),
         ("subscript_typegpu_adapter_null".to_owned(), facade::subscript_typegpu_adapter_null as *const u8),
         ("subscript_typegpu_adapter_release".to_owned(), facade::subscript_typegpu_adapter_release as *const u8),
+        ("subscript_typegpu_device_create_subpass_pass_layout".to_owned(), facade::subscript_typegpu_device_create_subpass_pass_layout as *const u8),
+        ("subscript_typegpu_device_create_subpass_render_pipeline".to_owned(), facade::subscript_typegpu_device_create_subpass_render_pipeline as *const u8),
+        ("subscript_typegpu_command_encoder_begin_subpass_render_pass".to_owned(), facade::subscript_typegpu_command_encoder_begin_subpass_render_pass as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_set_pipeline".to_owned(), facade::subscript_typegpu_subpass_render_pass_encoder_set_pipeline as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_set_bind_group".to_owned(), facade::subscript_typegpu_subpass_render_pass_encoder_set_bind_group as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_set_vertex_buffer".to_owned(), facade::subscript_typegpu_subpass_render_pass_encoder_set_vertex_buffer as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_set_index_buffer".to_owned(), facade::subscript_typegpu_subpass_render_pass_encoder_set_index_buffer as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_draw".to_owned(), facade::subscript_typegpu_subpass_render_pass_encoder_draw as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_draw_indexed".to_owned(), facade::subscript_typegpu_subpass_render_pass_encoder_draw_indexed as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_set_viewport".to_owned(), facade::subscript_typegpu_subpass_render_pass_encoder_set_viewport as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_set_scissor_rect".to_owned(), facade::subscript_typegpu_subpass_render_pass_encoder_set_scissor_rect as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_next_subpass".to_owned(), facade::subscript_typegpu_subpass_render_pass_encoder_next_subpass as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_end".to_owned(), facade::subscript_typegpu_subpass_render_pass_encoder_end as *const u8),
+        ("subscript_typegpu_subpass_pass_layout_null".to_owned(), facade::subscript_typegpu_subpass_pass_layout_null as *const u8),
+        ("subscript_typegpu_subpass_pass_layout_release".to_owned(), facade::subscript_typegpu_subpass_pass_layout_release as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_null".to_owned(), facade::subscript_typegpu_subpass_render_pass_encoder_null as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_release".to_owned(), facade::subscript_typegpu_subpass_render_pass_encoder_release as *const u8),
         ("subscript_typegpu_tiled_available".to_owned(), facade::subscript_typegpu_tiled_available as *const u8),
         ("subscript_typegpu_adapter_has_multi_subpass".to_owned(), facade::subscript_typegpu_adapter_has_multi_subpass as *const u8),
         ("subscript_typegpu_device_has_multi_subpass".to_owned(), facade::subscript_typegpu_device_has_multi_subpass as *const u8),
@@ -1811,9 +1947,26 @@ pub fn facade_counting_symbols() -> Vec<(String, *const u8)> {
         ("subscript_typegpu_device_release".to_owned(), coverage_176 as *const u8),
         ("subscript_typegpu_adapter_null".to_owned(), coverage_177 as *const u8),
         ("subscript_typegpu_adapter_release".to_owned(), coverage_178 as *const u8),
-        ("subscript_typegpu_tiled_available".to_owned(), coverage_179 as *const u8),
-        ("subscript_typegpu_adapter_has_multi_subpass".to_owned(), coverage_180 as *const u8),
-        ("subscript_typegpu_device_has_multi_subpass".to_owned(), coverage_181 as *const u8),
-        ("subscript_typegpu_adapter_get_tiled_capabilities".to_owned(), coverage_182 as *const u8),
+        ("subscript_typegpu_device_create_subpass_pass_layout".to_owned(), coverage_179 as *const u8),
+        ("subscript_typegpu_device_create_subpass_render_pipeline".to_owned(), coverage_180 as *const u8),
+        ("subscript_typegpu_command_encoder_begin_subpass_render_pass".to_owned(), coverage_181 as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_set_pipeline".to_owned(), coverage_182 as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_set_bind_group".to_owned(), coverage_183 as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_set_vertex_buffer".to_owned(), coverage_184 as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_set_index_buffer".to_owned(), coverage_185 as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_draw".to_owned(), coverage_186 as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_draw_indexed".to_owned(), coverage_187 as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_set_viewport".to_owned(), coverage_188 as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_set_scissor_rect".to_owned(), coverage_189 as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_next_subpass".to_owned(), coverage_190 as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_end".to_owned(), coverage_191 as *const u8),
+        ("subscript_typegpu_subpass_pass_layout_null".to_owned(), coverage_192 as *const u8),
+        ("subscript_typegpu_subpass_pass_layout_release".to_owned(), coverage_193 as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_null".to_owned(), coverage_194 as *const u8),
+        ("subscript_typegpu_subpass_render_pass_encoder_release".to_owned(), coverage_195 as *const u8),
+        ("subscript_typegpu_tiled_available".to_owned(), coverage_196 as *const u8),
+        ("subscript_typegpu_adapter_has_multi_subpass".to_owned(), coverage_197 as *const u8),
+        ("subscript_typegpu_device_has_multi_subpass".to_owned(), coverage_198 as *const u8),
+        ("subscript_typegpu_adapter_get_tiled_capabilities".to_owned(), coverage_199 as *const u8),
     ]
 }

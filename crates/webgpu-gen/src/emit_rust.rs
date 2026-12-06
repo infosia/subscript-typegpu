@@ -765,6 +765,11 @@ pub(crate) fn render(
     }
     if plan.tiled {
         out.push('\n');
+        let handles = crate::patterns::subpass::HANDLES.map(str::to_owned);
+        out.push_str(&handles::rust_subscript_typegpu_opaque_block(&handles));
+        out.push_str(&handles::rust_subscript_typegpu_aliases(&handles));
+        out.push_str(crate::patterns::subpass::NATIVE_TYPES);
+        out.push_str(&crate::patterns::subpass::exports(plan, false)?);
         out.push_str(&crate::patterns::tiled::rust_discovery());
     }
     Ok(out)

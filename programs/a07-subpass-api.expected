@@ -1,0 +1,4 @@
+validation=null
+afterCopy=validation
+GPUCommandEncoder.beginSubpassRenderPass: GPUSubpassPassLayout is disposed
+GPUSubpassRenderPassEncoder.draw: GPUSubpassRenderPassEncoder is disposed

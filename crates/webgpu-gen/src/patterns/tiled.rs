@@ -63,7 +63,7 @@ pub(crate) fn c_record() -> String {
     out
 }
 
-// yawgpu 80e3c63, ffi/tiled.rs. Subpass handles and descriptors are opaque to discovery.
+// yawgpu 80e3c63, ffi/tiled.rs. The table is present only when every symbol resolves.
 const SYMBOLS: &[(&str, &str)] = &[
     (
         "yawgpuAdapterGetTiledCapabilities",
@@ -71,58 +71,58 @@ const SYMBOLS: &[(&str, &str)] = &[
     ),
     (
         "yawgpuDeviceCreateSubpassPassLayout",
-        "(WGPUDevice, *const c_void) -> *mut c_void",
+        "(WGPUDevice, *const YaWGPUSubpassPassLayoutDescriptor) -> YaWGPUSubpassPassLayout",
     ),
-    ("yawgpuSubpassPassLayoutAddRef", "(*mut c_void)"),
-    ("yawgpuSubpassPassLayoutRelease", "(*mut c_void)"),
+    ("yawgpuSubpassPassLayoutAddRef", "(YaWGPUSubpassPassLayout)"),
+    ("yawgpuSubpassPassLayoutRelease", "(YaWGPUSubpassPassLayout)"),
     (
         "yawgpuDeviceCreateSubpassRenderPipeline",
-        "(WGPUDevice, *const c_void) -> WGPURenderPipeline",
+        "(WGPUDevice, *const YaWGPUSubpassRenderPipelineDescriptor) -> WGPURenderPipeline",
     ),
     (
         "yawgpuCommandEncoderBeginSubpassRenderPass",
-        "(WGPUCommandEncoder, *const c_void) -> *mut c_void",
+        "(WGPUCommandEncoder, *const YaWGPUSubpassRenderPassDescriptor) -> YaWGPUSubpassRenderPassEncoder",
     ),
-    ("yawgpuSubpassRenderPassEncoderNextSubpass", "(*mut c_void)"),
-    ("yawgpuSubpassRenderPassEncoderEnd", "(*mut c_void)"),
+    ("yawgpuSubpassRenderPassEncoderNextSubpass", "(YaWGPUSubpassRenderPassEncoder)"),
+    ("yawgpuSubpassRenderPassEncoderEnd", "(YaWGPUSubpassRenderPassEncoder)"),
     (
         "yawgpuSubpassRenderPassEncoderSetPipeline",
-        "(*mut c_void, WGPURenderPipeline)",
+        "(YaWGPUSubpassRenderPassEncoder, WGPURenderPipeline)",
     ),
     (
         "yawgpuSubpassRenderPassEncoderSetBindGroup",
-        "(*mut c_void, u32, WGPUBindGroup, usize, *const u32)",
+        "(YaWGPUSubpassRenderPassEncoder, u32, WGPUBindGroup, usize, *const u32)",
     ),
     (
         "yawgpuSubpassRenderPassEncoderSetVertexBuffer",
-        "(*mut c_void, u32, WGPUBuffer, u64, u64)",
+        "(YaWGPUSubpassRenderPassEncoder, u32, WGPUBuffer, u64, u64)",
     ),
     (
         "yawgpuSubpassRenderPassEncoderSetIndexBuffer",
-        "(*mut c_void, WGPUBuffer, u32, u64, u64)",
+        "(YaWGPUSubpassRenderPassEncoder, WGPUBuffer, u32, u64, u64)",
     ),
     (
         "yawgpuSubpassRenderPassEncoderDraw",
-        "(*mut c_void, u32, u32, u32, u32)",
+        "(YaWGPUSubpassRenderPassEncoder, u32, u32, u32, u32)",
     ),
     (
         "yawgpuSubpassRenderPassEncoderDrawIndexed",
-        "(*mut c_void, u32, u32, u32, i32, u32)",
+        "(YaWGPUSubpassRenderPassEncoder, u32, u32, u32, i32, u32)",
     ),
     (
         "yawgpuSubpassRenderPassEncoderSetViewport",
-        "(*mut c_void, f32, f32, f32, f32, f32, f32)",
+        "(YaWGPUSubpassRenderPassEncoder, f32, f32, f32, f32, f32, f32)",
     ),
     (
         "yawgpuSubpassRenderPassEncoderSetScissorRect",
-        "(*mut c_void, u32, u32, u32, u32)",
+        "(YaWGPUSubpassRenderPassEncoder, u32, u32, u32, u32)",
     ),
-    ("yawgpuSubpassRenderPassEncoderAddRef", "(*mut c_void)"),
-    ("yawgpuSubpassRenderPassEncoderRelease", "(*mut c_void)"),
+    ("yawgpuSubpassRenderPassEncoderAddRef", "(YaWGPUSubpassRenderPassEncoder)"),
+    ("yawgpuSubpassRenderPassEncoderRelease", "(YaWGPUSubpassRenderPassEncoder)"),
 ];
 
 pub(crate) fn rust_table() -> String {
-    let mut out = String::from("#[allow(dead_code)] // Discovery requires every entry, including rendering commands.\nstruct TiledTable {\n");
+    let mut out = String::from("#[allow(dead_code)] // Discovery requires every entry, including both AddRef functions.\nstruct TiledTable {\n");
     for (name, signature) in SYMBOLS {
         out.push_str(&format!("    // SAFETY: signature from yawgpu ffi/tiled.rs.\n    {name}: unsafe extern \"C\" fn{signature},\n"));
     }

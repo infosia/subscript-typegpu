@@ -122,7 +122,7 @@ fn api_accounting_and_absence_enum_members_are_stable() {
             generated.wrapper_constructs,
             generated.result_constructs,
         ),
-        (540, 106, 24, 21, 5),
+        (540, 173, 24, 23, 5),
     );
     assert_eq!(
         generated.absence_enum_members,
@@ -137,6 +137,10 @@ fn api_accounting_and_absence_enum_members_are_stable() {
             "GPURenderPassDepthStencilAttachment.depthStoreOp",
             "GPURenderPassDepthStencilAttachment.stencilLoadOp",
             "GPURenderPassDepthStencilAttachment.stencilStoreOp",
+            "GPUSubpassDepthStencilAttachment.depthLoadOp",
+            "GPUSubpassDepthStencilAttachment.depthStoreOp",
+            "GPUSubpassDepthStencilAttachment.stencilLoadOp",
+            "GPUSubpassDepthStencilAttachment.stencilStoreOp",
         ],
     );
 }

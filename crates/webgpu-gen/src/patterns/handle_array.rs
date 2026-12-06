@@ -141,7 +141,14 @@ pub(crate) fn rust_export(op: &ArrayOp) -> Result<String, crate::policy::PolicyE
         "{recv}: {}",
         naming::subscript_typegpu_type(&op.receiver)
     )];
-    let mut guards = String::new();
+    let (mut guards, function) = if op.receiver == "subpass_render_pass_encoder" {
+        (
+            "    let Some(tiled) = tiled_table() else { return; };\n".to_owned(),
+            format!("(tiled.{})", op.wgpu_fn),
+        )
+    } else {
+        (String::new(), op.wgpu_fn.clone())
+    };
     let mut call_args = vec![format!("{recv}.cast()")];
     for arg in &op.args {
         let name = naming::camel(arg_name(arg));
@@ -194,7 +201,7 @@ pub(crate) fn rust_export(op: &ArrayOp) -> Result<String, crate::policy::PolicyE
         subscript_typegpu_fn = op.subscript_typegpu_fn,
         params = params.join(", "),
         param = op.param,
-        wgpu_fn = op.wgpu_fn,
+        wgpu_fn = function,
         call_args = call_args.join(", "),
     ))
 }

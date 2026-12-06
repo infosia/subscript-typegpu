@@ -12,6 +12,54 @@ impl Drop for StubDirectory {
     }
 }
 
+fn check_subpass_exports_without_table() {
+    use std::ptr::{dangling, dangling_mut};
+
+    // Non-null sentinels would abort if any stub were called. The absent table
+    // must also be checked before reading a caller's descriptor.
+    let pass = dangling_mut();
+    let layout = dangling_mut();
+    assert!(
+        subscript_typegpu_device_create_subpass_pass_layout(dangling_mut(), dangling()).is_null()
+    );
+    assert!(subscript_typegpu_device_create_subpass_render_pipeline(
+        dangling_mut(),
+        dangling(),
+        layout,
+        0
+    )
+    .is_null());
+    assert!(subscript_typegpu_command_encoder_begin_subpass_render_pass(
+        dangling_mut(),
+        dangling()
+    )
+    .is_null());
+    subscript_typegpu_subpass_render_pass_encoder_set_pipeline(pass, dangling_mut());
+    subscript_typegpu_subpass_render_pass_encoder_set_bind_group(
+        pass,
+        0,
+        dangling_mut(),
+        1,
+        dangling(),
+    );
+    subscript_typegpu_subpass_render_pass_encoder_set_vertex_buffer(pass, 0, dangling_mut(), 0, 4);
+    subscript_typegpu_subpass_render_pass_encoder_set_index_buffer(pass, dangling_mut(), 1, 0, 4);
+    subscript_typegpu_subpass_render_pass_encoder_draw(pass, 3, 1, 0, 0);
+    subscript_typegpu_subpass_render_pass_encoder_draw_indexed(pass, 3, 1, 0, 0, 0);
+    subscript_typegpu_subpass_render_pass_encoder_set_viewport(pass, 0., 0., 1., 1., 0., 1.);
+    subscript_typegpu_subpass_render_pass_encoder_set_scissor_rect(pass, 0, 0, 1, 1);
+    subscript_typegpu_subpass_render_pass_encoder_next_subpass(pass);
+    subscript_typegpu_subpass_render_pass_encoder_end(pass);
+    subscript_typegpu_subpass_render_pass_encoder_release(pass);
+    subscript_typegpu_subpass_pass_layout_release(layout);
+    let null_pass = subscript_typegpu_subpass_render_pass_encoder_null();
+    let null_layout = subscript_typegpu_subpass_pass_layout_null();
+    assert!(null_pass.is_null());
+    assert!(null_layout.is_null());
+    subscript_typegpu_subpass_render_pass_encoder_release(null_pass);
+    subscript_typegpu_subpass_pass_layout_release(null_layout);
+}
+
 #[test]
 fn one_missing_tiled_symbol_disables_discovery() {
     const CHILD: &str = "SUBSCRIPT_TYPEGPU_PARTIAL_TILED_TEST";
@@ -39,6 +87,7 @@ fn one_missing_tiled_symbol_disables_discovery() {
             2
         );
         assert_eq!(out, sentinel);
+        check_subpass_exports_without_table();
         return;
     }
 

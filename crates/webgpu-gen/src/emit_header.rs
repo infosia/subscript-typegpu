@@ -55,6 +55,12 @@ pub(crate) fn render(
         out.push_str(&handles::c_typedef(object));
         out.push('\n');
     }
+    if plan.tiled {
+        for handle in crate::patterns::subpass::HANDLES {
+            out.push_str(&handles::c_typedef(handle));
+            out.push('\n');
+        }
+    }
     for set in &plan.const_sets {
         out.push('\n');
         out.push_str(&constants::c_const_set(set));
@@ -287,6 +293,10 @@ pub(crate) fn render(
     }
 
     if plan.tiled {
+        chunks.push(vec![Item::new(
+            None,
+            crate::patterns::subpass::exports(plan, true)?,
+        )]);
         chunks.push(
             crate::patterns::tiled::Query::ALL
                 .into_iter()
