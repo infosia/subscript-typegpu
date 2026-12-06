@@ -276,8 +276,9 @@ this block. Kernels are `kernel.md`. The runtime classes live in
   `FAIL validation` and the error's first line, a `b` or `a`
   program prints `pipeline:invalid` and then `FAIL` (T2: the
   message text never enters a golden). The runtime helpers
-  `createComputePipeline` and `createRenderPipeline` document that
-  they run inside the caller's scope. A program with no shader
+  `createComputePipeline`, `createRenderPipeline`, and
+  `createSubpassRenderPipeline` (`render.md` RN26) document that they
+  run inside the caller's scope. A program with no shader
   module and no pipeline has no scope and does not cite PI14. A
   harness test asserts, through the HIR, that every program with a
   creation call contains one `pushErrorScope("validation")` before

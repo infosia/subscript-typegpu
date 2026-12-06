@@ -78,6 +78,8 @@ pub(crate) struct RenderPipeline {
     pub(crate) fragment_output: Option<FragmentOutput>,
     /// The effective color formats, in attachment order (RN23).
     pub(crate) target_formats: Vec<String>,
+    /// The first global color slot of the fragment result (RN24).
+    pub(crate) location: u32,
     /// The `GPUIndexFormat` of an indexed draw, when the spec names one (RN18).
     pub(crate) index_format: Option<String>,
     /// The declaration position.
@@ -928,6 +930,23 @@ pub(crate) fn discover(module: &Module) -> Result<Vec<RenderPipeline>, Vec<Diagn
                 continue;
             }
         };
+        let location = match crate::descriptor_field(module, options, "location")
+            .map_err(|e| vec![e])?
+            .flatten()
+        {
+            None => 0,
+            Some(value) => match pipeline::literal_u32(value) {
+                Some(location) => location,
+                None => {
+                    diagnostics.push(diagnostic(
+                        "RN24",
+                        "location must be a u32 literal",
+                        value.pos.clone(),
+                    ));
+                    continue;
+                }
+            },
+        };
         let target_formats = match target_formats(module, options, fragment_output.as_ref()) {
             Ok(value) => value,
             Err(error) => {
@@ -964,6 +983,7 @@ pub(crate) fn discover(module: &Module) -> Result<Vec<RenderPipeline>, Vec<Diagn
             varyings,
             fragment_output,
             target_formats,
+            location,
             index_format,
             pos: global.pos.clone(),
         };
@@ -1153,7 +1173,7 @@ fn binding_reads_stmt(
 /// An entry point the module does not declare gives an empty set, and emission then reports the
 /// missing kernel.
 ///
-/// The result includes every binding of an omitted layout parameter (K1).
+/// An omitted layout retains its stage visibility (K1). An input attachment needs a fragment read.
 fn stage_bindings(
     module: &Module,
     pipeline: &RenderPipeline,
@@ -1179,6 +1199,7 @@ fn stage_bindings(
             layout
                 .bindings
                 .iter()
+                .filter(|binding| !matches!(binding.kind, BindingKind::InputAttachment(_)))
                 .map(move |binding| (group, binding.name.clone()))
         })
         .collect();
@@ -1218,9 +1239,16 @@ fn unreached_binding(
 ) -> Result<Option<Diagnostic>, Diagnostic> {
     for layout in &pipeline.layouts {
         for binding in &layout.bindings {
-            if binding_visibility(module, pipeline, layout.group as usize, &binding.name)?
-                == (false, false)
-            {
+            let (vertex, fragment) =
+                binding_visibility(module, pipeline, layout.group as usize, &binding.name)?;
+            if vertex && matches!(binding.kind, BindingKind::InputAttachment(_)) {
+                return Ok(Some(diagnostic(
+                    "RN25",
+                    "input attachment in a vertex kernel",
+                    binding.pos.clone(),
+                )));
+            }
+            if !vertex && !fragment {
                 return Ok(Some(diagnostic(
                     "RN9",
                     format!(

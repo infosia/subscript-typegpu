@@ -25,6 +25,8 @@ import {
   GPUSamplerDescriptor,
   GPUShaderStage,
   GPUShaderModule,
+  GPUSubpassPassLayout,
+  GPUSubpassRenderPassEncoder,
   GPUBufferUsage,
   GPUMapMode,
   GPUTextureView,
@@ -138,6 +140,17 @@ export function writeTexturePixels(
     y += 1;
   }
   writeTextureBytes(queue, texture, bytes, bytesPerRow, width, height);
+}
+
+/** A fragment input at the current pixel. The host value represents that pixel. */
+export class InputAttachment<T> {
+  // The generator reads the sample type from this marker.
+  private values: T[] = [];
+  constructor(private pixel: Vec4f) {}
+
+  load(): Vec4f {
+    return this.pixel;
+  }
 }
 
 /**
@@ -1270,6 +1283,7 @@ export class ColorTargetSpec {
 export class RenderPipelineSpec {
   format!: GPUTextureFormat;
   targets?: ColorTargetSpec[] = [];
+  location?: u32 = 0;
   topology?: GPUPrimitiveTopology = "triangle-list";
   cullMode?: GPUCullMode = "none";
   frontFace?: GPUFrontFace = "ccw";
@@ -1372,6 +1386,7 @@ export function renderPipeline<V, O, F>(
     blend: spec.blend,
     depthStencil: spec.depthStencil,
     targets: spec.targets,
+    location: spec.location,
   };
 }
 
@@ -1394,6 +1409,7 @@ export function renderPipelineL<L, V, O, F>(
     blend: spec.blend,
     depthStencil: spec.depthStencil,
     targets: spec.targets,
+    location: spec.location,
   };
 }
 
@@ -1416,13 +1432,14 @@ export function renderPipelineInstanced<V, I, O, F>(
     blend: spec.blend,
     depthStencil: spec.depthStencil,
     targets: spec.targets,
+    location: spec.location,
   };
 }
 
 /**
  * One binding of a generated bind group layout.
  * `kind` is `uniform`, `read-only-storage`, `storage`, `texture`, `storageTexture`, `sampler`,
- * `comparisonSampler`, or `guard`.
+ * `comparisonSampler`, `inputAttachment`, or `guard`.
  * `visibility` is a shader stage mask, and `minBindingSize` is the byte size the layout engine
  * computes.
  */
@@ -1770,6 +1787,32 @@ export class RenderPipeline {
     pass.setIndexBuffer(buffer, this.indexFormat, 0, buffer.size);
   }
 
+  bindSubpass(
+    pass: GPUSubpassRenderPassEncoder,
+    groups: GPUBindGroup[],
+    vertexBuffers: GPUBuffer[],
+  ): void {
+    pass.setPipeline(this.pipeline);
+    let group: i32 = 0;
+    while (group < groups.length) {
+      pass.setBindGroup(group as u32, groups[group]);
+      group += 1;
+    }
+    let slot: i32 = 0;
+    while (slot < vertexBuffers.length) {
+      pass.setVertexBuffer(slot as u32, vertexBuffers[slot], 0, vertexBuffers[slot].size);
+      slot += 1;
+    }
+  }
+
+  setIndexBufferSubpass(pass: GPUSubpassRenderPassEncoder, buffer: GPUBuffer): void {
+    if (this.indexFormat == "undefined") {
+      authorTrap("RN18", "RenderPipeline.setIndexBufferSubpass", "indexFormat=undefined");
+      return;
+    }
+    pass.setIndexBuffer(buffer, this.indexFormat, 0, buffer.size);
+  }
+
   dispose(): void {
     this.pipeline.dispose();
   }
@@ -1806,6 +1849,12 @@ function nativeBindGroupLayoutEntries(
           binding: source.binding,
           visibility: source.visibility,
           buffer: { type: "storage", minBindingSize: source.minBindingSize },
+        });
+      } else if (source.kind == "inputAttachment") {
+        entries.push({
+          binding: source.binding,
+          visibility: source.visibility,
+          inputAttachment: { sampleType: "float", multisampled: false },
         });
       } else if (source.kind == "texture") {
         entries.push({
@@ -2020,6 +2069,7 @@ export function createComputePipeline(
 
 /**
  * Creates a `RenderPipeline` from the generated WGSL, entry names, layouts, and vertex layouts.
+ * If `spec.location` is nonzero, the call traps with RN24.
  * The call runs inside the caller's validation error scope and does not await.
  * The caller disposes the result.
  */
@@ -2032,21 +2082,58 @@ export function createRenderPipeline(
   vertexLayouts: VertexBufferLayoutSpec[],
   spec: RenderPipelineSpec,
 ): RenderPipeline {
+  if (spec.location != 0) {
+    authorTrap("RN24", "createRenderPipeline", `location=${spec.location}`);
+  }
+  return buildRenderPipeline(device, null, 0, wgsl, vertexEntry, fragmentEntry, layouts, vertexLayouts, spec);
+}
+
+/**
+ * Creates the pipeline for one subpass.
+ * The call runs inside the caller's validation error scope and does not await.
+ */
+export function createSubpassRenderPipeline(
+  device: GPUDevice,
+  passLayout: GPUSubpassPassLayout,
+  subpassIndex: u32,
+  wgsl: string,
+  vertexEntry: string,
+  fragmentEntry: string,
+  layouts: BindGroupLayoutSpec[],
+  vertexLayouts: VertexBufferLayoutSpec[],
+  spec: RenderPipelineSpec,
+): RenderPipeline {
+  return buildRenderPipeline(device, passLayout, subpassIndex, wgsl, vertexEntry, fragmentEntry, layouts, vertexLayouts, spec);
+}
+
+function buildRenderPipeline(
+  device: GPUDevice,
+  passLayout: GPUSubpassPassLayout | null,
+  subpassIndex: u32,
+  wgsl: string,
+  vertexEntry: string,
+  fragmentEntry: string,
+  layouts: BindGroupLayoutSpec[],
+  vertexLayouts: VertexBufferLayoutSpec[],
+  spec: RenderPipelineSpec,
+): RenderPipeline {
   const layoutEntries: GPUBindGroupLayoutEntry[][] = nativeBindGroupLayoutEntries(layouts);
   const nativeLayouts: GPUBindGroupLayout[] = createNativeBindGroupLayouts(device, layoutEntries);
-  let group: i32 = 0;
   const nativeVertexLayouts: GPUVertexBufferLayout[] = nativeVertexBufferLayouts(vertexLayouts);
   using shader = device.createShaderModule({ code: wgsl });
   using layout = device.createPipelineLayout({ bindGroupLayouts: nativeLayouts });
-  const pipeline = device.createRenderPipeline(renderPipelineDescriptor(
+  const descriptor = renderPipelineDescriptor(
     shader,
     layout,
     vertexEntry,
     fragmentEntry,
     nativeVertexLayouts,
     spec,
-  ));
-  group = 0;
+  );
+  const pipeline = passLayout == null
+    ? device.createRenderPipeline(descriptor)
+    : device.createSubpassRenderPipeline(descriptor, passLayout, subpassIndex);
+  let group: i32 = 0;
   while (group < nativeLayouts.length) {
     nativeLayouts[group].dispose();
     group += 1;
@@ -2070,7 +2157,8 @@ function bindGroupEntries(
   let authorCount: i32 = 0;
   let countIndex: i32 = 0;
   while (countIndex < spec.entries.length) {
-    if (spec.entries[countIndex].kind != "guard") authorCount += 1;
+    const kind = spec.entries[countIndex].kind;
+    if (kind != "guard" && kind != "inputAttachment") authorCount += 1;
     countIndex += 1;
   }
   if (authorCount != resources.length) {
@@ -2081,6 +2169,10 @@ function bindGroupEntries(
   let resourceIndex: i32 = 0;
   while (index < spec.entries.length) {
     const specEntry: BindGroupLayoutEntrySpec = spec.entries[index];
+    if (specEntry.kind == "inputAttachment") {
+      index += 1;
+      continue;
+    }
     let resource: BindingResource = { buffer: null, textureView: null, sampler: null };
     if (specEntry.kind == "guard") {
       if (guardBuffer == null) {
@@ -2133,10 +2225,9 @@ function bindGroupEntries(
 }
 
 /**
- * Creates a bind group from a generated layout spec and one resource per authored binding, in
- * declaration order.
- * A resource count that differs from the authored binding count traps with PI9.
- * A `guard` entry takes `guardBuffer` and consumes no resource.
+ * Creates a bind group with the buffer, texture, and sampler resources in declaration order.
+ * An incorrect resource count traps with PI9.
+ * A `guard` entry takes `guardBuffer`. An `inputAttachment` entry takes no resource and adds no native entry.
  */
 export function createBindGroup(
   device: GPUDevice,

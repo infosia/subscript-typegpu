@@ -1284,6 +1284,10 @@ fn binding_declaration(
                 access.wgsl(),
             )
         }
+        BindingKind::InputAttachment(index) => format!(
+            "@input_attachment_index({}) var {name}: input_attachment<f32>;",
+            crate::wgsl_u32_literal(index)
+        ),
         BindingKind::Sampler => format!("var {name}: sampler;"),
     };
     Ok(format!(
@@ -3415,6 +3419,23 @@ impl<'a> Emitter<'a> {
             op, target, value, ..
         } = &expr.kind
         else {
+            if let ExprKind::Call {
+                callee: Callee::Method { recv, name },
+                ..
+            } = &expr.kind
+            {
+                if name.source_name() == "load"
+                    && self.binding_ref(recv).is_some_and(|binding| {
+                        matches!(binding.kind, BindingKind::InputAttachment(_))
+                    })
+                {
+                    return Err(diagnostic(
+                        "RN25",
+                        "use the Vec4f result of input attachment load()",
+                        expr.pos.clone(),
+                    ));
+                }
+            }
             return self.snippet(expr);
         };
         let (root, field) = assignment_root(target);
@@ -3682,6 +3703,9 @@ impl<'a> Emitter<'a> {
                 if let Some(binding) = self.binding_ref(recv) {
                     let (args, eval) = self.arguments(args)?;
                     let text = match (binding.kind, name.as_str(), args.as_slice()) {
+                        (BindingKind::InputAttachment(_), "load", []) => {
+                            format!("inputAttachmentLoad({})", binding.name)
+                        }
                         (BindingKind::Uniform, "$", []) => binding.name,
                         (BindingKind::Storage | BindingKind::MutStorage, "get", [index]) => {
                             format!("{}[{index}]", binding.name)
@@ -6435,7 +6459,7 @@ fn render_interface_structs(
         for (location, field) in output.fields.iter().enumerate() {
             out.push_str(&format!(
                 "  @location({}) {}: vec4<f32>,\n",
-                crate::wgsl_u32_literal(location as u32),
+                crate::wgsl_u32_literal(u64::from(pipeline.location) + location as u64),
                 mapping::ident(field)
             ));
         }
@@ -6607,7 +6631,10 @@ pub(crate) fn emit_render(
         }
         name
     } else {
-        "@location(0u) vec4<f32>".to_owned()
+        format!(
+            "@location({}) vec4<f32>",
+            crate::wgsl_u32_literal(pipeline.location)
+        )
     };
     // Both bodies are emitted before the module text, because each walk records the builtins its
     // entry point declares (RN3).
@@ -6650,6 +6677,14 @@ pub(crate) fn emit_render(
             .try_any(|varying| crate::render::type_uses_f16(module, &varying.ty, &pipeline.pos))?;
     let mut out = String::new();
     let mut spans = Vec::new();
+    if pipeline
+        .layouts
+        .iter()
+        .flat_map(|layout| &layout.bindings)
+        .any(|binding| matches!(binding.kind, BindingKind::InputAttachment(_)))
+    {
+        out.push_str("enable chromium_internal_input_attachments;\n\n");
+    }
     if uses_f16 {
         out.push_str("enable f16;\n\n");
     }

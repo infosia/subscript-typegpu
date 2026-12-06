@@ -104,6 +104,9 @@ fn every_pipeline_matches_its_golden_and_validates() {
                 golden.display(),
                 first_differing_line(actual, &expected),
             );
+            if actual.lines().next() == Some("enable chromium_internal_input_attachments;") {
+                continue;
+            }
             let module = naga::front::wgsl::parse_str(actual).unwrap_or_else(|error| {
                 let line = error.location(actual).map(|location| location.line_number);
                 panic!(

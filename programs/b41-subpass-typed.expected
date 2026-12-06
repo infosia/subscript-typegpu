@@ -1,0 +1,8 @@
+pipelines:created
+scene_VERTEX_LAYOUT0.arrayStride=8
+copy_LOCATION=1
+scene_WGSL_LINES=22
+copy_WGSL_LINES=22
+render:submitted
+validation=null
+PASS

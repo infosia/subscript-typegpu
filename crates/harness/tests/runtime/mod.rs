@@ -606,3 +606,23 @@ fn unknown_device_imports_are_rejected() {
         );
     }
 }
+
+#[test]
+fn mixed_bind_group_omits_input_attachment_entries() {
+    if !super::differential::backend_is_available() {
+        return;
+    }
+    let fixture =
+        root().join("crates/harness/tests/fixtures/runtime/input-attachment-resources.ts");
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_subscript-typegpu-harness"))
+        .arg("dev")
+        .arg(fixture)
+        .output()
+        .expect("run mixed bind group");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&result.stdout), "PASS\n");
+}

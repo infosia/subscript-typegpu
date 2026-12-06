@@ -25,28 +25,21 @@ pub(crate) fn bind_group_factory_name(declaration: &str, group: u32) -> String {
     )
 }
 
-/// Returns the API-layer handle class that one binding kind takes as its resource (TX4).
-fn resource_type(kind: BindingKind) -> &'static str {
-    match kind {
-        BindingKind::Uniform
-        | BindingKind::Storage
-        | BindingKind::MutStorage
-        | BindingKind::Guard => "GPUBuffer",
-        BindingKind::Texture(_, _) | BindingKind::StorageTexture(_, _, _) => "GPUTextureView",
-        BindingKind::Sampler => "GPUSampler",
-    }
-}
-
-/// Returns the `BindingResource` factory that wraps one binding kind's handle (TX4).
-fn resource_factory(kind: BindingKind) -> &'static str {
-    match kind {
-        BindingKind::Uniform
-        | BindingKind::Storage
-        | BindingKind::MutStorage
-        | BindingKind::Guard => "bufferResource",
-        BindingKind::Texture(_, _) | BindingKind::StorageTexture(_, _, _) => "textureResource",
-        BindingKind::Sampler => "samplerResource",
-    }
+/// Yields the authored handles and their factories in layout order (PI15, RN25).
+fn resources(layout: &crate::pipeline::Layout) -> impl Iterator<Item = (&str, &str, &str)> {
+    layout.bindings.iter().filter_map(|binding| {
+        let (ty, factory) = match binding.kind {
+            BindingKind::Guard | BindingKind::InputAttachment(_) => return None,
+            BindingKind::Uniform | BindingKind::Storage | BindingKind::MutStorage => {
+                ("GPUBuffer", "bufferResource")
+            }
+            BindingKind::Texture(_, _) | BindingKind::StorageTexture(_, _, _) => {
+                ("GPUTextureView", "textureResource")
+            }
+            BindingKind::Sampler => ("GPUSampler", "samplerResource"),
+        };
+        Some((binding.name.as_str(), ty, factory))
+    })
 }
 
 /// Appends the typed resources class of one layout class and its factory (EG1, PI8).
@@ -59,40 +52,20 @@ fn emit_resources_class(out: &mut String, layout: &crate::pipeline::Layout) {
         "@Descriptor\nexport class {}Resources {{\n",
         layout.name
     ));
-    for binding in layout
-        .bindings
-        .iter()
-        .filter(|binding| binding.kind != BindingKind::Guard)
-    {
-        out.push_str(&format!(
-            "  {}!: {};\n",
-            binding.name,
-            resource_type(binding.kind)
-        ));
+    for (name, ty, _) in resources(layout) {
+        out.push_str(&format!("  {name}!: {ty};\n"));
     }
     out.push_str("}\n\n");
     out.push_str(&format!(
         "export function create{}Resources(\n",
         layout.name
     ));
-    for binding in layout
-        .bindings
-        .iter()
-        .filter(|binding| binding.kind != BindingKind::Guard)
-    {
-        out.push_str(&format!(
-            "  {}: {},\n",
-            binding.name,
-            resource_type(binding.kind)
-        ));
+    for (name, ty, _) in resources(layout) {
+        out.push_str(&format!("  {name}: {ty},\n"));
     }
     out.push_str(&format!("): {}Resources {{\n  return {{\n", layout.name));
-    for binding in layout
-        .bindings
-        .iter()
-        .filter(|binding| binding.kind != BindingKind::Guard)
-    {
-        out.push_str(&format!("    {}: {},\n", binding.name, binding.name));
+    for (name, _, _) in resources(layout) {
+        out.push_str(&format!("    {name}: {name},\n"));
     }
     out.push_str("  };\n}\n\n");
 }
@@ -114,16 +87,8 @@ fn emit_bind_group_factory(
         "/** Creates a bind group for the pipeline from the named resources. */\nexport function {factory}(\n  device: GPUDevice,\n  pipeline: {pipeline_type},\n  resources: {}Resources,\n): GPUBindGroup {{\n  using layout = pipeline.bindGroupLayout({});\n  return createBindGroup(device, layout, {declaration}_LAYOUT{}, [\n",
         layout.name, layout.group, layout.group,
     ));
-    for binding in layout
-        .bindings
-        .iter()
-        .filter(|binding| binding.kind != BindingKind::Guard)
-    {
-        out.push_str(&format!(
-            "    {}(resources.{}),\n",
-            resource_factory(binding.kind),
-            binding.name
-        ));
+    for (name, _, factory) in resources(layout) {
+        out.push_str(&format!("    {factory}(resources.{name}),\n"));
     }
     if pipeline_type == "ComputePipeline" {
         out.push_str(&format!(
@@ -354,6 +319,7 @@ fn emit_binding_entry(
             "minBindingSize: {}",
             binding_size(module, schemas, &binding.item_ty, &binding.pos)?,
         ),
+        BindingKind::InputAttachment(_) => "minBindingSize: 0, sampleType: \"float\"".to_owned(),
         BindingKind::Guard => "minBindingSize: 16".to_owned(),
         BindingKind::Texture(sample, dimension) => {
             let dimension = if dimension == crate::pipeline::TextureViewDimension::TwoD {
@@ -437,7 +403,7 @@ pub(crate) fn support_module(
                 .flat_map(|(pipeline, _)| &pipeline.layouts),
         )
     {
-        if emitted_resources.insert(&layout.symbol) {
+        if resources(layout).next().is_some() && emitted_resources.insert(&layout.symbol) {
             emit_resources_class(&mut out, layout);
         }
     }
@@ -524,9 +490,11 @@ pub(crate) fn support_module(
              export const {name}_VERTEX_ENTRY: string = \"{vertex}\";\n\
              export const {name}_FRAGMENT_ENTRY: string = \"{fragment}\";\n\
              export const {name}_TARGET_FORMAT: GPUTextureFormat = \"{format}\";\n\
+             export const {name}_LOCATION: u32 = {location};\n\
              export const {name}_TARGET_FORMATS: GPUTextureFormat[] = [{formats}];\n",
             name = pipeline.declaration,
             wgsl = escape_string(text),
+            location = pipeline.location,
             vertex = crate::mapping::ident(&crate::base_name(&pipeline.vertex_entry)),
             fragment = crate::mapping::ident(&crate::base_name(&pipeline.fragment_entry)),
         ));
@@ -566,7 +534,9 @@ pub(crate) fn support_module(
                 emit_binding_entry(&mut out, module, schemas, binding, visibility)?;
             }
             out.push_str("] };\n");
-            emit_bind_group_factory(&mut out, &pipeline.declaration, layout, "RenderPipeline");
+            if resources(layout).next().is_some() {
+                emit_bind_group_factory(&mut out, &pipeline.declaration, layout, "RenderPipeline");
+            }
         }
         for buffer in &pipeline.vertex_buffers {
             let schema = schemas

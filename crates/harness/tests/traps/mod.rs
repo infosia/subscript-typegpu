@@ -148,8 +148,16 @@ fn runtime_traps_are_named_and_numbered() {
             "PI16 ComputePipeline.dispatchIndirect guarded=true",
         ),
         (
+            "ordinary-output-location.ts",
+            "RN24 createRenderPipeline location=1",
+        ),
+        (
             "index-buffer-without-format.ts",
             "RN18 RenderPipeline.setIndexBuffer indexFormat=undefined",
+        ),
+        (
+            "subpass-index-buffer-without-format.ts",
+            "RN18 RenderPipeline.setIndexBufferSubpass indexFormat=undefined",
         ),
         (
             "texture-row-alignment.ts",

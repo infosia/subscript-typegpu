@@ -16,6 +16,7 @@ pub(crate) enum BindingKind {
     Uniform,
     Storage,
     MutStorage,
+    InputAttachment(u32),
     Texture(TextureSampleType, TextureViewDimension),
     StorageTexture(
         StorageTextureFormat,
@@ -147,7 +148,10 @@ impl BindingKind {
             Self::Storage => "storage, read",
             Self::MutStorage => "storage, read_write",
             Self::Guard => "uniform",
-            Self::Texture(_, _) | Self::StorageTexture(_, _, _) | Self::Sampler => "",
+            Self::InputAttachment(_)
+            | Self::Texture(_, _)
+            | Self::StorageTexture(_, _, _)
+            | Self::Sampler => "",
         }
     }
 
@@ -157,6 +161,7 @@ impl BindingKind {
             Self::Uniform => "uniform",
             Self::Storage => "read-only-storage",
             Self::MutStorage => "storage",
+            Self::InputAttachment(_) => "inputAttachment",
             Self::Texture(_, _) => "texture",
             Self::StorageTexture(_, _, _) => "storageTexture",
             Self::Sampler => "sampler",
@@ -338,6 +343,7 @@ pub(crate) fn library_class<'a>(
 /// a generator diagnostic.
 fn wrapper(
     module: &Module,
+    input_index: u32,
     ty: &Type,
     pos: &Pos,
 ) -> Result<Option<(BindingKind, Type)>, Diagnostic> {
@@ -359,7 +365,10 @@ fn wrapper(
         BindingKind::Storage
     } else if class.name.starts_with("MutStorage<") {
         BindingKind::MutStorage
-    } else if class.name.starts_with("Texture2d<") || class.name.starts_with("Texture2dArray<") {
+    } else if class.name.starts_with("InputAttachment<")
+        || class.name.starts_with("Texture2d<")
+        || class.name.starts_with("Texture2dArray<")
+    {
         let Some(values) = class.fields.iter().find(|field| field.name == "values") else {
             return Err(generator_diagnostic(
                 "library texture wrapper lost its typed marker field",
@@ -372,6 +381,16 @@ fn wrapper(
                 pos.clone(),
             ));
         };
+        if class.name.starts_with("InputAttachment<") {
+            if item.as_ref() != &Type::F32 {
+                return Err(diagnostic(
+                    "RN25",
+                    "input attachment type must be f32",
+                    pos.clone(),
+                ));
+            }
+            return Ok(Some((BindingKind::InputAttachment(input_index), Type::F32)));
+        }
         if item.as_ref() != &Type::F32 {
             return Err(diagnostic(
                 "TX1",
@@ -659,8 +678,9 @@ pub(crate) fn layout(
     // The binding index is the field's declaration position from 0 (PI3). A guarded declaration
     // appends its hidden binding after this loop.
     let mut bindings = Vec::new();
+    let mut input_index = 0;
     for (index, field) in class.fields.iter().enumerate() {
-        let Some((kind, item_ty)) = wrapper(module, &field.ty, &field.pos)? else {
+        let Some((kind, item_ty)) = wrapper(module, input_index, &field.ty, &field.pos)? else {
             return Err(diagnostic(
                 "PI3",
                 format!(
@@ -680,6 +700,9 @@ pub(crate) fn layout(
                 field.pos.clone(),
             ));
         }
+        if matches!(kind, BindingKind::InputAttachment(_)) {
+            input_index += 1;
+        }
         bindings.push(Binding {
             name: field.name.clone(),
             index: index as u32,
@@ -698,7 +721,7 @@ pub(crate) fn layout(
 
 /// Returns the value of an integer literal that fits a `u32`, and `None` for every other
 /// expression.
-fn literal_u32(expr: &Expr) -> Option<u32> {
+pub(crate) fn literal_u32(expr: &Expr) -> Option<u32> {
     let ExprKind::Int(value) = expr.kind else {
         return None;
     };
@@ -1165,6 +1188,18 @@ pub(crate) fn discover(
                 Ok(layout) => layouts.push(layout),
                 Err(error) => diagnostics.push(error),
             }
+        }
+        if let Some(input) = layouts
+            .iter()
+            .flat_map(|layout| &layout.bindings)
+            .find(|binding| matches!(binding.kind, BindingKind::InputAttachment(_)))
+        {
+            diagnostics.push(diagnostic(
+                "RN25",
+                "input attachment in a compute kernel",
+                input.pos.clone(),
+            ));
+            continue;
         }
         let invocation = callback.params.get(arity).ok_or_else(|| {
             vec![generator_diagnostic(

@@ -1262,7 +1262,12 @@ covers a library without the tiled symbols.
   the subpass encoder, with the J16 guard (`facade.md` L17,
   `api-layer.md` J20). Record: `specs/tracking/p38-subpass-api.md`.
 - **P39** — the typed layer: the input attachment resource, the
-  output slot location, `createSubpassRenderPipeline`, and the guide.
+  output slot location, `createSubpassRenderPipeline`, and the guide (`render.md` RN24 to RN26). Record:
+  `specs/tracking/p39-subpass-typed.md`.
+
+P39 exit: gate-green with b41 and the RN24 to RN26 fixtures,
+`tools/live.sh` green with x37 and x38, each other golden unchanged, a
+recorded red, and a phase review with no open CRITICAL or MAJOR.
 
 P38 exit: gate-green with a07 and the L17 unit test, `tools/live.sh`
 green with x36, each other golden unchanged, a recorded red, and a

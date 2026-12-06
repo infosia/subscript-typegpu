@@ -73,7 +73,9 @@ fn is_library_creation(module: &Module, symbol: &Symbol) -> bool {
     let source_name = symbol.source_name();
     let name = source_name.split('<').next().unwrap_or(&source_name);
     let file = match name {
-        "createComputePipeline" | "createRenderPipeline" => "typegpu.ts",
+        "createComputePipeline" | "createRenderPipeline" | "createSubpassRenderPipeline" => {
+            "typegpu.ts"
+        }
         "UiRenderer.create" => "typegpu-ui.ts",
         _ => return false,
     };
@@ -118,6 +120,7 @@ fn is_device_creation(module: &Module, receiver: &Expr, name: &str) -> bool {
             | "createComputePipeline"
             | "createComputePipelineAsync"
             | "createRenderPipeline"
+            | "createSubpassRenderPipeline"
             | "createRenderPipelineAsync"
     ) && is_gpu_device(module, receiver)
 }

@@ -451,3 +451,48 @@ const tri = renderPipeline(vert, frag, {
     assert!(wgsl.contains("let _g_colors_0 = Vertex(v.position, v.tint);"));
     assert!(wgsl.contains("return _g_ColorResult(_g_colors_0.point, _g_colors_0.tint);"));
 }
+
+#[test]
+fn mixed_layout_numbers_inputs_and_skips_their_host_resources() {
+    let generated = generate(
+        r#"
+import { InputAttachment, renderPipelineL, Uniform } from "./typegpu";
+import { Vec4f } from "./typegpu-types";
+@ValueType class Vertex { constructor(public point: Vec4f) {} }
+@ValueType class Point { constructor(public position: Vec4f) {} }
+@ValueType class Colors { constructor(public left: Vec4f, public right: Vec4f) {} }
+class Inputs {
+  constructor(public first: InputAttachment<f32>, public tint: Uniform<Vec4f>, public second: InputAttachment<f32>) {}
+}
+function vert(res: Inputs, vertex: Vertex): Point { return new Point(vertex.point); }
+function frag(res: Inputs): Colors { return new Colors(res.first.load().add(res.tint.$), res.second.load()); }
+const pair = renderPipelineL(vert, frag, { format: "rgba8unorm", location: 2, targets: [{ format: "rgba8unorm" }, { format: "rgba8unorm" }] });
+"#,
+    );
+    let wgsl = &generated.pipelines[0].1;
+    for expected in [
+        "@binding(0u) @input_attachment_index(0u) var first: input_attachment<f32>;",
+        "@binding(2u) @input_attachment_index(1u) var second: input_attachment<f32>;",
+        "@location(2u) left: vec4<f32>",
+        "@location(3u) right: vec4<f32>",
+    ] {
+        assert!(wgsl.contains(expected), "{wgsl}");
+    }
+    let support = &generated.support_module;
+    assert!(support.contains("class InputsResources {\n  tint!: GPUBuffer;\n}"));
+    assert!(support.contains("bufferResource(resources.tint),"));
+    assert!(support.contains("pair_LOCATION: u32 = 2;"));
+}
+
+#[test]
+fn input_only_layout_keeps_its_spec_and_omits_host_resource_helpers() {
+    let program = support::root().join("programs/b41-subpass-typed.ts");
+    let generated = subscript_typegpu_gen::generate(&support::program_files(&program))
+        .expect("generate typed subpass scene");
+    let support = &generated.support_module;
+    assert!(support.contains("export const copy_LAYOUT0: BindGroupLayoutSpec"));
+    assert!(!support.contains("CopyInputsResources"));
+    assert!(!support.contains("createCopyBindGroup0"));
+    assert!(support.contains("export class SceneResources"));
+    assert!(support.contains("export function createSceneBindGroup0"));
+}

@@ -292,6 +292,87 @@ does not say otherwise. Schemas are `schema.md`.
   device and compares each target with the host rasterizer (RN14).
   Red: b39 fails the checker without rule 2.
 
+- **RN24 — The output location.** Rev 0, 2026-12-06. Source: the
+  request of `facade.md` L16, item 7. A subpass fragment writes a
+  global color slot of the pass layout, and yawgpu `80e3c63` maps the
+  `@location` of the WGSL to that slot. The pipeline targets are the
+  targets of the subpass only.
+  1. `RenderPipelineSpec` gains `location?: u32 = 0`.
+  2. The fragment output `i` (RN23 rule 4, or the one `Vec4f` of RN8)
+     is `@location(location + i)`. The targets of rule 5 of RN23 do
+     not change.
+  3. `createRenderPipeline` with a `location` that is not 0 traps with
+     RN24. The pinned `GPUTextureFormat` has no unused target value,
+     so a standard pipeline cannot start at a later location.
+  4. Diagnostic (RN16): a non-literal `location`.
+  5. The support module exports `<name>_LOCATION: u32`.
+  A subpass whose color slots are not consecutive is not in this
+  rule.
+
+- **RN25 — The input attachment resource.** Rev 0, 2026-12-06.
+  Source: the request of `facade.md` L16, item 6.
+  1. `lib/typegpu.ts` exports `InputAttachment<T>`, beside
+     `Texture2d<T>`, with `T` = `f32`
+     only, and the kernel method `load(): Vec4f`.
+  2. An `InputAttachment<f32>` field of a layout class (RN17) is
+     `@group(g) @binding(b) @input_attachment_index(n) var <field>:
+     input_attachment<f32>;`. `n` is the order of the field among the
+     input attachment fields of the class, from 0. `load()` is
+     `inputAttachmentLoad(<field>)`.
+  3. If a module has an input attachment, its first line is `enable
+     chromium_internal_input_attachments;`.
+  4. The layout entry has the kind `inputAttachment`, the fragment
+     visibility, and `sampleType` `float`. The runtime gives the
+     native entry `inputAttachment: { sampleType: "float",
+     multisampled: false }` (`api-layer.md` J20 rule 5).
+  5. `createBindGroup` takes no resource for an `inputAttachment`
+     entry and gives the bind group no entry for it. A program sets no
+     bind group for a group that holds only input attachments (P38
+     record: yawgpu accepts it on Metal).
+  6. The harness does not give naga a module that starts with the
+     line of rule 3 (owner decision 2026-12-06, plan P36–P39). The
+     program that creates the pipeline holds the PI14 scope, and the
+     backend validates the module.
+  7. Diagnostics (RN16): an input attachment in a vertex kernel, an
+     input attachment in a compute kernel, a type argument other than
+     `f32`, and a `load()` result that is not used as a `Vec4f`.
+
+- **RN26 — The subpass pipeline.** Rev 0, 2026-12-06. Source: the
+  request of `facade.md` L16, item 4.
+  1. `createSubpassRenderPipeline(device, passLayout:
+     GPUSubpassPassLayout, subpassIndex: u32, wgsl, vertexEntry,
+     fragmentEntry, layouts, vertexLayouts, spec): RenderPipeline` has
+     the arguments of `createRenderPipeline` after the first three. It
+     calls `GPUDevice.createSubpassRenderPipeline` (`api-layer.md`
+     J20 rule 2). It accepts each `location`.
+  2. `RenderPipeline.bind` and `RenderPipeline.setIndexBuffer` accept
+     a `GPUSubpassRenderPassEncoder` as the pass. If the pinned
+     subscript cannot type one parameter with the two encoder classes,
+     the forms are `bindSubpass` and `setIndexBufferSubpass`, and the
+     tracking file records the diagnostic.
+  3. `docs/tiled-rendering.md` is the guide: discovery, the pass
+     layout, the two pipelines, the pass, and the rules of RN24 and
+     RN25. Its code blocks come from the programs of this rule.
+  Tests:
+  - `programs/b41-subpass-typed.ts` runs headless. It declares a
+    subpass 0 pipeline (a depth test, an indexed instanced quad, and a
+    storage buffer read) and a subpass 1 pipeline that reads slot 0
+    through an input attachment and writes slot 1 (`location: 1`). It
+    creates both, records a subpass pass, and prints the RN13 markers
+    and `validation=null`. Its WGSL goldens show rules 2 and 3 of
+    RN25 and rule 2 of RN24.
+  - `programs/x37-live-subpass-typed.ts` is criterion 1 of the
+    request. It draws the b41 scene with slot 0 and the depth slot
+    `TRANSIENT_ATTACHMENT`, and draws the same scene with two ordinary
+    passes and `textureLoad`. It prints `equal=true` if the two
+    readbacks of the output are equal.
+  - `programs/x38-live-subpass-outputs.ts` is criterion 2. Subpass 0
+    writes two colors. Subpass 1 reads both and writes their sum. It
+    compares the readback with a host calculation.
+  - A red fixture for each diagnostic of RN24 rule 4 and RN25 rule 7,
+    and a trap fixture for RN24 rule 3.
+  Red: b41 fails the checker before RN26.
+
 ## Rejections
 
 - **RN16 — Each rejection is a named diagnostic with a red fixture.**
