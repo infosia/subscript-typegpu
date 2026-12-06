@@ -139,6 +139,19 @@ fn feature_probes_require_boolean_results() {
 }
 
 #[test]
+fn tiled_discovery_requires_an_integer_status() {
+    let mirror = support::require_base_mirror!().replace(
+        "subscript_typegpu_tiled_available(): i32;",
+        "subscript_typegpu_tiled_available(): boolean;",
+    );
+    red(
+        &mirror,
+        &repo_file("crates/webgpu-gen/policy.toml"),
+        "api policy error (invalid): `mirror.subscript_typegpu_tiled_available`: unexpected tiled discovery signature",
+    );
+}
+
+#[test]
 fn result_record_fills_join_the_exact_output_record() {
     let mirror = support::require_base_mirror!().replace(
         "subscript_typegpu_adapter_get_limits(adapter: SubscriptTypegpuAdapter, out: SubscriptTypegpuLimits | null)",

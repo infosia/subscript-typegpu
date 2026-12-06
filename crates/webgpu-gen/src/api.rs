@@ -9,6 +9,7 @@ use crate::api_model::{
     IdlArgument, IdlMember, IdlMemberKind, IdlModel, IdlType, MirrorField, MirrorModel, MirrorParam,
 };
 use crate::naming;
+use crate::patterns::tiled::{self, Query as TiledQuery};
 use crate::policy::{ApiDeviationRow, ApiSection, Policy};
 
 /// The reserved member key of the `GPUDevice` constructor, which the host seam uses.
@@ -51,7 +52,7 @@ pub struct GeneratedApi {
     /// Wrapper classes emitted around the member surface, accounted
     /// separately from IDL members.
     pub wrapper_constructs: usize,
-    /// Facade-owned result classes emitted from F11 fill records.
+    /// API result types emitted from facade fill records.
     pub result_constructs: usize,
     /// Named policy notes for namespaces that become classes of static constants.
     pub namespace_reshape_notes: Vec<String>,
@@ -374,6 +375,7 @@ struct DefaultHelperPlan {
 /// Each variant carries the mirror export names and the plans that its renderer needs. The
 /// shape decides the renderer, not the IDL member kind alone.
 enum MethodPlan {
+    Tiled(TiledQuery),
     Async {
         name: String,
         begin: String,
@@ -611,6 +613,7 @@ impl MethodPlan {
             MethodPlan::RecordDrain { result_class, .. }
             | MethodPlan::RecordFill { result_class, .. } => Some(result_class),
             MethodPlan::MappedRange { .. }
+            | MethodPlan::Tiled(_)
             | MethodPlan::WriteBufferRange
             | MethodPlan::TypedWriteF32 { .. }
             | MethodPlan::TypedReadF32 { .. }
@@ -690,6 +693,7 @@ struct ApiPlan {
     override_members: usize,
     wrapper_constructs: usize,
     result_constructs: usize,
+    has_tiled_capabilities: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -874,7 +878,7 @@ fn build_plan(
     for row in &policy.deviations {
         if !(reachable.contains_key(&row.member)
             || host_owned_device && row.member == GPU_DEVICE_CONSTRUCTOR
-            || synthetic_typed_anchor(row).is_some())
+            || synthetic_anchor(row).is_some())
         {
             return Err(unknown(&row.member));
         }
@@ -898,9 +902,14 @@ fn build_plan(
     for row in policy
         .deviations
         .iter()
-        .filter(|row| synthetic_typed_anchor(row).is_some())
+        .filter(|row| synthetic_anchor(row).is_some())
     {
-        validate_synthetic_typed_deviation(row)?;
+        if !synthetic_anchor(row).is_some_and(|anchor| reachable.contains_key(anchor)) {
+            return Err(ApiPolicyError::Dead {
+                entry: row.member.clone(),
+            });
+        }
+        validate_synthetic_deviation(row)?;
         consume(&mut ledger, &format!("deviation:{}", row.member));
     }
 
@@ -988,7 +997,11 @@ fn build_plan(
     let pattern_members = policy.generate.len();
     let override_members = policy.deviations.len();
     let wrapper_constructs = policy.interfaces.len();
-    let result_constructs = result_records.len();
+    let has_tiled_capabilities = interfaces
+        .iter()
+        .flat_map(|i| &i.methods)
+        .any(|m| matches!(m, MethodPlan::Tiled(TiledQuery::Capabilities)));
+    let result_constructs = result_records.len() + usize::from(has_tiled_capabilities);
     Ok(ApiPlan {
         policy,
         descriptors,
@@ -1000,15 +1013,21 @@ fn build_plan(
         override_members,
         wrapper_constructs,
         result_constructs,
+        has_tiled_capabilities,
     })
 }
 
-/// The IDL member that a typed f32 deviation row attaches to, or `None` for any other row.
+/// The IDL member that anchors a generated companion method.
 ///
 /// A typed f32 member has no IDL declaration. It attaches to the IDL member of its byte-form
 /// sibling, so the emitted method lands in the right class (S3).
-fn synthetic_typed_anchor(row: &ApiDeviationRow) -> Option<&'static str> {
+fn synthetic_anchor(row: &ApiDeviationRow) -> Option<&'static str> {
     match (row.member.as_str(), row.pattern.as_str()) {
+        ("GPU.tiled", "tiled-discovery") => Some("GPU.requestAdapter"),
+        ("GPUAdapter.hasMultiSubpass" | "GPUAdapter.tiledCapabilities", "tiled-discovery") => {
+            Some("GPUAdapter.features")
+        }
+        ("GPUDevice.hasMultiSubpass", "tiled-discovery") => Some("GPUDevice.features"),
         (GPU_QUEUE_WRITE_BUFFER_F32, TYPED_WRITE_F32_PATTERN) => Some("GPUQueue.writeBuffer"),
         (GPU_BUFFER_READ_MAPPED_RANGE_F32, TYPED_READ_F32_PATTERN) => {
             Some("GPUBuffer.getMappedRange")
@@ -1037,7 +1056,7 @@ pub(crate) fn has_synthetic_typed_anchor(policy: &Policy, member: &str) -> bool 
     policy.api.as_ref().is_some_and(|api| {
         api.deviations
             .iter()
-            .any(|row| row.member == member && synthetic_typed_anchor(row).is_some())
+            .any(|row| row.member == member && synthetic_anchor(row).is_some())
     })
 }
 
@@ -1045,7 +1064,7 @@ pub(crate) fn has_synthetic_typed_anchor(policy: &Policy, member: &str) -> bool 
 ///
 /// The row has no IDL member to reshape, so member, pattern, and reason are the only fields it
 /// accepts.
-fn validate_synthetic_typed_deviation(row: &ApiDeviationRow) -> Result<(), ApiPolicyError> {
+fn validate_synthetic_deviation(row: &ApiDeviationRow) -> Result<(), ApiPolicyError> {
     let controls_are_empty = row.boundary_receiver.is_none()
         && row.drop_arguments.is_empty()
         && !row.nullable_return
@@ -1069,7 +1088,14 @@ fn validate_synthetic_typed_deviation(row: &ApiDeviationRow) -> Result<(), ApiPo
     } else {
         Err(ApiPolicyError::Invalid {
             entry: row.member.clone(),
-            message: "typed f32 deviations accept only member, pattern, and reason".to_owned(),
+            message: format!(
+                "{} deviations accept only member, pattern, and reason",
+                if row.pattern == "tiled-discovery" {
+                    "tiled"
+                } else {
+                    "typed f32"
+                }
+            ),
         })
     }
 }
@@ -4111,9 +4137,14 @@ fn build_interfaces(
             for row in policy
                 .deviations
                 .iter()
-                .filter(|row| synthetic_typed_anchor(row) == Some(member_key.as_str()))
+                .filter(|row| synthetic_anchor(row) == Some(member_key.as_str()))
             {
-                methods.push(build_synthetic_typed_method(mirror, row, &boundary)?);
+                let method = if row.pattern == "tiled-discovery" {
+                    build_tiled_method(mirror, row)?
+                } else {
+                    build_synthetic_typed_method(mirror, row, &boundary)?
+                };
+                methods.push(method);
             }
         }
         plans.push(InterfacePlan {
@@ -4129,6 +4160,58 @@ fn build_interfaces(
         });
     }
     Ok(plans)
+}
+
+/// Joins each vendor member to its L16 mirror signature.
+fn build_tiled_method(
+    mirror: &MirrorModel,
+    row: &ApiDeviationRow,
+) -> Result<MethodPlan, ApiPolicyError> {
+    let query = TiledQuery::ALL
+        .into_iter()
+        .find(|q| q.member() == row.member)
+        .ok_or_else(|| unknown(&row.member))?;
+    let name = query.export();
+    let function = mirror
+        .functions
+        .get(name)
+        .ok_or_else(|| unknown(&format!("mirror.{name}")))?;
+    let params: &[&str] = match query {
+        TiledQuery::Available => &[],
+        TiledQuery::AdapterFeature => &["SubscriptTypegpuAdapter"],
+        TiledQuery::DeviceFeature => &["SubscriptTypegpuDevice"],
+        TiledQuery::Capabilities => &[
+            "SubscriptTypegpuAdapter",
+            "SubscriptTypegpuTiledCapabilities | null",
+        ],
+    };
+    if function.return_type != "i32"
+        || !function
+            .params
+            .iter()
+            .map(|p| p.ty.as_str())
+            .eq(params.iter().copied())
+    {
+        return Err(ApiPolicyError::Invalid {
+            entry: format!("mirror.{name}"),
+            message: "unexpected tiled discovery signature".into(),
+        });
+    }
+    if query == TiledQuery::Capabilities {
+        let record = "SubscriptTypegpuTiledCapabilities";
+        let fields = mirror.classes.get(record).ok_or_else(|| unknown(record))?;
+        if !fields
+            .iter()
+            .map(|f| (f.name.as_str(), f.ty.as_str()))
+            .eq(tiled::FIELDS.map(|name| (name, "u32")))
+        {
+            return Err(ApiPolicyError::Invalid {
+                entry: record.into(),
+                message: "expected the four L16 capability fields".into(),
+            });
+        }
+    }
+    Ok(MethodPlan::Tiled(query))
 }
 
 /// Builds the method plan of one typed f32 deviation (S3).
@@ -5755,6 +5838,9 @@ fn render(plan: &ApiPlan) -> Result<String, ApiPolicyError> {
     for record in &plan.result_records {
         render_result_record(&mut out, record)?;
     }
+    if plan.has_tiled_capabilities {
+        out.push_str("export type GPUTiledCapabilities = SubscriptTypegpuTiledCapabilities;\n\n");
+    }
     render_record_entries(&mut out, &plan.descriptors)?;
     render_required_limits(&mut out, &plan.descriptors)?;
     for descriptor in &plan.descriptors {
@@ -5973,6 +6059,7 @@ fn method_params(method: &MethodPlan) -> &[MethodParamPlan] {
         MethodPlan::Async { params, .. } | MethodPlan::Operation { params, .. } => params,
         MethodPlan::Attribute { .. }
         | MethodPlan::MappedRange { .. }
+        | MethodPlan::Tiled(_)
         | MethodPlan::WriteBufferRange
         | MethodPlan::TypedWriteF32 { .. }
         | MethodPlan::TypedReadF32 { .. }
@@ -6881,6 +6968,9 @@ fn render_interface(
             MethodPlan::MappedRange { read, write } => {
                 render_mapped_range_methods(out, &guard, interface, read, write)
             }
+            MethodPlan::Tiled(query) => {
+                render_tiled_method(out, &guard, *query, &interface.raw_field)
+            }
             MethodPlan::WriteBufferRange => {
                 out.push_str("  writeBuffer(buffer: GPUBuffer, bufferOffset: u64, data: u8[], dataOffset?: u64, size?: u64): boolean {\n");
                 guard.emit(
@@ -6991,6 +7081,39 @@ fn render_interface(
     out.push_str("\n  [Symbol.dispose](): void {\n    this.dispose();\n  }\n");
     out.push_str("}\n\n");
     Ok(())
+}
+
+/// Emits the J16 receiver guard before any L16 call, including the availability probe.
+fn render_tiled_method(out: &mut String, guard: &MethodGuard<'_>, query: TiledQuery, field: &str) {
+    let function = query.export();
+    match query {
+        TiledQuery::Available => {
+            out.push_str("  get tiled(): boolean {\n");
+            guard.emit(out, "tiled", [], "return false;");
+            out.push_str(&format!("    return {function}() == 1;\n"));
+        }
+        TiledQuery::AdapterFeature | TiledQuery::DeviceFeature => {
+            out.push_str("  hasMultiSubpass(): boolean {\n");
+            guard.emit(out, "hasMultiSubpass", [], "return false;");
+            out.push_str(&format!("    return {function}(this.{field}) == 1;\n"));
+        }
+        TiledQuery::Capabilities => {
+            out.push_str("  tiledCapabilities(): GPUTiledCapabilities | null {\n");
+            guard.emit(out, "tiledCapabilities", [], "return null;");
+            out.push_str(&format!(
+                r#"    const caps = new SubscriptTypegpuTiledCapabilities(0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF);
+    if ({function}(this.{field}, caps) != 1) {{
+      if (subscript_typegpu_tiled_available() == 0) {{
+        recordUsageError("GPUAdapter.tiledCapabilities: the backend has no tiled extension");
+      }}
+      return null;
+    }}
+    return caps;
+"#
+            ));
+        }
+    }
+    out.push_str("  }\n\n");
 }
 
 /// Renders one async method: begin, pump, poll, then take (F6, L8).

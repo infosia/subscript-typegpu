@@ -167,7 +167,12 @@ The gate needs `cargo-audit` and a local copy of the advisory database.
 Run `cargo install cargo-audit --locked` and then `cargo audit fetch` on each gate host.
 The gate itself never fetches the database.
 
-Commands:
+For the backend gate, run `cargo build -p yawgpu --release --features metal,tiled`
+in the yawgpu checkout. Set `SUBSCRIPT_TYPEGPU_BACKEND_LIB` to the resulting
+shared library in `target/release`. Leave `SUBSCRIPT_TYPEGPU_BACKEND` unset
+so yawgpu uses Noop.
+
+Run these commands in the subscript-typegpu checkout.
 
 ```sh
 tools/gate.sh              # the full test suite, headless

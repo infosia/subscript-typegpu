@@ -28,7 +28,7 @@ pub(crate) struct Policy {
     pub host_only: Vec<HostOnlyRow>,
     /// Generated facade exports which have no selected API-layer consumer.
     #[serde(default)]
-    pub export_exclude: Vec<ExportExcludeRow>,
+    pub export_exclude: Vec<ExportRow>,
     /// Enum/bitflag constant sets emitted into the generated Rust.
     #[serde(default)]
     pub constants: Vec<ConstantRow>,
@@ -45,6 +45,9 @@ pub(crate) struct Policy {
     /// S3 typed siblings derived from selected F20 byte-pair methods.
     #[serde(default)]
     pub typed_pairs: Vec<TypedPairRow>,
+    /// L16 facade queries supplied by the tiled companion extension.
+    #[serde(default)]
+    pub tiled_exports: Vec<ExportRow>,
     /// A6 range sibling of the selected queue byte write.
     pub write_buffer_range: Option<WriteBufferRangeRow>,
     /// API-layer subset and J9 trichotomy policy.
@@ -438,13 +441,13 @@ pub(crate) struct HostOnlyRow {
     pub reason: String,
 }
 
-/// `[[export_exclude]]` row.
+/// A named facade export with its policy reason.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct ExportExcludeRow {
+pub(crate) struct ExportRow {
     /// Exact generated `subscript_typegpu_*` export name.
     pub name: String,
-    /// Why no program and no API-layer member reaches the export (F22).
+    /// Why this export is included or excluded by its policy section.
     pub reason: String,
 }
 

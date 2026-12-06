@@ -924,6 +924,13 @@ typedef struct SubscriptTypegpuRenderBundleDescriptor {
     SubscriptTypegpuStringView label;
 } SubscriptTypegpuRenderBundleDescriptor;
 
+typedef struct SubscriptTypegpuTiledCapabilities {
+    uint32_t maxSubpasses;
+    uint32_t maxSubpassColorAttachments;
+    uint32_t maxInputAttachments;
+    uint32_t estimatedTileMemoryBytes;
+} SubscriptTypegpuTiledCapabilities;
+
 typedef struct SubscriptTypegpuDeviceDescriptor {
     SubscriptTypegpuStringView label;
     size_t requiredFeaturesCount;
@@ -1260,5 +1267,10 @@ SubscriptTypegpuDevice subscript_typegpu_device_null(void);
 void subscript_typegpu_device_release(SubscriptTypegpuDevice device);
 SubscriptTypegpuAdapter subscript_typegpu_adapter_null(void);
 void subscript_typegpu_adapter_release(SubscriptTypegpuAdapter adapter);
+
+int32_t subscript_typegpu_tiled_available(void);
+int32_t subscript_typegpu_adapter_has_multi_subpass(SubscriptTypegpuAdapter adapter);
+int32_t subscript_typegpu_device_has_multi_subpass(SubscriptTypegpuDevice device);
+int32_t subscript_typegpu_adapter_get_tiled_capabilities(SubscriptTypegpuAdapter adapter, SubscriptTypegpuTiledCapabilities* out);
 
 #endif /* SUBSCRIPT_TYPEGPU_H_ */

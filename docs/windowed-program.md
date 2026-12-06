@@ -24,6 +24,10 @@ time.
 
 ## Run it first
 
+To use the gate’s yawgpu build on macOS, run
+`cargo build -p yawgpu --release --features metal,tiled` in the yawgpu
+checkout. The build produces `target/release/libyawgpu.dylib`.
+
 Two environment variables select the GPU backend. The first names the adapter
 backend, and the second names the webgpu.h shared library that the facade loads.
 

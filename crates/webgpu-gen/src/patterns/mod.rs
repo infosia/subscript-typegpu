@@ -15,6 +15,7 @@ pub(crate) mod map_async;
 pub(crate) mod shader_wgsl;
 pub(crate) mod strings;
 pub(crate) mod sync;
+pub(crate) mod tiled;
 pub(crate) mod typed_pair;
 pub(crate) mod write_buffer_range;
 pub(crate) mod write_texture;

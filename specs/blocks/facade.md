@@ -54,6 +54,50 @@ collide.
   request rides on L15 alone. A null instance from the library after
   a request prints one line that names the request and the library
   path. The gate never sets the variable. The live lane sets it.
+- **L16 — The optional tiled table.** Rev 0, 2026-12-06. Source: a
+  request of 2026-12-06 from a downstream renderer, and owner
+  decisions of the same date (`specs/subscript-typegpu-project-plan.md`
+  P36–P39). yawgpu built with the cargo feature `tiled` exports 18
+  `yawgpu*` symbols for subpasses in one native render pass
+  (`yawgpu/src/ffi/tiled.rs` at yawgpu `80e3c63`). This rule extends
+  L4: the facade knows this second companion extension.
+  1. After the webgpu.h table (L3), the loader resolves the 18 tiled
+     symbols into a second table. If each one resolves, the table
+     exists. If one is missing, the table is absent. A partial table
+     never exists, and an absent table is not a load error.
+  2. `subscript_typegpu_tiled_available(void) -> int32_t` returns 1 if
+     the table exists and 0 if not. It loads the library if no other
+     export loaded it.
+  3. `subscript_typegpu_adapter_has_multi_subpass(adapter) ->
+     int32_t` returns 1 if the table exists and
+     `wgpuAdapterHasFeature(adapter, 0x70010001)` is true, else 0.
+     `subscript_typegpu_device_has_multi_subpass(device)` is the same
+     for `wgpuDeviceHasFeature`. `0x70010001` is
+     `YaWGPUFeatureName_MultiSubpass` in yawgpu `80e3c63`
+     `yawgpu/src/lib.rs`.
+  4. `subscript_typegpu_adapter_get_tiled_capabilities(adapter,
+     SubscriptTypegpuTiledCapabilities *out) -> int32_t` fills `out`
+     with `maxSubpasses`, `maxSubpassColorAttachments`,
+     `maxInputAttachments`, and `estimatedTileMemoryBytes`, each a
+     `uint32_t`, and returns 1. With no table, a null handle, or a
+     backend error status, it writes nothing and returns 2.
+  5. When the table exists and the adapter has the feature, each
+     device request adds `0x70010001` to the required features. The
+     facade request exports and the window host get the feature with
+     no program change. A device request on a library with no table
+     does not change.
+  6. Each export of this rule is generated, with one policy row and a
+     reason, as for A6.
+  Tests: a facade unit test fills the tiled table from a symbol set
+  with one name missing and asserts that the table is absent and that
+  each rule 2 to rule 4 export returns its no-table value.
+  `programs/b40-tiled-discovery.ts` prints `tiled=true`, the feature
+  on the adapter and on the device (`false` on Noop), and the four
+  capabilities (0 on Noop). `programs/x35-live-tiled-discovery.ts`
+  prints the feature on the adapter and on the device (`true` on an
+  Apple GPU) and `maxSubpasses>=2`. Red: b40 fails the checker before
+  the API members of `api-layer.md` J19 exist.
+
 - **L14 — The surface family is host-only and resolved on demand.**
   Rev 0, 2026-08-23. The ten webgpu.h surface functions
   (`wgpuInstanceCreateSurface`, `wgpuSurfaceConfigure`,

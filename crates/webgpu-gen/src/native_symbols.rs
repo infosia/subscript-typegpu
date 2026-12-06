@@ -88,6 +88,9 @@ pub(crate) fn export_names(plan: &Plan) -> Vec<String> {
             .filter(|object| **object != plan.anchor)
             .flat_map(|object| lifetime_exports(object)),
     );
+    if plan.tiled {
+        names.extend(crate::patterns::tiled::Query::ALL.map(|query| query.export().to_owned()));
+    }
     names
 }
 

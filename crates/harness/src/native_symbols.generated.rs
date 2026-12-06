@@ -1224,6 +1224,33 @@ extern "C" fn coverage_178(adapter: SubscriptTypegpuAdapter) {
     facade::subscript_typegpu_adapter_release(adapter)
 }
 
+/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_tiled_available`].
+extern "C" fn coverage_179() -> i32 {
+    super::coverage_hit(179);
+    facade::subscript_typegpu_tiled_available()
+}
+
+/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_adapter_has_multi_subpass`].
+extern "C" fn coverage_180(adapter: SubscriptTypegpuAdapter) -> i32 {
+    super::coverage_hit(180);
+    facade::subscript_typegpu_adapter_has_multi_subpass(adapter)
+}
+
+/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_device_has_multi_subpass`].
+extern "C" fn coverage_181(device: SubscriptTypegpuDevice) -> i32 {
+    super::coverage_hit(181);
+    facade::subscript_typegpu_device_has_multi_subpass(device)
+}
+
+/// Records a coverage hit, then forwards the arguments and result through [`facade::subscript_typegpu_adapter_get_tiled_capabilities`].
+extern "C" fn coverage_182(
+    adapter: SubscriptTypegpuAdapter,
+    out: *mut SubscriptTypegpuTiledCapabilities,
+) -> i32 {
+    super::coverage_hit(182);
+    facade::subscript_typegpu_adapter_get_tiled_capabilities(adapter, out)
+}
+
 /// Returns the facade export names in symbol-table order.
 pub fn facade_export_names() -> &'static [&'static str] {
     &[
@@ -1406,6 +1433,10 @@ pub fn facade_export_names() -> &'static [&'static str] {
         "subscript_typegpu_device_release",
         "subscript_typegpu_adapter_null",
         "subscript_typegpu_adapter_release",
+        "subscript_typegpu_tiled_available",
+        "subscript_typegpu_adapter_has_multi_subpass",
+        "subscript_typegpu_device_has_multi_subpass",
+        "subscript_typegpu_adapter_get_tiled_capabilities",
     ]
 }
 
@@ -1591,6 +1622,10 @@ pub fn facade_symbols() -> Vec<(String, *const u8)> {
         ("subscript_typegpu_device_release".to_owned(), facade::subscript_typegpu_device_release as *const u8),
         ("subscript_typegpu_adapter_null".to_owned(), facade::subscript_typegpu_adapter_null as *const u8),
         ("subscript_typegpu_adapter_release".to_owned(), facade::subscript_typegpu_adapter_release as *const u8),
+        ("subscript_typegpu_tiled_available".to_owned(), facade::subscript_typegpu_tiled_available as *const u8),
+        ("subscript_typegpu_adapter_has_multi_subpass".to_owned(), facade::subscript_typegpu_adapter_has_multi_subpass as *const u8),
+        ("subscript_typegpu_device_has_multi_subpass".to_owned(), facade::subscript_typegpu_device_has_multi_subpass as *const u8),
+        ("subscript_typegpu_adapter_get_tiled_capabilities".to_owned(), facade::subscript_typegpu_adapter_get_tiled_capabilities as *const u8),
     ]
 }
 
@@ -1776,5 +1811,9 @@ pub fn facade_counting_symbols() -> Vec<(String, *const u8)> {
         ("subscript_typegpu_device_release".to_owned(), coverage_176 as *const u8),
         ("subscript_typegpu_adapter_null".to_owned(), coverage_177 as *const u8),
         ("subscript_typegpu_adapter_release".to_owned(), coverage_178 as *const u8),
+        ("subscript_typegpu_tiled_available".to_owned(), coverage_179 as *const u8),
+        ("subscript_typegpu_adapter_has_multi_subpass".to_owned(), coverage_180 as *const u8),
+        ("subscript_typegpu_device_has_multi_subpass".to_owned(), coverage_181 as *const u8),
+        ("subscript_typegpu_adapter_get_tiled_capabilities".to_owned(), coverage_182 as *const u8),
     ]
 }

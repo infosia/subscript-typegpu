@@ -290,6 +290,22 @@ method = "buffer.write_mapped_range"
 pattern = "byte-pair"
 reason = "F20 reorders webgpu.h's size-last bytes to dataCount/data"
 
+[[tiled_exports]]
+name = "subscript_typegpu_tiled_available"
+reason = "L16 reports whether the loaded library supplies every tiled command"
+
+[[tiled_exports]]
+name = "subscript_typegpu_adapter_has_multi_subpass"
+reason = "L16 exposes adapter support for the vendor feature outside GPUFeatureName"
+
+[[tiled_exports]]
+name = "subscript_typegpu_device_has_multi_subpass"
+reason = "L16 exposes device enablement of the vendor feature outside GPUFeatureName"
+
+[[tiled_exports]]
+name = "subscript_typegpu_adapter_get_tiled_capabilities"
+reason = "L16 reads the four vendor limits absent from GPUSupportedLimits"
+
 [write_buffer_range]
 source = "queue.write_buffer"
 reason = "A6 uploads a byte range of an existing array without copying changed records"
@@ -1435,6 +1451,26 @@ reason = "the facade's boundary-only undefined sentinel is not a WebIDL string-e
 [[api.exclude]]
 member = "GPUShaderModule.getCompilationInfo"
 reason = "compilation-info records remain outside the selected API subset"
+
+[[api.deviations]]
+member = "GPU.tiled"
+pattern = "tiled-discovery"
+reason = "J19 reports whether the loaded library supplies every tiled command"
+
+[[api.deviations]]
+member = "GPUAdapter.hasMultiSubpass"
+pattern = "tiled-discovery"
+reason = "J19 exposes adapter support for the vendor feature outside GPUFeatureName"
+
+[[api.deviations]]
+member = "GPUDevice.hasMultiSubpass"
+pattern = "tiled-discovery"
+reason = "J19 exposes device enablement of the vendor feature outside GPUFeatureName"
+
+[[api.deviations]]
+member = "GPUAdapter.tiledCapabilities"
+pattern = "tiled-discovery"
+reason = "J19 reads the four vendor limits absent from GPUSupportedLimits. The public alias preserves the boundary record's value semantics and supports a nullable return"
 
 [[api.deviations]]
 member = "GPUShaderModule.label"

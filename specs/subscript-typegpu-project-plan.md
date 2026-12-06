@@ -1255,11 +1255,17 @@ covers a library without the tiled symbols.
 - **P36** — more than one color target (`render.md` RN23). Portable.
   Record: `specs/tracking/p36-color-targets.md`.
 - **P37** — the optional tiled symbol table in the facade, discovery,
-  the `MultiSubpass` feature, and the tiled capabilities.
+  the `MultiSubpass` feature, and the tiled capabilities (`facade.md`
+  L16, `api-layer.md` J19). Record:
+  `specs/tracking/p37-tiled-discovery.md`.
 - **P38** — the API layer: the pass layout, the subpass pipeline, and
   the subpass encoder, with the J16 guard.
 - **P39** — the typed layer: the input attachment resource, the
   output slot location, `createSubpassRenderPipeline`, and the guide.
+
+P37 exit: gate-green with b40 and the L16 unit test, `tools/live.sh`
+green with x35, each other golden unchanged, a recorded red, and a
+phase review with no open CRITICAL or MAJOR.
 
 P36 exit:
 

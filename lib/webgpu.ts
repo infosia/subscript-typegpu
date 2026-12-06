@@ -5,6 +5,10 @@
 // API policy deviations:
 // - *.dispose: J7 replaces JavaScript garbage-collection lifetime with explicit dispose(). J16 exposes disposed and records rejected uses for gpu.nextUsageError().
 // - gpu: the exported gpu constant replaces navigator.gpu because the DOM surface is excluded
+// - GPU.tiled: J19 reports whether the loaded library supplies every tiled command
+// - GPUAdapter.hasMultiSubpass: J19 exposes adapter support for the vendor feature outside GPUFeatureName
+// - GPUDevice.hasMultiSubpass: J19 exposes device enablement of the vendor feature outside GPUFeatureName
+// - GPUAdapter.tiledCapabilities: J19 reads the four vendor limits absent from GPUSupportedLimits. The public alias preserves the boundary record's value semantics and supports a nullable return
 // - GPUShaderModule.label: the facade exposes no label getter, and subscript R37 rejects an isolated write accessor, so no accessor pair is possible and label(value) stays write-only
 // - GPUComputePipeline.getBindGroupLayout: the facade names the WebIDL index parameter groupIndex. The generated API keeps the IDL name and joins it explicitly
 // - GPUComputePipeline.label: the facade exposes no label getter, and subscript R37 rejects an isolated write accessor, so no accessor pair is possible and label(value) stays write-only
@@ -254,6 +258,8 @@ function fromSubscriptTypegpuAdapterInfo(value: SubscriptTypegpuAdapterInfo): GP
     value.description,
   );
 }
+
+export type GPUTiledCapabilities = SubscriptTypegpuTiledCapabilities;
 
 @Descriptor
 export class GPUPipelineConstantEntry {
@@ -2103,6 +2109,14 @@ export class GPU {
     return new GPUAdapter(this.instance, subscript_typegpu_request_adapter_take(this.instance, future));
   }
 
+  get tiled(): boolean {
+    if (this.disposedValue) {
+      recordUsageError("GPU.tiled: GPU is disposed");
+      return false;
+    }
+    return subscript_typegpu_tiled_available() == 1;
+  }
+
   dispose(): void {
     if (this.disposedValue) return;
     subscript_typegpu_instance_release(this.instance);
@@ -2130,6 +2144,29 @@ export class GPUAdapter {
       return false;
     }
     return subscript_typegpu_adapter_has_feature(this.adapter, name);
+  }
+
+  hasMultiSubpass(): boolean {
+    if (this.disposedValue) {
+      recordUsageError("GPUAdapter.hasMultiSubpass: GPUAdapter is disposed");
+      return false;
+    }
+    return subscript_typegpu_adapter_has_multi_subpass(this.adapter) == 1;
+  }
+
+  tiledCapabilities(): GPUTiledCapabilities | null {
+    if (this.disposedValue) {
+      recordUsageError("GPUAdapter.tiledCapabilities: GPUAdapter is disposed");
+      return null;
+    }
+    const caps = new SubscriptTypegpuTiledCapabilities(0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF);
+    if (subscript_typegpu_adapter_get_tiled_capabilities(this.adapter, caps) != 1) {
+      if (subscript_typegpu_tiled_available() == 0) {
+        recordUsageError("GPUAdapter.tiledCapabilities: the backend has no tiled extension");
+      }
+      return null;
+    }
+    return caps;
   }
 
   limits(): GPUSupportedLimits | null {
@@ -2219,6 +2256,14 @@ export class GPUDevice {
       return false;
     }
     return subscript_typegpu_device_has_feature(this.device, name);
+  }
+
+  hasMultiSubpass(): boolean {
+    if (this.disposedValue) {
+      recordUsageError("GPUDevice.hasMultiSubpass: GPUDevice is disposed");
+      return false;
+    }
+    return subscript_typegpu_device_has_multi_subpass(this.device) == 1;
   }
 
   limits(): GPUSupportedLimits | null {

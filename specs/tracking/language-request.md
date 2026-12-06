@@ -1007,3 +1007,15 @@ the five subscript packages, and `tools/regen.sh` moves the same
 packages in the archive lock. Evidence: `tools/gate.sh
 --require-backend` green, 669 s, 498 passed, 1 ignored (live). The
 previous row is 632 s (the P33 close).
+
+### Request: a nullable `@ValueType` result (2026-12-06)
+
+Open. Not sent. J19 rule 3 types `GPUAdapter.tiledCapabilities()` as
+`GPUTiledCapabilities | null`, a `@ValueType` record. subscript at
+`b7d6e788` rejects a `@ValueType` source class in a `T | null` result
+(S011, measured in P37). The API layer exports `GPUTiledCapabilities`
+as a type alias of the boundary class
+`SubscriptTypegpuTiledCapabilities`, so a script can name the
+substrate class (invariant 8). The proposal: a `@ValueType` class has
+a nullable form in a result, as a boundary value class has. The owner
+decides whether to send it.

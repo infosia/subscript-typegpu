@@ -281,3 +281,6 @@ mod tests {
         assert!(subscript_typegpu_create_instance().is_null());
     }
 }
+
+#[cfg(test)]
+mod tiled_tests;

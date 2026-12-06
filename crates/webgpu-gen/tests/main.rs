@@ -41,6 +41,8 @@ mod regen;
 #[path = "cases/rule_ids.rs"]
 mod rule_ids;
 mod support;
+#[path = "cases/tiled_discovery_red.rs"]
+mod tiled_discovery_red;
 #[path = "cases/typed_pair_red.rs"]
 mod typed_pair_red;
 #[path = "cases/write_buffer_range_red.rs"]

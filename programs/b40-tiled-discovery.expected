@@ -1,0 +1,7 @@
+tiled=true
+adapter.hasMultiSubpass=false
+device.hasMultiSubpass=false
+maxSubpasses=0
+maxSubpassColorAttachments=0
+maxInputAttachments=0
+estimatedTileMemoryBytes=0

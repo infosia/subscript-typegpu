@@ -274,6 +274,7 @@ pub(crate) fn rust_request_export(
     anchor: &str,
     mode_const: &str,
     device_events: bool,
+    tiled: bool,
 ) -> String {
     let recv = naming::camel(&op.receiver);
     let recv_ty = naming::subscript_typegpu_type(&op.receiver);
@@ -318,6 +319,12 @@ pub(crate) fn rust_request_export(
     } else {
         String::new()
     };
+    let mutable = if tiled { "mut " } else { "" };
+    let feature_setup = if tiled && request_device {
+        super::tiled::REQUEST_FEATURE
+    } else {
+        ""
+    };
     let event_setup = if request_device {
         format!(
             "    let event_id = runtime::new_device_event_slot();\n\
@@ -347,7 +354,7 @@ pub(crate) fn rust_request_export(
              \x20       }},\n\
              \x20       |source| convert_queue_descriptor(source.default_queue),\n\
              \x20   );\n\
-             \x20   let descriptor = WGPUDeviceDescriptor {{\n\
+             \x20   let {mutable}descriptor = WGPUDeviceDescriptor {{\n\
              \x20       next_in_chain: std::ptr::null_mut(),\n\
              \x20       label: public_descriptor.as_ref().map_or(\n\
              \x20           empty_view, |source| wgpu_string_view(source.label),\n\
@@ -431,6 +438,7 @@ pub(crate) fn rust_request_export(
          {adapter_setup}\
          \x20   let (id, userdata1) = runtime::new_pending_slot({instance} as usize, {kind});\n\
          {event_setup}\
+         {feature_setup}\
          \x20   let info = {info} {{\n\
          \x20       next_in_chain: std::ptr::null_mut(),\n\
          \x20       mode: {mode_const},\n\

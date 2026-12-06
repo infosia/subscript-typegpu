@@ -94,6 +94,10 @@ pub(crate) fn render(
         out.push_str(&descriptor::c_struct(shape)?);
         out.push('\n');
     }
+    if plan.tiled {
+        out.push('\n');
+        out.push_str(&crate::patterns::tiled::c_record());
+    }
     if plan.device_descriptor {
         out.push('\n');
         out.push_str(adapter_limits::c_device_descriptor());
@@ -280,6 +284,15 @@ pub(crate) fn render(
         .collect();
     if !releases.is_empty() {
         chunks.push(releases);
+    }
+
+    if plan.tiled {
+        chunks.push(
+            crate::patterns::tiled::Query::ALL
+                .into_iter()
+                .map(|query| Item::new(None, query.c_decl()))
+                .collect(),
+        );
     }
 
     for chunk in &chunks {

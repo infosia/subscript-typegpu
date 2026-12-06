@@ -3626,9 +3626,76 @@ fn convert_render_bundle_descriptor(source: SubscriptTypegpuRenderBundleDescript
     }
 }
 
+#[allow(dead_code)] // Discovery requires every entry, including rendering commands.
+struct TiledTable {
+    // SAFETY: signature from yawgpu ffi/tiled.rs.
+    yawgpuAdapterGetTiledCapabilities: unsafe extern "C" fn(WGPUAdapter, *mut YaWGPUTiledCapabilities) -> u32,
+    // SAFETY: signature from yawgpu ffi/tiled.rs.
+    yawgpuDeviceCreateSubpassPassLayout: unsafe extern "C" fn(WGPUDevice, *const c_void) -> *mut c_void,
+    // SAFETY: signature from yawgpu ffi/tiled.rs.
+    yawgpuSubpassPassLayoutAddRef: unsafe extern "C" fn(*mut c_void),
+    // SAFETY: signature from yawgpu ffi/tiled.rs.
+    yawgpuSubpassPassLayoutRelease: unsafe extern "C" fn(*mut c_void),
+    // SAFETY: signature from yawgpu ffi/tiled.rs.
+    yawgpuDeviceCreateSubpassRenderPipeline: unsafe extern "C" fn(WGPUDevice, *const c_void) -> WGPURenderPipeline,
+    // SAFETY: signature from yawgpu ffi/tiled.rs.
+    yawgpuCommandEncoderBeginSubpassRenderPass: unsafe extern "C" fn(WGPUCommandEncoder, *const c_void) -> *mut c_void,
+    // SAFETY: signature from yawgpu ffi/tiled.rs.
+    yawgpuSubpassRenderPassEncoderNextSubpass: unsafe extern "C" fn(*mut c_void),
+    // SAFETY: signature from yawgpu ffi/tiled.rs.
+    yawgpuSubpassRenderPassEncoderEnd: unsafe extern "C" fn(*mut c_void),
+    // SAFETY: signature from yawgpu ffi/tiled.rs.
+    yawgpuSubpassRenderPassEncoderSetPipeline: unsafe extern "C" fn(*mut c_void, WGPURenderPipeline),
+    // SAFETY: signature from yawgpu ffi/tiled.rs.
+    yawgpuSubpassRenderPassEncoderSetBindGroup: unsafe extern "C" fn(*mut c_void, u32, WGPUBindGroup, usize, *const u32),
+    // SAFETY: signature from yawgpu ffi/tiled.rs.
+    yawgpuSubpassRenderPassEncoderSetVertexBuffer: unsafe extern "C" fn(*mut c_void, u32, WGPUBuffer, u64, u64),
+    // SAFETY: signature from yawgpu ffi/tiled.rs.
+    yawgpuSubpassRenderPassEncoderSetIndexBuffer: unsafe extern "C" fn(*mut c_void, WGPUBuffer, u32, u64, u64),
+    // SAFETY: signature from yawgpu ffi/tiled.rs.
+    yawgpuSubpassRenderPassEncoderDraw: unsafe extern "C" fn(*mut c_void, u32, u32, u32, u32),
+    // SAFETY: signature from yawgpu ffi/tiled.rs.
+    yawgpuSubpassRenderPassEncoderDrawIndexed: unsafe extern "C" fn(*mut c_void, u32, u32, u32, i32, u32),
+    // SAFETY: signature from yawgpu ffi/tiled.rs.
+    yawgpuSubpassRenderPassEncoderSetViewport: unsafe extern "C" fn(*mut c_void, f32, f32, f32, f32, f32, f32),
+    // SAFETY: signature from yawgpu ffi/tiled.rs.
+    yawgpuSubpassRenderPassEncoderSetScissorRect: unsafe extern "C" fn(*mut c_void, u32, u32, u32, u32),
+    // SAFETY: signature from yawgpu ffi/tiled.rs.
+    yawgpuSubpassRenderPassEncoderAddRef: unsafe extern "C" fn(*mut c_void),
+    // SAFETY: signature from yawgpu ffi/tiled.rs.
+    yawgpuSubpassRenderPassEncoderRelease: unsafe extern "C" fn(*mut c_void),
+}
+
+impl TiledTable {
+    fn load(library: &libloading::Library) -> Option<Self> {
+        // SAFETY: each field has the yawgpu tiled signature, and WebgpuTable owns the library.
+        unsafe { Some(Self {
+            yawgpuAdapterGetTiledCapabilities: *library.get(b"yawgpuAdapterGetTiledCapabilities\0").ok()?,
+            yawgpuDeviceCreateSubpassPassLayout: *library.get(b"yawgpuDeviceCreateSubpassPassLayout\0").ok()?,
+            yawgpuSubpassPassLayoutAddRef: *library.get(b"yawgpuSubpassPassLayoutAddRef\0").ok()?,
+            yawgpuSubpassPassLayoutRelease: *library.get(b"yawgpuSubpassPassLayoutRelease\0").ok()?,
+            yawgpuDeviceCreateSubpassRenderPipeline: *library.get(b"yawgpuDeviceCreateSubpassRenderPipeline\0").ok()?,
+            yawgpuCommandEncoderBeginSubpassRenderPass: *library.get(b"yawgpuCommandEncoderBeginSubpassRenderPass\0").ok()?,
+            yawgpuSubpassRenderPassEncoderNextSubpass: *library.get(b"yawgpuSubpassRenderPassEncoderNextSubpass\0").ok()?,
+            yawgpuSubpassRenderPassEncoderEnd: *library.get(b"yawgpuSubpassRenderPassEncoderEnd\0").ok()?,
+            yawgpuSubpassRenderPassEncoderSetPipeline: *library.get(b"yawgpuSubpassRenderPassEncoderSetPipeline\0").ok()?,
+            yawgpuSubpassRenderPassEncoderSetBindGroup: *library.get(b"yawgpuSubpassRenderPassEncoderSetBindGroup\0").ok()?,
+            yawgpuSubpassRenderPassEncoderSetVertexBuffer: *library.get(b"yawgpuSubpassRenderPassEncoderSetVertexBuffer\0").ok()?,
+            yawgpuSubpassRenderPassEncoderSetIndexBuffer: *library.get(b"yawgpuSubpassRenderPassEncoderSetIndexBuffer\0").ok()?,
+            yawgpuSubpassRenderPassEncoderDraw: *library.get(b"yawgpuSubpassRenderPassEncoderDraw\0").ok()?,
+            yawgpuSubpassRenderPassEncoderDrawIndexed: *library.get(b"yawgpuSubpassRenderPassEncoderDrawIndexed\0").ok()?,
+            yawgpuSubpassRenderPassEncoderSetViewport: *library.get(b"yawgpuSubpassRenderPassEncoderSetViewport\0").ok()?,
+            yawgpuSubpassRenderPassEncoderSetScissorRect: *library.get(b"yawgpuSubpassRenderPassEncoderSetScissorRect\0").ok()?,
+            yawgpuSubpassRenderPassEncoderAddRef: *library.get(b"yawgpuSubpassRenderPassEncoderAddRef\0").ok()?,
+            yawgpuSubpassRenderPassEncoderRelease: *library.get(b"yawgpuSubpassRenderPassEncoderRelease\0").ok()?,
+        }) }
+    }
+}
+
 pub(crate) struct WebgpuTable {
     pub(crate) library: libloading::Library,
     pub(crate) is_yawgpu: bool,
+    tiled: Option<TiledTable>,
     // SAFETY: the function pointer signature matches the pinned webgpu.h declaration.
 wgpuCreateInstance: unsafe extern "C" fn(*const WGPUInstanceDescriptor)-> WGPUInstance,
     // SAFETY: the function pointer signature matches the pinned webgpu.h declaration.
@@ -4111,6 +4178,7 @@ impl WebgpuTable {
             wgpuQueueRelease: symbol(&library, path, b"wgpuQueueRelease\0")?,
             wgpuDeviceRelease: symbol(&library, path, b"wgpuDeviceRelease\0")?,
             wgpuAdapterRelease: symbol(&library, path, b"wgpuAdapterRelease\0")?,
+            tiled: TiledTable::load(&library),
             library,
             is_yawgpu,
         })
@@ -6980,7 +7048,7 @@ pub extern "C" fn subscript_typegpu_adapter_request_device_with_descriptor(
         },
         |source| convert_queue_descriptor(source.default_queue),
     );
-    let descriptor = WGPUDeviceDescriptor {
+    let mut descriptor = WGPUDeviceDescriptor {
         next_in_chain: std::ptr::null_mut(),
         label: public_descriptor.as_ref().map_or(
             empty_view, |source| wgpu_string_view(source.label),
@@ -7009,6 +7077,23 @@ pub extern "C" fn subscript_typegpu_adapter_request_device_with_descriptor(
             userdata2: std::ptr::null_mut(),
         },
     };
+    let mut extended_features;
+    if subscript_typegpu_adapter_has_multi_subpass(adapter) == 1
+        && (descriptor.required_feature_count == 0 || !descriptor.required_features.is_null())
+    {
+        let requested = if descriptor.required_feature_count == 0 {
+            &[]
+        } else {
+            // SAFETY: the caller supplies required_feature_count readable feature names.
+            unsafe { std::slice::from_raw_parts(descriptor.required_features, descriptor.required_feature_count) }
+        };
+        if !requested.contains(&MULTI_SUBPASS) {
+            extended_features = requested.to_vec();
+            extended_features.push(MULTI_SUBPASS);
+            descriptor.required_features = extended_features.as_ptr();
+            descriptor.required_feature_count = extended_features.len();
+        }
+    }
     let info = WGPURequestDeviceCallbackInfo {
         next_in_chain: std::ptr::null_mut(),
         mode: WGPUCallbackMode_AllowProcessEvents,
@@ -9323,4 +9408,71 @@ pub extern "C" fn subscript_typegpu_adapter_release(adapter: SubscriptTypegpuAda
     // SAFETY: non-null handle owned by the caller.
     unsafe { wgpuAdapterRelease(adapter.cast()) }
     runtime::release_adapter_info_strings(adapter as usize);
+}
+
+/// Tiled rendering limits returned by the adapter (L16).
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct SubscriptTypegpuTiledCapabilities {
+    /// The backend's `maxSubpasses` value.
+    pub max_subpasses: u32,
+    /// The backend's `maxSubpassColorAttachments` value.
+    pub max_subpass_color_attachments: u32,
+    /// The backend's `maxInputAttachments` value.
+    pub max_input_attachments: u32,
+    /// The backend's `estimatedTileMemoryBytes` value.
+    pub estimated_tile_memory_bytes: u32,
+}
+
+#[repr(C)]
+struct YaWGPUTiledCapabilities {
+    next_in_chain: *const WGPUChainedStruct,
+    limits: SubscriptTypegpuTiledCapabilities,
+}
+
+const MULTI_SUBPASS: WGPUFeatureName = 0x7001_0001;
+
+/// Reports whether the loaded backend exports the entire tiled extension.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_tiled_available() -> i32 {
+    i32::from(runtime::initialize_table() && runtime::table().is_some_and(|table| table.tiled.is_some()))
+}
+
+/// Reports whether a tiled adapter supports multi-subpass rendering.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_adapter_has_multi_subpass(adapter: SubscriptTypegpuAdapter) -> i32 {
+    i32::from(runtime::table().is_some_and(|table| table.tiled.is_some())
+        && subscript_typegpu_adapter_has_feature(adapter, MULTI_SUBPASS))
+}
+
+/// Reports whether a tiled device enabled multi-subpass rendering.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_device_has_multi_subpass(device: SubscriptTypegpuDevice) -> i32 {
+    i32::from(runtime::table().is_some_and(|table| table.tiled.is_some())
+        && subscript_typegpu_device_has_feature(device, MULTI_SUBPASS))
+}
+
+/// Fills all four tiled limits on success (1). A failure (2) preserves the caller's output.
+#[no_mangle]
+pub extern "C" fn subscript_typegpu_adapter_get_tiled_capabilities(
+    adapter: SubscriptTypegpuAdapter,
+    out: *mut SubscriptTypegpuTiledCapabilities,
+) -> i32 {
+    if adapter.is_null() || out.is_null() {
+        return 2;
+    }
+    let Some(tiled) = runtime::table().and_then(|table| table.tiled.as_ref()) else {
+        return 2;
+    };
+    let mut caps = YaWGPUTiledCapabilities {
+        next_in_chain: std::ptr::null(),
+        limits: SubscriptTypegpuTiledCapabilities::default(),
+    };
+    // SAFETY: the caller guarantees a live adapter, and caps is writable with a null extension chain.
+    if unsafe { (tiled.yawgpuAdapterGetTiledCapabilities)(adapter.cast(), &mut caps) } != 1 {
+        return 2;
+    }
+    // SAFETY: the caller provides a writable output record, checked for null above.
+    unsafe { out.write(caps.limits) };
+    1
 }

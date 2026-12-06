@@ -44,6 +44,25 @@ gate_run=0
 last_test_log=
 require_backend=0
 
+check_tiled_backend() {
+    command -v nm >/dev/null 2>&1 || return 0
+    backend_lib=${SUBSCRIPT_TYPEGPU_BACKEND_LIB:-}
+    symbol=yawgpuDeviceCreateSubpassPassLayout
+    case "$(uname -s)" in
+        Darwin) set -- -gU; symbol_pattern="_$symbol" ;;
+        Linux|FreeBSD|NetBSD|OpenBSD|DragonFly)
+            set -- -D -g --defined-only
+            symbol_pattern="$symbol(@@[^[:space:]]+)?"
+            ;;
+        *) set -- -g --defined-only; symbol_pattern="_?$symbol" ;;
+    esac
+    if ! nm "$@" "$backend_lib" 2>/dev/null |
+        grep -Eq "[[:space:]]${symbol_pattern}$"; then
+        printf 'gate: %s lacks %s. Build with cargo build -p yawgpu --release --features metal,tiled\n' "${backend_lib:-<SUBSCRIPT_TYPEGPU_BACKEND_LIB unset>}" "$symbol" >&2
+        return 1
+    fi
+}
+
 audit_database() {
     audit_start=$(date +%s)
     audit_status=0
@@ -174,6 +193,7 @@ case "$#" in
             echo "CAUTION: tools/gate.sh --measure runs cargo clean. Re-run with --measure --yes." >&2
         elif [ "$1" = "--require-backend" ]; then
             require_backend=1
+            check_tiled_backend
             run_gate
             exit 0
         else

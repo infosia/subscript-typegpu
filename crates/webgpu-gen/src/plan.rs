@@ -520,6 +520,8 @@ pub(crate) struct Plan {
     pub referenced_objects: Vec<String>,
     /// Whether request-device must install the F14 creation callbacks.
     pub device_events: bool,
+    /// Whether the policy selects the L16 discovery family.
+    pub tiled: bool,
     /// Whether the request-device facade descriptor is public.
     pub device_descriptor: bool,
 }
@@ -1249,7 +1251,50 @@ pub(crate) fn build(yml: &Yml, policy: &Policy) -> Result<Plan, PolicyError> {
         validate_instance_descriptor(yml)?;
     }
 
+    let tiled = !policy.tiled_exports.is_empty()
+        || policy.api.as_ref().is_some_and(|api| {
+            api.deviations
+                .iter()
+                .any(|row| row.pattern == "tiled-discovery")
+        });
+    if tiled {
+        use crate::patterns::tiled::Query;
+        let mut names = BTreeSet::new();
+        for row in &policy.tiled_exports {
+            if !Query::ALL.iter().any(|query| query.export() == row.name)
+                || row.reason.trim().is_empty()
+            {
+                return Err(PolicyError::Invalid {
+                    entry: row.name.clone(),
+                    message: "expected an L16 export and a nonempty reason".into(),
+                });
+            }
+            if !names.insert(row.name.as_str()) {
+                return Err(PolicyError::Duplicate {
+                    entry: row.name.clone(),
+                });
+            }
+        }
+        for query in Query::ALL {
+            if !names.contains(query.export()) {
+                return Err(PolicyError::Unpoliced {
+                    construct: query.export().into(),
+                });
+            }
+            if !policy.api.as_ref().is_some_and(|api| {
+                api.deviations
+                    .iter()
+                    .any(|row| row.member == query.member() && row.pattern == "tiled-discovery")
+            }) {
+                return Err(PolicyError::Unpoliced {
+                    construct: query.member().into(),
+                });
+            }
+        }
+    }
+
     Ok(Plan {
+        tiled,
         objects: policy.slice.objects.clone(),
         anchor: policy.slice.future_anchor.clone(),
         creates,

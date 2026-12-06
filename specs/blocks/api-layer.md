@@ -270,3 +270,21 @@ subscript repository.
   one device handle uses an owned and a borrowed `GPUDevice`. Red: the
   new rejection tests against `lib/webgpu.ts` at P34 accept the
   program.
+
+- **J19 — Tiled discovery.** Rev 0, 2026-12-06. Source: `facade.md`
+  L16. The pinned `GPUFeatureName` has no value for `MultiSubpass`,
+  so `hasFeature` cannot name it.
+  1. `gpu.tiled: boolean` is a read accessor over
+     `subscript_typegpu_tiled_available`.
+  2. `GPUAdapter.hasMultiSubpass(): boolean` and
+     `GPUDevice.hasMultiSubpass(): boolean` return the L16 rule 3
+     result.
+  3. `GPUAdapter.tiledCapabilities(): GPUTiledCapabilities | null`
+     returns a `@ValueType` with the four L16 rule 4 values, or `null`
+     if the export returns 2. With no table, it also records the usage
+     error `GPUAdapter.tiledCapabilities: the backend has no tiled
+     extension`.
+  4. Each member has the J16 guard. Each has a policy row with a
+     reason, because none has an IDL counterpart.
+  Tests: b40 and x35 (`facade.md` L16).
+

@@ -182,11 +182,17 @@ fn function_signatures(
 /// The loader resolves every symbol or returns an error, so a partial table never exists (L3).
 /// It also probes the yawgpu marker symbol, which decides whether the instance create sends
 /// the backend-select chain (L4).
-fn render_webgpu_table(declarations: &str) -> Result<String, crate::policy::PolicyError> {
+fn render_webgpu_table(
+    declarations: &str,
+    tiled: bool,
+) -> Result<String, crate::policy::PolicyError> {
     let signatures = function_signatures(declarations)?;
     let mut out = String::from(
         "pub(crate) struct WebgpuTable {\n    pub(crate) library: libloading::Library,\n    pub(crate) is_yawgpu: bool,\n",
     );
+    if tiled {
+        out.push_str("    tiled: Option<TiledTable>,\n");
+    }
     for signature in &signatures {
         out.push_str(&format!(
             "    // SAFETY: the function pointer signature matches the pinned webgpu.h declaration.\n\
@@ -212,6 +218,9 @@ fn render_webgpu_table(declarations: &str) -> Result<String, crate::policy::Poli
             "            {0}: symbol(&library, path, b\"{0}\\0\")?,\n",
             signature.name
         ));
+    }
+    if tiled {
+        out.push_str("            tiled: TiledTable::load(&library),\n");
     }
     out.push_str("            library,\n            is_yawgpu,\n        })\n    }\n}\n\n");
     // A shim with no loaded table prints one line and aborts. An abort never unwinds across the
@@ -513,7 +522,10 @@ pub(crate) fn render(
         declarations.push_str(&handles::rust_release_extern(object));
     }
     out.push('\n');
-    out.push_str(&render_webgpu_table(&declarations)?);
+    if plan.tiled {
+        out.push_str(&crate::patterns::tiled::rust_table());
+    }
+    out.push_str(&render_webgpu_table(&declarations, plan.tiled)?);
 
     out.push('\n');
     out.push_str(SUBSCRIPT_TYPEGPU_SEPARATOR);
@@ -600,6 +612,7 @@ pub(crate) fn render(
                     &plan.anchor,
                     mode,
                     plan.device_events,
+                    plan.tiled,
                 ));
                 if op.first {
                     out.push('\n');
@@ -750,6 +763,10 @@ pub(crate) fn render(
         out.push_str(&handles::rust_null_export(object));
         out.push_str(&handles::rust_release_export(object, plan.device_events));
     }
+    if plan.tiled {
+        out.push('\n');
+        out.push_str(&crate::patterns::tiled::rust_discovery());
+    }
     Ok(out)
 }
 
@@ -792,7 +809,7 @@ mod tests {
             /// A documented scalar declaration.
             fn wgpuDocumented(value: u32) -> u32;
         "#;
-        let table = render_webgpu_table(declarations).unwrap();
+        let table = render_webgpu_table(declarations, false).unwrap();
         assert!(table.contains("wgpuWithCallback: unsafe extern \"C\" fn"));
         assert!(table.contains("wgpuDocumented: unsafe extern \"C\" fn"));
         assert!(table.contains("(table.wgpuWithCallback)(callback, userdata)"));

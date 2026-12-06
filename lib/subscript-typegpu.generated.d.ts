@@ -140,6 +140,7 @@
 // @subscript-c-string-view function="subscript_typegpu_render_bundle_encoder_set_label" parameter="label" aggregate="SubscriptTypegpuStringView"
 // @subscript-c-string-view function="subscript_typegpu_render_bundle_set_label" parameter="label" aggregate="SubscriptTypegpuStringView"
 // @subscript-c-string-view function="subscript_typegpu_query_set_set_label" parameter="label" aggregate="SubscriptTypegpuStringView"
+// @subscript-c-parameter function="subscript_typegpu_adapter_get_tiled_capabilities" parameter="out" const=false
 
 interface SubscriptTypegpuInstance {
   readonly __sub_handle_SubscriptTypegpuInstance: never;
@@ -688,6 +689,14 @@ declare class SubscriptTypegpuRenderBundleDescriptor {
   constructor(label: string);
 }
 
+declare class SubscriptTypegpuTiledCapabilities {
+  maxSubpasses: u32;
+  maxSubpassColorAttachments: u32;
+  maxInputAttachments: u32;
+  estimatedTileMemoryBytes: u32;
+  constructor(maxSubpasses: u32, maxSubpassColorAttachments: u32, maxInputAttachments: u32, estimatedTileMemoryBytes: u32);
+}
+
 declare class SubscriptTypegpuDeviceDescriptor {
   label: string;
   requiredFeatures: GPUFeatureName[];
@@ -881,6 +890,10 @@ declare function subscript_typegpu_device_null(): SubscriptTypegpuDevice;
 declare function subscript_typegpu_device_release(device: SubscriptTypegpuDevice): void;
 declare function subscript_typegpu_adapter_null(): SubscriptTypegpuAdapter;
 declare function subscript_typegpu_adapter_release(adapter: SubscriptTypegpuAdapter): void;
+declare function subscript_typegpu_tiled_available(): i32;
+declare function subscript_typegpu_adapter_has_multi_subpass(adapter: SubscriptTypegpuAdapter): i32;
+declare function subscript_typegpu_device_has_multi_subpass(device: SubscriptTypegpuDevice): i32;
+declare function subscript_typegpu_adapter_get_tiled_capabilities(adapter: SubscriptTypegpuAdapter, out: SubscriptTypegpuTiledCapabilities | null): i32;
 
 type SubscriptTypegpuBufferUsage = u64;
 declare const SUBSCRIPT_TYPEGPU_BUFFER_USAGE_NONE: SubscriptTypegpuBufferUsage & 0;

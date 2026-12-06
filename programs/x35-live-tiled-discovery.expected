@@ -1,0 +1,4 @@
+adapter.hasMultiSubpass=true
+device.hasMultiSubpass=true
+maxSubpasses>=2=true
+PASS
