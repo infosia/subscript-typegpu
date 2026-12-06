@@ -997,3 +997,13 @@ moved. The `Cargo.lock` diff moves only the five subscript packages,
 and `tools/regen.sh` moves the same packages in the archive lock.
 Evidence: `tools/gate.sh --require-backend` green, 527 s, 480 passed,
 1 ignored (live). The previous row is 559 s (the P30 close).
+
+### Re-pin to `b7d6e788` (2026-12-06)
+
+The pin moves over §407, a nullable form of a string-literal alias,
+and a Linux gate record. No source change is needed here, and no
+output golden or WGSL golden moved. The `Cargo.lock` diff moves only
+the five subscript packages, and `tools/regen.sh` moves the same
+packages in the archive lock. Evidence: `tools/gate.sh
+--require-backend` green, 669 s, 498 passed, 1 ignored (live). The
+previous row is 632 s (the P33 close).
