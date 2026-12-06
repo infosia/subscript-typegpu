@@ -37,7 +37,7 @@ import {
   GPUBindGroup,
   GPUBuffer,
   GPUBufferUsage,
-  GPUHostOwnedDevice,
+  GPUDevice,
   GPUTexture,
   GPUTextureUsage,
   GPUTextureView,
@@ -219,7 +219,7 @@ const lifeRender: RenderPipelineSpec = renderPipelineL(lifeVertex, lifeFragment,
 // closure, and `frame` here needs one null check instead of fourteen.
 class LifeState {
   constructor(
-    public device: GPUHostOwnedDevice,
+    public device: GPUDevice,
     public step: ComputePipeline,
     public edit: ComputePipeline,
     public render: RenderPipeline,
@@ -288,7 +288,7 @@ export function init(
   }
   // The wrapper adapts the host handles and caches a queue reference.
   // Its disposal releases that queue reference. The host owns the device.
-  const hostDevice = GPUHostOwnedDevice.create(instance, device);
+  const hostDevice = GPUDevice.borrow(instance, device);
   // The vertex buffer holds the four corners of the strip. Vertex_STRIDE keeps the size right
   // when the schema changes.
   const vertices = hostDevice.createBuffer({
@@ -368,7 +368,7 @@ export function init(
     [lifeRender_VERTEX_LAYOUT0],
     lifeRender,
   );
-  const validationError = hostDevice.popErrorScope();
+  const validationError = hostDevice.popErrorScopeSync();
   // The error path disposes every handle that the failed run already created, because no
   // finalizer runs later.
   if (validationError != null) {

@@ -26,7 +26,7 @@ import {
   GPUBindGroup,
   GPUBuffer,
   GPUBufferUsage,
-  GPUHostOwnedDevice,
+  GPUDevice,
   GPUTextureView,
 } from "./webgpu";
 import {
@@ -117,7 +117,7 @@ const noise: RenderPipelineSpec = renderPipelineL(
 
 // The host calls `init`, `frame`, and `shutdown` at different times, so the handles live
 // at module scope. The script owns the pipeline, both buffers, and the bind group.
-let activeDevice: GPUHostOwnedDevice | null = null;
+let activeDevice: GPUDevice | null = null;
 let activePipeline: RenderPipeline | null = null;
 let activeVertices: GPUBuffer | null = null;
 let activeFrameBuffer: GPUBuffer | null = null;
@@ -137,7 +137,7 @@ export function init(
   }
   // The host owns the device and the instance. The wrapper adds the API-layer surface and
   // disposes neither.
-  const hostDevice = GPUHostOwnedDevice.create(instance, device);
+  const hostDevice = GPUDevice.borrow(instance, device);
   // `Vertex_STRIDE` is a generated constant, so the size needs no hand arithmetic. VERTEX
   // admits the vertex buffer slot, and COPY_DST admits the queue write.
   const vertices = hostDevice.createBuffer({
@@ -174,9 +174,9 @@ export function init(
     [noise_VERTEX_LAYOUT0],
     noise,
   );
-  // The host-owned device pumps the event loop itself, so the scope result arrives without
-  // an await.
-  const validationError = hostDevice.popErrorScope();
+  // On an owned or borrowed GPUDevice, popErrorScopeSync() pumps the event loop until
+  // the result arrives. A program that can suspend awaits popErrorScope().
+  const validationError = hostDevice.popErrorScopeSync();
   // All three handles belong to the script here, so it releases them before it reports the
   // failure and leaves the module state empty.
   if (validationError != null) {

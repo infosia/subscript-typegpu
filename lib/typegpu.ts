@@ -14,7 +14,6 @@ import {
   GPUComputePipelineDescriptor,
   GPUDepthStencilState,
   GPUDevice,
-  GPUDeviceCreation,
   GPUPipelineLayout,
   GPUQuerySet,
   GPUQueue,
@@ -705,8 +704,8 @@ export function readOne<T>(readback: Buffer<T>, elementIndex: u32): u8[] {
  * Pass the schema's stride constant as `elementSize`, never its size constant.
  * The buffer keeps `usage`, and a method whose usage flag is absent traps with BF10.
  */
-export function createBuffer<T, D extends GPUDeviceCreation>(
-  device: D,
+export function createBuffer<T>(
+  device: GPUDevice,
   elementSize: u32,
   count: u32,
   usage: u64,
@@ -1703,7 +1702,7 @@ export class TimestampPair {
  * When the device lacks the `timestamp-query` feature, this function returns `null`, so a
  * program can continue without timestamps.
  */
-export function createTimestampPair<D extends GPUDeviceCreation>(device: D): TimestampPair | null {
+export function createTimestampPair(device: GPUDevice): TimestampPair | null {
   if (!device.hasFeature("timestamp-query")) {
     return null;
   }
@@ -1836,8 +1835,8 @@ function nativeBindGroupLayoutEntries(
   return groups;
 }
 
-function createNativeBindGroupLayouts<D extends GPUDeviceCreation>(
-  device: D,
+function createNativeBindGroupLayouts(
+  device: GPUDevice,
   entries: GPUBindGroupLayoutEntry[][],
 ): GPUBindGroupLayout[] {
   const nativeLayouts: GPUBindGroupLayout[] = [];
@@ -1945,8 +1944,8 @@ function finishRenderPipeline(
  * A stored function captures the device to create a staging buffer for each guarded dispatch.
  * The caller keeps the device and its queue alive until the pipeline is disposed.
  */
-export function createComputePipeline<D extends GPUDeviceCreation>(
-  device: D,
+export function createComputePipeline(
+  device: GPUDevice,
   wgsl: string,
   entry: string,
   layouts: BindGroupLayoutSpec[],
@@ -2004,8 +2003,8 @@ export function createComputePipeline<D extends GPUDeviceCreation>(
  * The call runs inside the caller's validation error scope and does not await.
  * The caller disposes the result.
  */
-export function createRenderPipeline<D extends GPUDeviceCreation>(
-  device: D,
+export function createRenderPipeline(
+  device: GPUDevice,
   wgsl: string,
   vertexEntry: string,
   fragmentEntry: string,
@@ -2119,8 +2118,8 @@ function bindGroupEntries(
  * A resource count that differs from the authored binding count traps with PI9.
  * A `guard` entry takes `guardBuffer` and consumes no resource.
  */
-export function createBindGroup<D extends GPUDeviceCreation>(
-  device: D,
+export function createBindGroup(
+  device: GPUDevice,
   layout: GPUBindGroupLayout,
   spec: BindGroupLayoutSpec,
   resources: BindingResource[],

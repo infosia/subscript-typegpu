@@ -56,7 +56,7 @@ import {
   GPUBindGroup,
   GPUBuffer,
   GPUBufferUsage,
-  GPUHostOwnedDevice,
+  GPUDevice,
   GPUSampler,
   GPUSamplerDescriptor,
   GPUTexture,
@@ -651,7 +651,7 @@ const radianceDrawingRender: RenderPipelineSpec = renderPipelineL(drawingVertex,
 // One object holds every handle a frame needs. Scripts own their handles, so `shutdown`
 // releases each one. TypeGPU leaves that to garbage collection and `root.destroy`.
 class DrawingState {
-  device: GPUHostOwnedDevice;
+  device: GPUDevice;
   compute: ComputePipeline[];
   render: RenderPipeline;
   editGroup: GPUBindGroup;
@@ -672,7 +672,7 @@ class DrawingState {
   initialized: boolean;
 
   constructor(
-    device: GPUHostOwnedDevice,
+    device: GPUDevice,
     compute: ComputePipeline[],
     render: RenderPipeline,
     editGroup: GPUBindGroup,
@@ -725,7 +725,7 @@ let displayMode: u32 = DISPLAY_LIT;
 // Every texture here is rgba16float with a storage binding and a texture binding, so one
 // pass writes it and the next pass samples it.
 function makeTexture(
-  device: GPUHostOwnedDevice,
+  device: GPUDevice,
   label: string,
   width: u32,
   height: u32,
@@ -761,7 +761,7 @@ export function init(
   }
   // The window host owns the device. The wrapper adds the API-layer methods and has neither
   // `dispose` nor `destroy`.
-  const hostDevice = GPUHostOwnedDevice.create(instance, device);
+  const hostDevice = GPUDevice.borrow(instance, device);
   // One oversized triangle covers the screen. `Vertex_STRIDE` comes from the generator, so
   // the size never restates the layout.
   const vertices = hostDevice.createBuffer({
@@ -998,7 +998,7 @@ export function init(
     [radianceDrawingRender_VERTEX_LAYOUT0],
     radianceDrawingRender,
   );
-  const validationError = hostDevice.popErrorScope();
+  const validationError = hostDevice.popErrorScopeSync();
   // The failure path releases every handle this function created, newest first. Nothing else
   // frees them, because the state never received them.
   if (validationError != null) {

@@ -46,7 +46,7 @@ import {
   GPUBindGroup,
   GPUBuffer,
   GPUBufferUsage,
-  GPUHostOwnedDevice,
+  GPUDevice,
   GPUTexture,
   GPUTextureUsage,
   GPUTextureView,
@@ -279,7 +279,7 @@ const slimeRender: RenderPipelineSpec = renderPipelineL(slimeVertex, slimeFragme
 // TypeGPU frees the same resources through garbage collection and `root.destroy()`.
 class SlimeState {
   constructor(
-    public device: GPUHostOwnedDevice,
+    public device: GPUDevice,
     public move: ComputePipeline,
     public diffuse: ComputePipeline,
     public render: RenderPipeline,
@@ -326,7 +326,7 @@ export function init(
   }
   // The host owns the device and the instance.
   // The wrapper owns its cached queue reference and releases it in `shutdown`.
-  const hostDevice = GPUHostOwnedDevice.create(instance, device);
+  const hostDevice = GPUDevice.borrow(instance, device);
   // Buffer sizes come from the generated stride constants, never from a hand count.
   const vertices = hostDevice.createBuffer({
     label: "slime-vertices",
@@ -432,7 +432,7 @@ export function init(
     [slimeRender_VERTEX_LAYOUT0],
     slimeRender,
   );
-  const validationError = hostDevice.popErrorScope();
+  const validationError = hostDevice.popErrorScopeSync();
   if (validationError != null) {
     renderPipeline.dispose();
     diffusePipeline.dispose();

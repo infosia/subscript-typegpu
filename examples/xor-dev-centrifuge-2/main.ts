@@ -21,7 +21,7 @@ import {
   GPUBindGroup,
   GPUBuffer,
   GPUBufferUsage,
-  GPUHostOwnedDevice,
+  GPUDevice,
   GPUTextureView,
 } from "./webgpu";
 import {
@@ -137,7 +137,7 @@ const tunnel: RenderPipelineSpec = renderPipelineL(
 
 // The window host calls init, frame, and shutdown as separate entry points, so the
 // handles live in module state. The script owns each one and frees it in shutdown.
-let activeDevice: GPUHostOwnedDevice | null = null;
+let activeDevice: GPUDevice | null = null;
 let activePipeline: RenderPipeline | null = null;
 let activeVertices: GPUBuffer | null = null;
 let activeFrameBuffer: GPUBuffer | null = null;
@@ -157,7 +157,7 @@ export function init(
     return;
   }
   // The host owns the device and the queue. This wrapper borrows both and never destroys them.
-  const hostDevice = GPUHostOwnedDevice.create(instance, device);
+  const hostDevice = GPUDevice.borrow(instance, device);
   // One oversized triangle covers the whole surface. The parts outside the viewport clip
   // away, so this example needs no quad and no index buffer.
   const values: FixedArray<Vertex, 3> = [
@@ -200,7 +200,7 @@ export function init(
   );
   // A null check replaces the exception a browser port throws. The failure path frees the
   // three handles this function already created.
-  const validationError = hostDevice.popErrorScope();
+  const validationError = hostDevice.popErrorScopeSync();
   if (validationError != null) {
     createdPipeline.dispose();
     frameBuffer.dispose();
@@ -244,7 +244,7 @@ export function frame(
 ): void {
   // init can fail, so frame proves that every handle exists before it records commands.
   // These null checks replace the exception a browser port throws.
-  const device: GPUHostOwnedDevice | null = activeDevice;
+  const device: GPUDevice | null = activeDevice;
   const pipeline: RenderPipeline | null = activePipeline;
   const vertices: GPUBuffer | null = activeVertices;
   const frameBuffer: GPUBuffer | null = activeFrameBuffer;

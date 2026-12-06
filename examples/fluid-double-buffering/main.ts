@@ -28,7 +28,7 @@ import {
   GPUBindGroup,
   GPUBuffer,
   GPUBufferUsage,
-  GPUHostOwnedDevice,
+  GPUDevice,
   GPUTextureView,
 } from "./webgpu";
 import {
@@ -305,7 +305,7 @@ const fluidRender: RenderPipelineSpec = renderPipelineL(fluidVertex, fluidFragme
 // The host calls `init`, `frame`, and `shutdown` as separate entries, so every handle lives here.
 // This example owns each handle from creation until `shutdown` releases it. TypeGPU frees the
 // same resources through garbage collection and `root.destroy()`.
-let activeDevice: GPUHostOwnedDevice | null = null;
+let activeDevice: GPUDevice | null = null;
 let activeFlow: ComputePipeline | null = null;
 let activeEvaporate: ComputePipeline | null = null;
 let activeObstacle: ComputePipeline | null = null;
@@ -338,7 +338,7 @@ export function init(
   }
   // The host owns the device and the instance.
   // The wrapper owns its cached queue reference and releases it in `shutdown`.
-  const hostDevice = GPUHostOwnedDevice.create(instance, device);
+  const hostDevice = GPUDevice.borrow(instance, device);
   // The four strip corners in clip space, in the order the triangle-strip topology needs.
   const vertexValues: FixedArray<Vertex, 4> = [
     new Vertex(new Vec2f(-1.0, -1.0)),
@@ -428,7 +428,7 @@ export function init(
     [fluidRender_VERTEX_LAYOUT0],
     fluidRender,
   );
-  const validationError = hostDevice.popErrorScope();
+  const validationError = hostDevice.popErrorScopeSync();
   if (validationError != null) {
     renderPipeline.dispose();
     obstaclePipeline.dispose();

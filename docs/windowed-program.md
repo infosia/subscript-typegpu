@@ -371,8 +371,7 @@ A program uses `GPUDevice.borrow` for the host device and can pass the wrapper
 to a library that takes `GPUDevice`. Its `dispose()` releases the cached queue
 reference and keeps the host device alive. Its `destroy()` records a usage
 error. In the triangle's synchronous `init`, `popErrorScopeSync()` returns the
-pipeline validation result. `GPUHostOwnedDevice` gives the same lifetime with
-a separate type.
+pipeline validation result.
 
 ```ts program=programs/b38-borrowed-device.ts
   const renderer = new Renderer(GPUDevice.borrow(gpu.instance, handle));

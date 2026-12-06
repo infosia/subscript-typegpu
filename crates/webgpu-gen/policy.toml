@@ -2143,13 +2143,8 @@ pattern = "dictionary-field"
 
 [[api.deviations]]
 member = "GPUDevice.@constructor"
-pattern = "host-owned-wrapper"
-reason = "JavaScript exposes no GPUDevice constructor. The constructor owns the device. GPUDevice.borrow has no IDL counterpart and returns a GPUDevice for a host-owned device. GPUHostOwnedDevice.create gives the same lifetime with a separate type. Each form acquires and caches one queue reference. Disposing either borrowed form releases only that reference. Calling destroy on a borrowed GPUDevice records a usage error. GPUDevice.popErrorScopeSync also has no IDL counterpart. It pumps the instance event loop and returns the scope result synchronously for owned and borrowed devices."
-
-[[api.deviations]]
-member = "GPUDeviceCreation.@interface"
-pattern = "device-creation-interface"
-reason = "The interface declares shared creation methods, hasFeature, and the borrowed queue accessor. An interface is a type parameter constraint and has no value form."
+pattern = "borrowed-device"
+reason = "JavaScript exposes no GPUDevice constructor. The constructor owns the device. GPUDevice.borrow has no IDL counterpart and returns a GPUDevice for a host-owned device. Both forms acquire and cache one queue reference. Disposing a borrowed device releases only that reference. Calling destroy on a borrowed GPUDevice records a usage error. GPUDevice.popErrorScopeSync also has no IDL counterpart. It pumps the instance event loop and returns the scope result synchronously for owned and borrowed devices."
 
 [[api.generate]]
 member = "GPUDevice.queue"

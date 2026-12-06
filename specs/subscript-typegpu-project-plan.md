@@ -1226,6 +1226,22 @@ Exit:
 - a recorded red: b38 against the API layer without J17;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P35 — one device class (after P34)
+
+Owner decision 2026-12-06: `api-layer.md` J18 removes
+`GPUHostOwnedDevice` and `GPUDeviceCreation`. Each example and each
+library helper takes a `GPUDevice`. The record is
+`specs/tracking/p35-one-device-class.md`.
+
+Exit:
+
+- gate-green, with each example compiled by the harness;
+- each output golden and WGSL golden unchanged;
+- `tools/window.sh` green with `examples/window-triangle` and
+  `examples/ui-demo` for 30 frames each;
+- a recorded red: the rejection test against the P34 API layer;
+- a phase review with no open CRITICAL or MAJOR.
+
 ### U0–U4 — the immediate-mode GUI (branch `imgui`, after P16)
 
 Owner decision 2026-09-05: an immediate-mode GUI authored in

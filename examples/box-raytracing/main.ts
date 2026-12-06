@@ -31,7 +31,7 @@ import {
   GPUBindGroup,
   GPUBuffer,
   GPUBufferUsage,
-  GPUHostOwnedDevice,
+  GPUDevice,
   GPUTextureView,
 } from "./webgpu";
 import {
@@ -265,7 +265,7 @@ const boxes: RenderPipelineSpec = renderPipelineL(
 
 // The host calls `init`, `frame`, and `shutdown` separately, so every handle that outlives
 // `init` lives in module state. A `using` declaration disposes a handle too early here.
-let activeDevice: GPUHostOwnedDevice | null = null;
+let activeDevice: GPUDevice | null = null;
 let activePipeline: RenderPipeline | null = null;
 let activeVertices: GPUBuffer | null = null;
 let activeCells: GPUBuffer | null = null;
@@ -303,7 +303,7 @@ export function init(
   }
   // The wrapper adapts the host handles and caches a queue reference.
   // Its disposal releases that queue reference. The host owns the device.
-  const hostDevice = GPUHostOwnedDevice.create(instance, device);
+  const hostDevice = GPUDevice.borrow(instance, device);
   // The vertex buffer holds the three corners of the fullscreen triangle. Vertex_STRIDE keeps
   // the size right when the schema changes.
   const vertices = hostDevice.createBuffer({
@@ -374,7 +374,7 @@ export function init(
     [boxes_VERTEX_LAYOUT0],
     boxes,
   );
-  const validationError = hostDevice.popErrorScope();
+  const validationError = hostDevice.popErrorScopeSync();
   // The error path disposes every handle that the failed run already created, because no
   // finalizer runs later.
   if (validationError != null) {

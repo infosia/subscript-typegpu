@@ -26,7 +26,7 @@ import {
   GPUBindGroup,
   GPUBuffer,
   GPUBufferUsage,
-  GPUHostOwnedDevice,
+  GPUDevice,
   GPUTextureView,
 } from "./webgpu";
 import {
@@ -149,7 +149,7 @@ const confettiRender: RenderPipelineSpec = renderPipelineInstanced(confettiVerte
 
 // The window host calls init, frame, and shutdown as separate entry points, so the
 // handles live in module state. The script owns each one and frees it in shutdown.
-let activeDevice: GPUHostOwnedDevice | null = null;
+let activeDevice: GPUDevice | null = null;
 let activeCompute: ComputePipeline | null = null;
 let activeRender: RenderPipeline | null = null;
 let activeGroup: GPUBindGroup | null = null;
@@ -169,7 +169,7 @@ export function init(
     return;
   }
   // The host owns the device and the queue. This wrapper borrows both and never destroys them.
-  const hostDevice = GPUHostOwnedDevice.create(instance, device);
+  const hostDevice = GPUDevice.borrow(instance, device);
   // Four strip vertices form one card, and each Particle supplies one instance record.
   // This port retains a typed vertex buffer for the upstream strip corners.
   const vertices: FixedArray<Vertex, 4> = [
@@ -240,7 +240,7 @@ export function init(
   );
   // A null check replaces the exception a browser port throws. The failure path frees the
   // four handles this function already created.
-  const validationError = hostDevice.popErrorScope();
+  const validationError = hostDevice.popErrorScopeSync();
   if (validationError != null) {
     renderPipeline.dispose();
     computePipeline.dispose();

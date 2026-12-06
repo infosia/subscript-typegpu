@@ -55,7 +55,7 @@ import {
   GPUBindGroup,
   GPUBuffer,
   GPUBufferUsage,
-  GPUHostOwnedDevice,
+  GPUDevice,
   GPUSampler,
   GPUSamplerDescriptor,
   GPUTexture,
@@ -409,7 +409,7 @@ function initialScene(): Scene {
 // One object holds every handle a frame needs. Scripts own their handles, so `shutdown`
 // releases each one. TypeGPU leaves that to garbage collection and `root.destroy`.
 class RadianceState {
-  device: GPUHostOwnedDevice;
+  device: GPUDevice;
   cascade: ComputePipeline;
   fieldBuild: ComputePipeline;
   render: RenderPipeline;
@@ -430,7 +430,7 @@ class RadianceState {
   draggedElement: i32;
 
   constructor(
-    device: GPUHostOwnedDevice,
+    device: GPUDevice,
     cascade: ComputePipeline,
     fieldBuild: ComputePipeline,
     render: RenderPipeline,
@@ -529,7 +529,7 @@ export function init(
   }
   // The window host owns the device. The wrapper adds the API-layer methods and has neither
   // `dispose` nor `destroy`.
-  const hostDevice = GPUHostOwnedDevice.create(instance, device);
+  const hostDevice = GPUDevice.borrow(instance, device);
   // One oversized triangle covers the screen. `Vertex_STRIDE` comes from the generator, so
   // the size never restates the layout.
   const vertices = hostDevice.createBuffer({
@@ -664,7 +664,7 @@ export function init(
     [radianceRender_VERTEX_LAYOUT0],
     radianceRender,
   );
-  const validationError = hostDevice.popErrorScope();
+  const validationError = hostDevice.popErrorScopeSync();
   // The failure path releases every handle this function created, newest first. Nothing else
   // frees them, because the state never received them.
   if (validationError != null) {

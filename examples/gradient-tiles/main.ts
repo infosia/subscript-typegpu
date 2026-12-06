@@ -16,7 +16,7 @@ import {
 import {
   GPUBuffer,
   GPUBufferUsage,
-  GPUHostOwnedDevice,
+  GPUDevice,
   GPUTextureView,
 } from "./webgpu";
 import {
@@ -74,7 +74,7 @@ const tiles: RenderPipelineSpec = renderPipeline(
 
 // The host calls `init`, `frame`, and `shutdown` at different times, so the handles live
 // at module scope. The script owns the pipeline and the buffer, and the host owns the device.
-let activeDevice: GPUHostOwnedDevice | null = null;
+let activeDevice: GPUDevice | null = null;
 let activePipeline: RenderPipeline | null = null;
 let activeVertices: GPUBuffer | null = null;
 
@@ -91,7 +91,7 @@ export function init(
   }
   // The host owns the device and the instance. The wrapper adds the API-layer surface and
   // disposes neither.
-  const hostDevice = GPUHostOwnedDevice.create(instance, device);
+  const hostDevice = GPUDevice.borrow(instance, device);
   // One oversized triangle. The two coordinates of 3.0 fall outside the clip volume, so the
   // visible part covers the whole surface with three vertices instead of six.
   const values: FixedArray<Vertex, 3> = [
@@ -122,9 +122,9 @@ export function init(
     [tiles_VERTEX_LAYOUT0],
     tiles,
   );
-  // The host-owned device pumps the event loop itself, so the scope result arrives without
-  // an await.
-  const validationError = hostDevice.popErrorScope();
+  // On an owned or borrowed GPUDevice, popErrorScopeSync() pumps the event loop until
+  // the result arrives. A program that can suspend awaits popErrorScope().
+  const validationError = hostDevice.popErrorScopeSync();
   // The script releases its resources and queue reference before it reports the
   // failure and leaves the module state empty.
   if (validationError != null) {
@@ -152,7 +152,7 @@ export function frame(
 ): void {
   // A failed `init` leaves the module state empty. The layers carry no exceptions, so a null
   // check ends the frame where TypeGPU throws.
-  const device: GPUHostOwnedDevice | null = activeDevice;
+  const device: GPUDevice | null = activeDevice;
   const pipeline: RenderPipeline | null = activePipeline;
   const vertices: GPUBuffer | null = activeVertices;
   if (device == null) {

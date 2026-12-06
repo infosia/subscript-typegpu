@@ -27,7 +27,7 @@ import {
   GPUBindGroup,
   GPUBuffer,
   GPUBufferUsage,
-  GPUHostOwnedDevice,
+  GPUDevice,
   GPUTextureView,
 } from "./webgpu";
 import {
@@ -176,7 +176,7 @@ const boidRender: RenderPipelineSpec = renderPipelineInstanced(boidVertex, boidF
 
 // The host calls `init`, `frame`, and `shutdown` separately, so every handle that outlives
 // `init` lives in module state. A `using` declaration disposes a handle too early here.
-let activeDevice: GPUHostOwnedDevice | null = null;
+let activeDevice: GPUDevice | null = null;
 let activeCompute: ComputePipeline | null = null;
 let activeRender: RenderPipeline | null = null;
 let activeGroupAB: GPUBindGroup | null = null;
@@ -201,7 +201,7 @@ export function init(
   }
   // The wrapper adapts the host handles and caches a queue reference.
   // Its disposal releases that queue reference. The host owns the device.
-  const hostDevice = GPUHostOwnedDevice.create(instance, device);
+  const hostDevice = GPUDevice.borrow(instance, device);
   // One narrow triangle points along +y in local space. The vertex stage turns it onto the
   // velocity of each boid.
   const vertexValues: FixedArray<Vertex, 3> = [
@@ -268,7 +268,7 @@ export function init(
     [boidRender_VERTEX_LAYOUT0, boidRender_VERTEX_LAYOUT1],
     boidRender,
   );
-  const validationError = hostDevice.popErrorScope();
+  const validationError = hostDevice.popErrorScopeSync();
   // The error path disposes every handle that the failed run already created, because no
   // finalizer runs later.
   if (validationError != null) {

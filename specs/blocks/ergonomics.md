@@ -1,7 +1,9 @@
 # Block: ergonomics and diagnostics (EG-rules)
 
 P6 contract. Rev 0, 2026-08-23. Rev 2 (EG10 Rev 2: one generic helper
-per creation function), 2026-10-30. Plan §8 P6 governs this block. It
+per creation function), 2026-10-30. Rev 3 (EG10 Rev 3: contextual
+type arguments), 2026-10-31. Rev 4 (EG10 Rev 4: one device class),
+2026-12-06. Plan §8 P6 governs this block. It
 closes items earlier phases deferred: I12's coverage list, the
 typed resources PI8 Rev 1 deferred to R35, the uniform binding-size
 question (P2 review M6), and the diagnostic sweep.
@@ -107,7 +109,11 @@ question (P2 review M6), and the diagnostic sweep.
   WGSL and support module, which no fence gates, because an example
   commits neither artifact. `README.md` links the three documents.
 
-- **EG10 — The pipeline helpers accept a host-owned device.** Rev 2,
+- **EG10 — The pipeline helpers accept a host-owned device.** Rev 4,
+  2026-12-06 (api-layer.md J18): one device class remains. Each
+  function below takes `device: GPUDevice` and has no type parameter
+  for the device. A host device is a borrowed `GPUDevice`. The text
+  of Rev 1 and Rev 2 about two device classes is history. Rev 2,
   2026-10-30 (P17): the runtime creation functions take a type
   parameter `D extends GPUDeviceCreation` (api-layer.md) for the
   device: `createBuffer`, `createComputePipeline`,

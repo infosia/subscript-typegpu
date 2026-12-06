@@ -44,7 +44,7 @@ import {
   GPUBindGroup,
   GPUBuffer,
   GPUBufferUsage,
-  GPUHostOwnedDevice,
+  GPUDevice,
   GPUSampler,
   GPUSamplerDescriptor,
   GPUTexture,
@@ -642,7 +642,7 @@ const imageRender: RenderPipelineSpec = renderPipelineL(imageVertex, imageFragme
 // releases each one. TypeGPU leaves that to garbage collection and `root.destroy`.
 class StableFluidState {
   constructor(
-    public device: GPUHostOwnedDevice,
+    public device: GPUDevice,
     public compute: ComputePipeline[],
     public render: RenderPipeline[],
     public groups: GPUBindGroup[],
@@ -734,7 +734,7 @@ function backgroundPixels(): Vec4f[] {
 
 // Every simulation field is rgba16float with a storage binding, a texture binding, and a
 // copy target. One pass writes it, the next pass samples it, and `init` zeroes it.
-function createFieldTexture(device: GPUHostOwnedDevice, label: string): GPUTexture {
+function createFieldTexture(device: GPUDevice, label: string): GPUTexture {
   return device.createTexture({
     label,
     size: { width: SIM_N, height: SIM_N },
@@ -748,7 +748,7 @@ function createFieldTexture(device: GPUHostOwnedDevice, label: string): GPUTextu
 // The pipeline owns the bind group layout, and `using` borrows it for the group creation
 // only.
 function bindCompute(
-  device: GPUHostOwnedDevice,
+  device: GPUDevice,
   pipeline: ComputePipeline,
   spec: BindGroupLayoutSpec,
   resources: BindingResource[],
@@ -758,7 +758,7 @@ function bindCompute(
 }
 
 function bindRender(
-  device: GPUHostOwnedDevice,
+  device: GPUDevice,
   pipeline: RenderPipeline,
   spec: BindGroupLayoutSpec,
   resources: BindingResource[],
@@ -825,7 +825,7 @@ export function init(
   }
   // The window host owns the device. The wrapper adds the API-layer methods and has neither
   // `dispose` nor `destroy`.
-  const hostDevice = GPUHostOwnedDevice.create(instance, device);
+  const hostDevice = GPUDevice.borrow(instance, device);
   // One oversized triangle covers the screen. `Vertex_STRIDE` comes from the generator, so
   // the size never restates the layout.
   const vertices = hostDevice.createBuffer({
@@ -1161,7 +1161,7 @@ export function init(
   ];
   // The failure path releases every handle this function created, newest first. Nothing else
   // frees them, because the state never received them.
-  const validationError = hostDevice.popErrorScope();
+  const validationError = hostDevice.popErrorScopeSync();
   if (validationError != null) {
     disposeGroups(renderGroups);
     disposeGroups(groups);

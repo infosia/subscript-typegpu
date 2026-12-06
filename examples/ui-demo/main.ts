@@ -9,7 +9,7 @@ import {
   UI_BLEND, UI_OPT_EXPANDED, UI_RES_SUBMIT, UI_COLOR_TEXT, UI_OPT_ALIGN_CENTER,
 } from "./typegpu-ui";
 import { RenderPipelineSpec, renderPipelineL } from "./typegpu";
-import { GPUHostOwnedDevice, GPUTextureView } from "./webgpu";
+import { GPUDevice, GPUTextureView } from "./webgpu";
 import {
   uiPipeline_WGSL, uiPipeline_VERTEX_ENTRY, uiPipeline_FRAGMENT_ENTRY,
   uiPipeline_LAYOUT0, uiPipeline_VERTEX_LAYOUT0, uiPipeline_TARGET_FORMAT,
@@ -39,7 +39,7 @@ let wheelX: f32 = 0;
 let wheelY: f32 = 0;
 let previousButtons: u32 = 0;
 let scaleFactor: f32 = 1;
-let ownedDevice: GPUHostOwnedDevice | null = null;
+let borrowedDevice: GPUDevice | null = null;
 let renderer: UiRenderer | null = null;
 
 // The log keeps the newest 8000 characters. It drops whole lines from the front, so a
@@ -200,14 +200,14 @@ export function init(
   }
   // The host owns the device and the instance. The wrapper adds the API-layer surface and
   // disposes neither.
-  const deviceWrapper: GPUHostOwnedDevice = GPUHostOwnedDevice.create(instance, device);
+  const deviceWrapper: GPUDevice = GPUDevice.borrow(instance, device);
   // The facts carry everything the generator produced for the pipeline. The renderer builds
   // the pipeline, the glyph atlas, and its buffers from them, and it owns each one.
   const facts: UiPipelineFacts = new UiPipelineFacts(
     uiPipeline_WGSL, uiPipeline_VERTEX_ENTRY, uiPipeline_FRAGMENT_ENTRY,
     uiPipeline_LAYOUT0, uiPipeline_VERTEX_LAYOUT0, uiPipeline,
   );
-  ownedDevice = deviceWrapper;
+  borrowedDevice = deviceWrapper;
   renderer = UiRenderer.create(deviceWrapper, facts);
 }
 
@@ -242,7 +242,7 @@ export function frame(
 ): void {
   // A failed `init` leaves the module state empty. The layers carry no exceptions, so a null
   // check ends the frame.
-  const activeDevice: GPUHostOwnedDevice | null = ownedDevice;
+  const activeDevice: GPUDevice | null = borrowedDevice;
   const activeRenderer: UiRenderer | null = renderer;
   if (activeDevice == null) return;
   if (activeRenderer == null) return;
@@ -287,6 +287,6 @@ export function frame(
 export function shutdown(): void {
   renderer?.dispose();
   renderer = null;
-  if (ownedDevice != null) ownedDevice.dispose();
-  ownedDevice = null;
+  if (borrowedDevice != null) borrowedDevice.dispose();
+  borrowedDevice = null;
 }

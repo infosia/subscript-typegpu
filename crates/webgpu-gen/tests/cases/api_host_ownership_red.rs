@@ -49,111 +49,41 @@ fn cached_queue_constructor_requires_an_ownership_deviation() {
 }
 
 #[test]
-fn device_ownership_deviation_requires_the_host_owned_wrapper_pattern() {
+fn device_ownership_deviation_requires_the_borrowed_device_pattern() {
     let policy = repo_file("crates/webgpu-gen/policy.toml").replace(
-        "member = \"GPUDevice.@constructor\"\npattern = \"host-owned-wrapper\"",
+        "member = \"GPUDevice.@constructor\"\npattern = \"borrowed-device\"",
         "member = \"GPUDevice.@constructor\"\npattern = \"operation\"",
     );
     red(
         &policy,
-        "api policy error (invalid): `GPUDevice.@constructor`: device ownership transfer requires pattern `host-owned-wrapper`, found `operation`",
+        "api policy error (invalid): `GPUDevice.@constructor`: device ownership transfer requires pattern `borrowed-device`, found `operation`",
     );
 }
 
 #[test]
 fn device_ownership_deviation_rejects_unconsumed_controls() {
     let policy = repo_file("crates/webgpu-gen/policy.toml").replace(
-        "pattern = \"host-owned-wrapper\"\nreason =",
-        "pattern = \"host-owned-wrapper\"\nnullable_return = true\nreason =",
+        "pattern = \"borrowed-device\"\nreason =",
+        "pattern = \"borrowed-device\"\nnullable_return = true\nreason =",
     );
     red(
         &policy,
-        "api policy error (invalid): `GPUDevice.@constructor`: host-owned-wrapper accepts only member, pattern, and reason",
+        "api policy error (invalid): `GPUDevice.@constructor`: borrowed-device accepts only member, pattern, and reason",
     );
 }
 
 #[test]
-fn creation_interface_requires_a_policy_row() {
-    let policy = repo_file("crates/webgpu-gen/policy.toml");
-    let start = policy
-        .find("[[api.deviations]]\nmember = \"GPUDeviceCreation.@interface\"")
-        .expect("interface row");
-    let end = start + policy[start..].find("\n\n").expect("row end") + 2;
-    let policy = format!("{}{}", &policy[..start], &policy[end..]);
-    red(&policy, "api policy error (unpoliced): `GPUDeviceCreation.@interface` is reachable from the selected IDL subset but is neither generated, deviation-rowed, nor excluded");
-}
-
-#[test]
-fn creation_interface_rejects_shape_controls() {
-    let policy = repo_file("crates/webgpu-gen/policy.toml").replace(
-        "pattern = \"device-creation-interface\"\nreason =",
-        "pattern = \"device-creation-interface\"\nnullable_return = true\nreason =",
+fn device_creation_policy_row_is_unknown() {
+    let mut policy = repo_file("crates/webgpu-gen/policy.toml");
+    policy.push_str(
+        r#"
+[[api.deviations]]
+member = "GPUDeviceCreation.@interface"
+pattern = "device-creation-interface"
+reason = "Device creation interface."
+"#,
     );
-    red(&policy, "api policy error (invalid): `GPUDeviceCreation.@interface`: device-creation-interface accepts only member, pattern, and reason");
-}
-
-#[test]
-fn device_wrappers_share_creation_signatures_and_cache_their_queues() {
-    let api = subscript_typegpu_webgpu_gen::generate_api(
-        &gpuweb(),
-        &support::require_base_mirror!(),
-        &repo_file("crates/webgpu-gen/policy.toml"),
-    )
-    .expect("generate device wrappers")
-    .source;
-    let creation = api
-        .split("export interface GPUDeviceCreation {")
-        .nth(1)
-        .expect("creation interface")
-        .split("\n}")
-        .next()
-        .expect("interface body");
-    for name in ["GPUDevice", "GPUHostOwnedDevice"] {
-        let class = api
-            .split(&format!(
-                "export class {name} implements GPUDeviceCreation {{"
-            ))
-            .nth(1)
-            .expect("implementing class")
-            .split("\n}\n")
-            .next()
-            .expect("class body");
-        for signature in creation
-            .lines()
-            .map(str::trim)
-            .filter(|line| line.ends_with(';'))
-        {
-            let signature = signature.trim_end_matches(';');
-            let concrete = signature
-                .replace(
-                    "GPUSamplerDescriptor | null)",
-                    "GPUSamplerDescriptor | null = null)",
-                )
-                .replace(
-                    "GPUCommandEncoderDescriptor | null)",
-                    "GPUCommandEncoderDescriptor | null = null)",
-                );
-            assert!(
-                class.contains(&format!("{concrete} {{"))
-                    || class.contains(&format!("async {concrete} {{")),
-                "{name} lacks {signature}"
-            );
-        }
-        assert_eq!(
-            class
-                .matches("subscript_typegpu_device_get_queue(this.device)")
-                .count(),
-            1
-        );
-        assert!(class.contains("get queue(): GPUQueue {\n    return this.queueValue;"));
-        assert!(class.contains("[Symbol.dispose](): void {\n    this.dispose();"));
-        if name == "GPUHostOwnedDevice" {
-            assert!(class.contains("private queueValue: GPUQueue;"));
-            assert!(class.contains("if (this.disposedValue) return;\n    this.queueValue.dispose();\n    this.device = nullDevice;"));
-            assert!(!class.contains("subscript_typegpu_device_release"));
-            assert!(!class.contains("destroy():"));
-        }
-    }
+    red(&policy, "api policy error (unknown): policy names `GPUDeviceCreation.@interface` but the selected IDL/mirror join has no such construct");
 }
 
 #[test]
@@ -166,12 +96,21 @@ fn borrowed_device_guards_destroy_and_releases_only_its_queue() {
     .expect("generate borrowed device")
     .source;
     let device = api
-        .split_once("export class GPUDevice implements GPUDeviceCreation {")
+        .split_once("export class GPUDevice {")
         .expect("GPUDevice declaration")
         .1
         .split_once("\n}\n")
         .expect("GPUDevice body")
         .0;
+    assert_eq!(
+        device
+            .matches("subscript_typegpu_device_get_queue(this.device)")
+            .count(),
+        1
+    );
+    assert!(device.contains("  private queueValue: GPUQueue;"));
+    assert!(device.contains("get queue(): GPUQueue {\n    return this.queueValue;"));
+    assert!(device.contains("[Symbol.dispose](): void {\n    this.dispose();"));
     assert!(device.contains(
         "  static borrow(instance: SubscriptTypegpuInstance, device: SubscriptTypegpuDevice): GPUDevice {
     const wrapper = new GPUDevice(instance, device);

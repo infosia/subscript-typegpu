@@ -127,7 +127,7 @@ fn owned_device_queue_survives_guarded_pipeline_disposal() {
     let program = directory.join("queue-ownership.ts");
     let source = r#"
 import { BindGroupLayoutSpec, Buffer, createComputePipeline, createBuffer } from "./typegpu";
-import { gpu, GPUBufferUsage, GPUDevice, GPUShaderStage, GPUHostOwnedDevice } from "./webgpu";
+import { gpu, GPUBufferUsage, GPUDevice, GPUShaderStage } from "./webgpu";
 export function main(): void {
   const device = new GPUDevice(test_instance(), test_device());
   const target = device.createBuffer({ size: 4, usage: GPUBufferUsage.COPY_DST });
@@ -144,7 +144,7 @@ export function main(): void {
   pipeline.dispose();
   device.queue.writeBuffer(target, 0, [1, 0, 0, 0]);
   print(`writes=${test_queue_writes()}`);
-  const host = GPUHostOwnedDevice.create(test_instance(), test_device());
+  const host = GPUDevice.borrow(test_instance(), test_device());
   print(`same-queue=${host.queue == host.queue}`);
   const hostPipeline = createComputePipeline(host, "@compute @workgroup_size(1) fn main() {}", "main", [guardLayout], [1, 1, 1]);
   hostPipeline.dispose();
@@ -258,7 +258,7 @@ export function main(): void {
     std::fs::remove_file(&program).expect("remove queue ownership test program");
     std::fs::remove_dir(&directory).expect("remove queue ownership test directory");
     assert_eq!(
-        output, "writes=1\nsame-queue=true\nhost=4,2,8,writes=2\nowners=true,false,queues=true,false\nrejected=true\nGPUHostOwnedDevice.createBuffer: GPUHostOwnedDevice is disposed\n",
+        output, "writes=1\nsame-queue=true\nhost=4,2,8,writes=2\nowners=true,false,queues=true,false\nrejected=true\nGPUDevice.createBuffer: GPUDevice is disposed\n",
         "queue write did not reach the live buffer: {output}"
     );
     assert_eq!(
@@ -585,13 +585,19 @@ export function main(): void {
 }
 
 #[test]
-fn direct_host_owned_device_construction_is_a_private_constructor_error() {
-    let program =
-        root().join("crates/harness/tests/fixtures/runtime/host-owned-device-constructor.ts");
-    let error = subscript_typegpu_harness::program_files(&program)
-        .expect_err("direct construction must fail");
-    assert!(
-        error.contains("constructor is private in class `GPUHostOwnedDevice`"),
-        "{error}"
-    );
+fn unknown_device_imports_are_rejected() {
+    let fixtures = root().join("crates/harness/tests/fixtures/runtime");
+    for (file, name) in [
+        ("unknown-device-class.ts", "GPUHostOwnedDevice"),
+        ("unknown-device-interface.ts", "GPUDeviceCreation"),
+    ] {
+        let error = subscript_typegpu_harness::program_files(&fixtures.join(file))
+            .expect_err("an unknown device import must fail");
+        assert!(
+            error.contains(&format!(
+                "error[S016]: `{name}` is not exported by `./webgpu`"
+            )),
+            "{error}"
+        );
+    }
 }

@@ -10,7 +10,8 @@ comment pass), 2026-09-07. Rev 8 (W2 Rev 4: the static factory
 `GPUHostOwnedDevice.create`), 2026-10-27. Rev 9 (W2 Rev 5: the
 host-owned device caches its queue), 2026-10-30. Rev 10 (W2 Rev 6,
 W13 Rev 4: the scale entry), 2026-11-23. Rev 11 (W3 Rev 4: the
-wheel unit), 2026-11-28. Plan §8 P9 and
+wheel unit), 2026-11-28. Rev 12 (W2 Rev 7: the borrowed device),
+2026-12-06. Rev 13 (W2 Rev 8: one device class), 2026-12-06. Plan §8 P9 and
 §8 U3 govern this block. The
 facade side is `facade.md` L14 and `facade-generator.md` F23. The
 script side is the API layer (`api-layer.md`) and the TypeGPU layer.
@@ -45,14 +46,17 @@ script side is the API layer (`api-layer.md`) and the TypeGPU layer.
   Rev 5, 2026-10-30 (P17): its `dispose()` releases only the queue
   reference that `create` cached (api-layer.md Rev 1), and the script
   calls it in `shutdown`. The script disposes no view. A harness test checks the
-  three signatures of the example through the HIR. Rev 10,
+  three signatures of the example through the HIR. Rev 7,
   2026-12-06 (api-layer.md J17): the script can wrap the device with
   `GPUDevice.borrow(instance, device)`, and
   `examples/window-triangle` does so. A borrowed `dispose()` releases
   only its cached queue reference. A borrowed `destroy()` calls
   nothing and records a usage error. `popErrorScopeSync` pops the
   validation scope in `init`. The other examples keep
-  `GPUHostOwnedDevice`.
+  `GPUHostOwnedDevice`. Rev 8, 2026-12-06 (api-layer.md J18): the
+  script wraps the device with `GPUDevice.borrow(instance, device)`.
+  `GPUHostOwnedDevice` does not exist. The text of Rev 4 and Rev 5
+  about that class is history.
   Rev 3: four optional entries. When the script exports them, the
   host calls `wheel(deltaX: f32, deltaY: f32): void`,
   `keyDown(key: u32): void`, `keyUp(key: u32): void`, and

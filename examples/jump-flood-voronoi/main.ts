@@ -42,7 +42,7 @@ import {
   GPUBindGroup,
   GPUBuffer,
   GPUBufferUsage,
-  GPUHostOwnedDevice,
+  GPUDevice,
   GPUSampler,
   GPUSamplerDescriptor,
   GPUTexture,
@@ -330,7 +330,7 @@ const voronoiRender: RenderPipelineSpec = renderPipelineL(voronoiVertex, voronoi
 // TypeGPU frees the same resources through garbage collection and `root.destroy()`.
 class VoronoiState {
   constructor(
-    public device: GPUHostOwnedDevice,
+    public device: GPUDevice,
     public compute: ComputePipeline[],
     public render: RenderPipeline,
     public computeGroups: GPUBindGroup[],
@@ -364,7 +364,7 @@ export function init(
   }
   // The host owns the device and the instance.
   // The wrapper owns its cached queue reference and releases it in `shutdown`.
-  const hostDevice = GPUHostOwnedDevice.create(instance, device);
+  const hostDevice = GPUDevice.borrow(instance, device);
   // Buffer sizes come from the generated stride and size constants, never from a hand count.
   const vertices = hostDevice.createBuffer({
     label: "voronoi-vertices",
@@ -468,7 +468,7 @@ export function init(
     [voronoiRender_VERTEX_LAYOUT0],
     voronoiRender,
   );
-  const validationError = hostDevice.popErrorScope();
+  const validationError = hostDevice.popErrorScopeSync();
   if (validationError != null) {
     renderPipeline.dispose();
     stepPipeline.dispose();

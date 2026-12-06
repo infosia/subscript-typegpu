@@ -37,7 +37,7 @@ import {
   GPUBindGroup,
   GPUBuffer,
   GPUBufferUsage,
-  GPUHostOwnedDevice,
+  GPUDevice,
   GPUTextureView,
 } from "./webgpu";
 import {
@@ -119,7 +119,7 @@ const bitonicDisplay: RenderPipelineSpec = renderPipelineL(displayVertex, displa
 
 // The window host calls init, frame, and shutdown as separate entry points, so the handles
 // and the sort progress live in module state. The script owns each handle.
-let activeDevice: GPUHostOwnedDevice | null = null;
+let activeDevice: GPUDevice | null = null;
 let activeComputePipeline: ComputePipeline | null = null;
 let activeRenderPipeline: RenderPipeline | null = null;
 let activeComputeGroup: GPUBindGroup | null = null;
@@ -169,7 +169,7 @@ export function init(
     return;
   }
   // The host owns the device and the queue. This wrapper borrows both and never destroys them.
-  const hostDevice = GPUHostOwnedDevice.create(instance, device);
+  const hostDevice = GPUDevice.borrow(instance, device);
   // One storage buffer of 4096 u32 keys. Both passes bind it, and no readback exists,
   // so the buffer carries no COPY_SRC.
   const values = hostDevice.createBuffer({
@@ -232,7 +232,7 @@ export function init(
   );
   // A null check replaces the exception a browser port throws. The failure path frees the
   // five handles this function already created.
-  const validationError = hostDevice.popErrorScope();
+  const validationError = hostDevice.popErrorScopeSync();
   if (validationError != null) {
     renderPipeline.dispose();
     computePipeline.dispose();

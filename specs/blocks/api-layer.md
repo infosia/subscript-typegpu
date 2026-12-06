@@ -3,7 +3,9 @@
 P0 contract. Rev 0, 2026-08-22. Rev 1 (the host-owned device caches its
 queue, `GPUDeviceCreation`), 2026-10-30. Rev 2 (J15: the range form of
 `writeBuffer`), 2026-12-05. Rev 3 (J15 Rev 1: optional parameters),
-2026-12-05. These rules come from the proof of
+2026-12-05. Rev 4 (J16: the disposed state), 2026-12-05. Rev 5 (J17:
+the borrowed `GPUDevice`), 2026-12-06. Rev 6 (J18: one device class),
+2026-12-06. These rules come from the proof of
 concept at <https://github.com/infosia/subscript-gpu>, restated as
 first-party rules. The API generator, the `[api]` policy section, and
 `lib/webgpu.ts` cite them by id.
@@ -48,7 +50,8 @@ first-party rules. The API generator, the `[api]` policy section, and
   generator rejects the retired pattern name, so a stale row fails
   loudly.
 
-  `GPUHostOwnedDevice` is a policy class, not an IDL class. Rev 1,
+  J18 removes `GPUHostOwnedDevice` and `GPUDeviceCreation`. The
+  paragraph below is history. `GPUHostOwnedDevice` was a policy class, not an IDL class. Rev 1,
   2026-10-30 (P17, owner choice Q1): `GPUHostOwnedDevice.create`
   acquires one queue reference and caches it, so `queue` is a read
   accessor on both device classes, and a read never allocates.
@@ -211,8 +214,8 @@ subscript repository.
      `dispose()`, the J16 text applies.
   4. Each other member of a borrowed wrapper is the member of an
      owned wrapper, the J16 guard included.
-  5. `GPUHostOwnedDevice` stays with no change. A program that gives
-     a host device to a library uses `GPUDevice.borrow`.
+  5. Superseded by J18. A program that gives a host device to a
+     library uses `GPUDevice.borrow`.
   6. `GPUDevice.popErrorScopeSync(): GPUError | null` pops the error
      scope and returns its result with no suspension. It pumps the
      instance event loop until the future completes, as
@@ -242,3 +245,28 @@ subscript repository.
   does not exist before J17, so b38 fails the checker. A borrowed
   `dispose()` that releases the device ends b38 with a signal on each
   tier.
+
+- **J18 — One device class.** Rev 0, 2026-12-06. Owner decision
+  2026-12-06. J17 gives `GPUDevice` a borrowed form and a synchronous
+  pop, so `GPUHostOwnedDevice` has no member that `GPUDevice` lacks.
+  1. `lib/webgpu.ts` has no `GPUHostOwnedDevice` and no
+     `GPUDeviceCreation`. The generator emits neither, and their
+     policy rows leave the policy. A stale row is a generation error,
+     as for each unknown row.
+  2. A host device is `GPUDevice.borrow(instance, device)`. A
+     synchronous pop is `popErrorScopeSync()`.
+  3. A library function that took `D extends GPUDeviceCreation` takes
+     `device: GPUDevice` and has no type parameter for the device.
+     This covers `lib/typegpu.ts`, `lib/typegpu-ui.ts`, and the bind
+     group factory that `subscript-typegpu-gen` emits. A call site
+     that wrote no type argument does not change.
+  4. Each example uses `GPUDevice.borrow` and `popErrorScopeSync` in
+     the place of the removed class and its `popErrorScope`.
+  5. Each output golden and WGSL golden stays byte-identical.
+  Tests: the harness test that compiles each example covers rule 4. A
+  harness test and a generator test check that a program that names
+  `GPUHostOwnedDevice` or `GPUDeviceCreation` fails the checker with
+  the unknown-import diagnostic. The runtime test of two wrappers on
+  one device handle uses an owned and a borrowed `GPUDevice`. Red: the
+  new rejection tests against `lib/webgpu.ts` at P34 accept the
+  program.

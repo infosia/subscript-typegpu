@@ -10,7 +10,7 @@ import {
   createBindGroup, bufferResource, textureResource, samplerResource, writeTextureBytes,
 } from "./typegpu";
 import {
-  GPUBlendState, GPUDeviceCreation, GPUQueue, GPUTexture, GPUTextureView, GPUSampler, GPUBindGroup,
+  GPUBlendState, GPUDevice, GPUQueue, GPUTexture, GPUTextureView, GPUSampler, GPUBindGroup,
   GPURenderPassEncoder, GPUBufferUsage, GPUTextureUsage,
 } from "./webgpu";
 
@@ -1205,7 +1205,7 @@ export class UiRenderer {
 
   /** Creates a renderer and borrows the device queue. `capacity` counts quads.
    * A capacity of 0 or above 16,384, or an incompatible spec, traps UIT1. */
-  static create<D extends GPUDeviceCreation>(device: D, facts: UiPipelineFacts, capacity: u32 = 16384): UiRenderer {
+  static create(device: GPUDevice, facts: UiPipelineFacts, capacity: u32 = 16384): UiRenderer {
     uiValidateRenderer(facts, capacity);
     const queue: GPUQueue = device.queue;
     const atlas: GPUTexture = device.createTexture({
@@ -1216,12 +1216,12 @@ export class UiRenderer {
     const vertexUsage: u64 = GPUBufferUsage.VERTEX + GPUBufferUsage.COPY_DST;
     const indexUsage: u64 = GPUBufferUsage.INDEX + GPUBufferUsage.COPY_DST;
     const viewportUsage: u64 = GPUBufferUsage.UNIFORM + GPUBufferUsage.COPY_DST;
-    const vertices = createBuffer<UiVertex, D>(device, resources.vertexStride, capacity * 4, vertexUsage, "ui-vertices");
-    const indices = createBuffer<u16, D>(device, 2, capacity * 6, indexUsage, "ui-indices");
+    const vertices = createBuffer<UiVertex>(device, resources.vertexStride, capacity * 4, vertexUsage, "ui-vertices");
+    const indices = createBuffer<u16>(device, 2, capacity * 6, indexUsage, "ui-indices");
     uiUploadRenderer(queue, indices, atlas, capacity);
     const atlasView: GPUTextureView = resources.atlasView;
     const atlasSampler: GPUSampler = device.createSampler({ minFilter: "linear", magFilter: "linear" });
-    const viewport = createBuffer<UiViewport, D>(device, resources.viewportStride, 1, viewportUsage, "ui-viewport");
+    const viewport = createBuffer<UiViewport>(device, resources.viewportStride, 1, viewportUsage, "ui-viewport");
     const pipeline: RenderPipeline = createRenderPipeline(device, facts.wgsl, facts.vertexEntry,
       facts.fragmentEntry, [facts.layout], [facts.vertexLayout], facts.spec);
     using layout = pipeline.bindGroupLayout(0);
