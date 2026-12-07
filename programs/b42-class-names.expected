@@ -1,0 +1,8 @@
+pipeline:created
+entry.Point_STRIDE=8
+red.Point_STRIDE=16
+green.Point_STRIDE=32
+tri_VERTEX_LAYOUT0.arrayStride=8
+tri_WGSL_LINES=18
+render:submitted
+PASS

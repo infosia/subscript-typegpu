@@ -1010,12 +1010,16 @@ previous row is 632 s (the P33 close).
 
 ### Request: a nullable `@ValueType` result (2026-12-06)
 
-Open. Not sent. J19 rule 3 types `GPUAdapter.tiledCapabilities()` as
+Sent 2026-12-07 as a report in the subscript checkout. We measured
+it on subscript `fdd785fa` with the `subscript` CLI. A minimal
+`@ValueType` result gives the same S011. The same file with no
+`@ValueType` line passes. J19 rule 3 types `GPUAdapter.tiledCapabilities()` as
 `GPUTiledCapabilities | null`, a `@ValueType` record. subscript at
 `b7d6e788` rejects a `@ValueType` source class in a `T | null` result
 (S011, measured in P37). The API layer exports `GPUTiledCapabilities`
 as a type alias of the boundary class
 `SubscriptTypegpuTiledCapabilities`, so a script can name the
 substrate class (invariant 8). The proposal: a `@ValueType` class has
-a nullable form in a result, as a boundary value class has. The owner
-decides whether to send it.
+a nullable form, as a boundary value class has. A reference class
+also avoids S011 (`GPUSupportedLimits` uses it), so the cost of no
+change is small.

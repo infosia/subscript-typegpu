@@ -1,5 +1,5 @@
 // expected-rule: K14
-// expected-message: two program classes share the source name `RandomF32`
+// expected-message: class `RandomF32` in modules `typegpu-noise` and `k14-shared-class-name`: a registered module declares the shared name
 import { randF32 } from "./typegpu-noise";
 import { ComputeInvocation, computePipeline, ComputePipelineSpec, MutStorage } from "./typegpu";
 @ValueType

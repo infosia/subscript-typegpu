@@ -7,9 +7,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use subscript_codegen::{
     add_c11_optimized_flags, add_executable_output, add_object_directory, host_c_compiler,
-    include_directory_arg, tool_output_report, value_class_layouts,
+    include_directory_arg, tool_output_report, value_class_layouts, StructLayout,
 };
-use subscript_compiler::{hir, SourceFile, Type};
+use subscript_compiler::{hir, module_key, SourceFile, Type};
 use subscript_typegpu_gen::Generated;
 
 fn repository_root() -> PathBuf {
@@ -66,20 +66,31 @@ fn checked(program: &Path) -> (Generated, hir::Module) {
     (generated, module)
 }
 
+/// The engine returns layouts in value-class declaration order.
+fn class_layouts(module: &hir::Module) -> impl Iterator<Item = (&hir::ClassDef, StructLayout)> {
+    let layouts = value_class_layouts(module).expect("compute subscript C layouts");
+    let classes = module.classes.iter().filter(|class| class.is_value);
+    assert_eq!(classes.clone().count(), layouts.len());
+    classes
+        .zip(layouts)
+        .inspect(|(class, layout)| assert_eq!(class.name, layout.name))
+}
+
 fn assert_language_layouts(program: &Path, generated: &Generated, module: &hir::Module) {
-    let language = value_class_layouts(module)
-        .expect("compute subscript C layouts")
-        .into_iter()
-        .map(|layout| (layout.name.clone(), layout))
+    let language = class_layouts(module)
+        .map(|(class, layout)| ((module_key(&class.pos.file), class.name.as_str()), layout))
         .collect::<BTreeMap<_, _>>();
     for expected in &generated.layouts {
-        let actual = language.get(&expected.name).unwrap_or_else(|| {
-            panic!(
-                "{}: subscript layout lacks schema `{}`",
-                program.display(),
-                expected.name
-            )
-        });
+        let actual = language
+            .get(&(expected.module.clone(), expected.source_name.as_str()))
+            .unwrap_or_else(|| {
+                panic!(
+                    "{}: subscript layout lacks schema `{}` in module `{}`",
+                    program.display(),
+                    expected.source_name,
+                    expected.module
+                )
+            });
         assert_eq!(
             actual.size,
             expected.c.size,
@@ -185,10 +196,9 @@ fn facade_mirror_layouts(module: &mut hir::Module) -> BTreeMap<String, ProbeLayo
         }
     }
 
-    let layouts = value_class_layouts(module)
-        .expect("compute facade mirror C layouts")
-        .into_iter()
-        .map(|layout| (layout.name.clone(), layout))
+    let layouts = class_layouts(module)
+        .filter(|(class, _)| class.is_boundary)
+        .map(|(class, layout)| (class.name.clone(), layout))
         .collect::<BTreeMap<_, _>>();
     boundary_fields
         .into_iter()

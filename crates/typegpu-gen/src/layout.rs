@@ -70,7 +70,7 @@ pub struct Member {
 /// A named struct schema type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Struct {
-    /// The source class name.
+    /// The struct name before WGSL identifier mapping.
     pub name: String,
     /// Members in declaration order.
     pub members: Vec<Member>,

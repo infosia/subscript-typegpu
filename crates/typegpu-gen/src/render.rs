@@ -86,6 +86,23 @@ pub(crate) struct RenderPipeline {
     pub(crate) pos: Pos,
 }
 
+impl RenderPipeline {
+    pub(crate) fn interface_classes(&self) -> impl Iterator<Item = (&str, &Symbol)> {
+        self.vertex_buffers
+            .iter()
+            .map(|buffer| (buffer.schema.as_str(), &buffer.symbol))
+            .chain(std::iter::once((
+                self.varyings_name.as_str(),
+                &self.varyings_symbol,
+            )))
+            .chain(
+                self.fragment_output
+                    .iter()
+                    .map(|output| (output.name.as_str(), &output.symbol)),
+            )
+    }
+}
+
 /// Builds one author-facing diagnostic that names `rule`, the single rule it enforces (RN16).
 fn diagnostic(rule: &str, message: impl Into<String>, pos: Pos) -> Diagnostic {
     Diagnostic::new(
@@ -112,7 +129,10 @@ fn generator_diagnostic(message: impl Into<String>, pos: Pos) -> Diagnostic {
 /// The tuple is the layout count, the vertex schema's parameter index after the layouts, and the
 /// instance schema's index after the layouts when the form takes one. Every other call gives
 /// `None`. The declaring file identifies the library function, never the name alone.
-fn render_shape(module: &Module, name: &Symbol) -> Option<(usize, usize, Option<usize>)> {
+pub(crate) fn render_shape(
+    module: &Module,
+    name: &Symbol,
+) -> Option<(usize, usize, Option<usize>)> {
     let declaration = pipeline::function(module, name)?;
     if registered_library(module, &declaration.params.first()?.pos.file) != Some("typegpu.ts") {
         return None;
@@ -255,7 +275,7 @@ fn vertex_buffer(
         });
     }
     Ok(VertexBuffer {
-        schema: class.name.clone(),
+        schema: crate::struct_name(module, class),
         symbol: class.symbol.clone(),
         slot,
         step_mode,
@@ -479,7 +499,7 @@ fn fragment_output(
     }
     Ok(Some(FragmentOutput {
         symbol: class.symbol.clone(),
-        name: class.name.clone(),
+        name: crate::struct_name(module, class),
         fields,
     }))
 }
@@ -516,7 +536,7 @@ fn target_formats(
                 "RN23",
                 format!(
                     "fragment result `{}` needs one target per field ({} fields, {} targets)",
-                    output.name,
+                    output.symbol,
                     output.fields.len(),
                     entries.len()
                 ),
@@ -894,7 +914,7 @@ pub(crate) fn discover(module: &Module) -> Result<Vec<RenderPipeline>, Vec<Diagn
                 continue;
             }
         };
-        let varyings_name = varyings_class.name.clone();
+        let varyings_name = crate::struct_name(module, varyings_class);
         let varyings_symbol = varyings_class.symbol.clone();
         let overlaps_vertex = vertex_buffers
             .iter()
@@ -911,7 +931,7 @@ pub(crate) fn discover(module: &Module) -> Result<Vec<RenderPipeline>, Vec<Diagn
         if overlaps_vertex || overlaps_binding {
             diagnostics.push(diagnostic(
                 "RN7",
-                format!("varyings `{varyings_name}` is also a vertex schema or binding item"),
+                format!("varyings `{varyings_symbol}` is also a vertex schema or binding item"),
                 vertex.pos.clone(),
             ));
             continue;

@@ -30,7 +30,7 @@ pub use library::{
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use subscript_compiler::hir::{Expr, ExprKind, Module, Symbol};
+use subscript_compiler::hir::{Callee, ClassDef, Expr, ExprKind, Module, Symbol};
 use subscript_compiler::{module_key, CheckOptions, Diagnostic, Pos, RuleCode, SourceFile};
 
 use crate::layout::{Layout, TypeTree};
@@ -87,8 +87,12 @@ pub(crate) fn descriptor_field<'a>(
 /// The generated layouts for one schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GeneratedLayout {
-    /// The schema name.
+    /// The schema name, qualified for classes that share their source name.
     pub name: String,
+    /// The normalized module key of the schema's class declaration.
+    pub module: String,
+    /// The source name of the schema's class declaration.
+    pub source_name: String,
     /// The schema type tree.
     pub tree: TypeTree,
     /// The C layout.
@@ -294,74 +298,102 @@ fn with_import_note(mut error: Diagnostic, owner: &str, pos: &Pos) -> Diagnostic
     error
 }
 
-/// Rejects two program classes that share one source name when one of them is a value class (K14).
-///
-/// The emitted WGSL names a struct by the class's source name, and the support module names the
-/// layout constants by it. Two modules can each declare a class of one name. A value class then
-/// has no single WGSL struct and no single set of layout constants.
+/// Layout classes are the leading callback parameters of compute and render declarations.
+fn layout_symbols(module: &Module) -> impl Iterator<Item = &Symbol> {
+    module
+        .globals
+        .iter()
+        .filter_map(|global| {
+            let ExprKind::Call {
+                callee: Callee::Func(callee),
+                ..
+            } = &global.init.kind
+            else {
+                return None;
+            };
+            let count = pipeline::compute_arity(module, callee)
+                .or_else(|| render::render_shape(module, callee).map(|shape| shape.0))?;
+            let callback = pipeline::callback_type(module, callee, 0, &global.init.pos).ok()?;
+            Some(callback.params.iter().take(count))
+        })
+        .flatten()
+        .filter_map(|ty| pipeline::class_symbol(module, ty))
+}
+
+/// The struct spelling before WGSL identifier mapping (LB5 rule 7a).
+fn struct_name(module: &Module, class: &ClassDef) -> String {
+    if module
+        .classes
+        .iter()
+        .filter(|other| other.name == class.name && other.pos != class.pos)
+        .any(|other| {
+            (other.is_value && !other.is_boundary)
+                || layout_symbols(module).any(|symbol| *symbol == other.symbol)
+        })
+    {
+        format!("{}_{}", class.name, module_key(&class.pos.file))
+    } else {
+        class.name.clone()
+    }
+}
+
+fn class_collision(name: &str, first: &Pos, second: &Pos, reason: &str) -> Diagnostic {
+    diagnostic(
+        "K14",
+        format!(
+            "class `{name}` in modules `{}` and `{}`: {reason}",
+            module_key(&first.file),
+            module_key(&second.file)
+        ),
+        second.clone(),
+    )
+}
+
+/// Rejects a shared GPU class name when either declaration belongs to a registered module.
+/// Generic instantiations at one declaration site represent one source declaration.
 ///
 /// # Errors
 ///
-/// Returns a K14 diagnostic at the second class that names the shared source name.
-fn validate_unique_classes(module: &Module) -> Result<(), Diagnostic> {
-    let mut owners =
-        std::collections::BTreeMap::<String, &subscript_compiler::hir::ClassDef>::new();
-    for class in &module.classes {
-        let name = class.name.clone();
-        match owners.get(&name) {
-            Some(owner) if owner.is_value || class.is_value => {
-                return Err(diagnostic(
-                    "K14",
-                    format!("two program classes share the source name `{name}`"),
-                    class.pos.clone(),
-                ));
-            }
-            Some(_) => {}
-            None => {
-                owners.insert(name, class);
-            }
+/// Returns K14 with the source class name and the keys of the two declaring modules.
+fn validate_class_modules(module: &Module) -> Result<(), Diagnostic> {
+    let mut first = BTreeMap::<&str, &ClassDef>::new();
+    let layouts: BTreeSet<_> = layout_symbols(module).collect();
+    for class in module
+        .classes
+        .iter()
+        .filter(|class| (class.is_value && !class.is_boundary) || layouts.contains(&class.symbol))
+    {
+        let owner = first.entry(&class.name).or_insert(class);
+        if owner.pos != class.pos
+            && (registered_library(module, &owner.pos.file).is_some()
+                || registered_library(module, &class.pos.file).is_some())
+        {
+            return Err(class_collision(
+                &class.name,
+                &owner.pos,
+                &class.pos,
+                "a registered module declares the shared name",
+            ));
         }
     }
     Ok(())
 }
 
-/// Rejects two used classes that share one source name when one of them is a layout class (K14).
-///
-/// The support module names a layout's resources class and its constructor by the layout's
-/// source name, and names a schema's layout constants by the schema's source name. Two modules
-/// can each declare a class of one name. A layout class then shares its exports with the other
-/// class. `layouts` holds the layout class symbols, and `others` holds the schema and varyings
-/// class symbols. A class that neither list names keeps its source name to itself.
-///
-/// # Errors
-///
-/// Returns a K14 diagnostic at the second class, in module order, that names the shared source
-/// name.
-fn validate_unique_layouts(
-    module: &Module,
-    layouts: &[&Symbol],
-    others: &[&Symbol],
+/// SC11 constants and layout resources use the source class name within each support module.
+fn register_support_class<'a>(
+    classes: &mut BTreeMap<(String, &'a str), &'a Pos>,
+    owner: &str,
+    name: &'a str,
+    pos: &'a Pos,
 ) -> Result<(), Diagnostic> {
-    let mut owners = std::collections::BTreeMap::<&str, (&Symbol, bool)>::new();
-    for class in &module.classes {
-        let is_layout = layouts.contains(&&class.symbol);
-        if !is_layout && !others.contains(&&class.symbol) {
-            continue;
-        }
-        match owners.get(class.name.as_str()) {
-            Some((owner, owner_is_layout))
-                if **owner != class.symbol && (*owner_is_layout || is_layout) =>
-            {
-                return Err(diagnostic(
-                    "K14",
-                    format!("two program classes share the source name `{}`", class.name),
-                    class.pos.clone(),
-                ));
-            }
-            Some(_) => {}
-            None => {
-                owners.insert(class.name.as_str(), (&class.symbol, is_layout));
-            }
+    if let Some(previous) = classes.insert((owner.to_owned(), name), pos) {
+        if previous != pos {
+            return Err(class_collision(
+                name,
+                previous,
+                pos,
+                &format!("both require exports in `{owner}.typegpu`"),
+            ));
         }
     }
     Ok(())
@@ -475,12 +507,11 @@ fn support_export_names(source: &str) -> BTreeSet<&str> {
 
 /// Selects each struct once. Direct struct members follow their parent in compute modules.
 /// Render modules declare their directly referenced schemas first.
-fn struct_closure(
+fn struct_closure<'a>(
     references: &[Symbol],
-    schemas: &[schema::Schema],
-    structs: &[(String, String)],
+    schemas: &'a [schema::Schema],
     render: Option<&render::RenderPipeline>,
-) -> Vec<(String, String)> {
+) -> Vec<&'a schema::Schema> {
     let mut pending: std::collections::VecDeque<_> = references
         .iter()
         .filter_map(|symbol| {
@@ -492,19 +523,11 @@ fn struct_closure(
         .collect();
     let mut seen = BTreeSet::new();
     if let Some(pipeline) = render {
-        seen.insert(pipeline.varyings_name.as_str());
-        seen.extend(
-            pipeline
-                .fragment_output
-                .iter()
-                .map(|output| output.name.as_str()),
-        );
-        seen.extend(
-            pipeline
-                .vertex_buffers
-                .iter()
-                .map(|buffer| buffer.schema.as_str()),
-        );
+        for (_, symbol) in pipeline.interface_classes() {
+            if let Some(schema) = schemas.iter().find(|schema| &schema.symbol == symbol) {
+                seen.insert(schema.struct_name.as_str());
+            }
+        }
     }
     let mut selected = Vec::new();
     while let Some(tree) = pending.pop_front() {
@@ -512,8 +535,11 @@ fn struct_closure(
             TypeTree::Array(element, _) if render.is_none() => pending.push_front(element),
             TypeTree::Array(element, _) => pending.push_back(element),
             TypeTree::Struct(structure) if seen.insert(&structure.name) => {
-                if let Some(text) = structs.iter().find(|(name, _)| *name == structure.name) {
-                    selected.push(text.clone());
+                if let Some(schema) = schemas
+                    .iter()
+                    .find(|schema| schema.struct_name == structure.name)
+                {
+                    selected.push(schema);
                 }
                 if render.is_some() {
                     pending.extend(structure.members.iter().map(|member| &member.ty));
@@ -573,9 +599,7 @@ pub fn generate(files: &[SourceFile]) -> Result<Generated, Vec<Diagnostic>> {
 }
 
 fn generate_checked(entry: &str, module: Module) -> Result<Generated, Vec<Diagnostic>> {
-    // Every emitted struct name and layout constant name below is a source name, so the check
-    // runs before the first one.
-    validate_unique_classes(&module).map_err(|item| vec![item])?;
+    validate_class_modules(&module).map_err(|item| vec![item])?;
     let imports = support_imports(&module);
     let shell_program = shell::discover(&module)?;
     let pipeline_definitions = pipeline::discover(&module, &shell_program)?;
@@ -616,6 +640,7 @@ fn generate_checked(entry: &str, module: Module) -> Result<Generated, Vec<Diagno
         shell::validate_signature(&module, shell, &all_layouts).map_err(|item| vec![item])?;
     }
     let mut declarations = BTreeMap::<String, BTreeSet<String>>::new();
+    let mut support_classes = BTreeMap::new();
     let mut layout_owners = BTreeMap::new();
     for (pos, name, layouts) in pipeline_definitions
         .iter()
@@ -632,6 +657,10 @@ fn generate_checked(entry: &str, module: Module) -> Result<Generated, Vec<Diagno
             .or_default()
             .insert(name.clone());
         for layout in layouts {
+            if let Some(class) = module.classes.iter().find(|c| c.symbol == layout.symbol) {
+                register_support_class(&mut support_classes, &owner, &class.name, &class.pos)
+                    .map_err(|error| vec![error])?;
+            }
             if let Some(previous) = layout_owners.insert(&layout.symbol, owner.clone()) {
                 if previous != owner {
                     return Err(vec![diagnostic(
@@ -677,32 +706,11 @@ fn generate_checked(entry: &str, module: Module) -> Result<Generated, Vec<Diagno
         );
     }
     let schemas = schema::discover(&module, &intended, &imported)?;
-    // The support module names each layout's exports by the layout's source name, so the check
-    // runs before the first export.
-    let layout_symbols = all_layouts
-        .iter()
-        .map(|layout| &layout.symbol)
-        .collect::<Vec<_>>();
-    let other_symbols = schemas
-        .iter()
-        .map(|schema| &schema.symbol)
-        .chain(
-            render_definitions
-                .iter()
-                .map(|pipeline| &pipeline.varyings_symbol),
-        )
-        .chain(render_definitions.iter().filter_map(|pipeline| {
-            pipeline
-                .fragment_output
-                .as_ref()
-                .map(|output| &output.symbol)
-        }))
-        .collect::<Vec<_>>();
-    validate_unique_layouts(&module, &layout_symbols, &other_symbols).map_err(|item| vec![item])?;
     // Every name the emitter writes at module scope. A shell or a raw declaration that repeats one
     // of them is a diagnostic, so the set must be complete before the collision check (K30).
     let mut generated_names = schemas
         .iter()
+        .filter(|schema| schema.name == schema.struct_name)
         .map(|schema| schema.name.clone())
         .collect::<BTreeSet<_>>();
     generated_names.extend(
@@ -746,6 +754,7 @@ fn generate_checked(entry: &str, module: Module) -> Result<Generated, Vec<Diagno
         pipeline
             .fragment_output
             .as_ref()
+            .filter(|output| output.name == output.symbol.source_name())
             .map(|output| output.name.clone())
     }));
     shell::validate_collisions(&shell_program, &generated_names)?;
@@ -760,21 +769,38 @@ fn generate_checked(entry: &str, module: Module) -> Result<Generated, Vec<Diagno
             "RN7",
             format!(
                 "varyings `{}` is also a schema or binding item",
-                pipeline.varyings_name
+                pipeline.varyings_symbol
             ),
             pipeline.pos.clone(),
         )]);
     }
+    // The standalone schema WGSL module includes every discovered schema.
+    let mut struct_owners = BTreeMap::new();
+    for schema in &schemas {
+        if let Some(previous) = struct_owners.insert(mapping::ident(&schema.struct_name), schema) {
+            let (alias, other) = if schema.struct_name != schema.name {
+                (schema, previous)
+            } else {
+                (previous, schema)
+            };
+            return Err(vec![class_collision(
+                &alias.name,
+                &alias.pos,
+                &other.pos,
+                "the struct alias collides in WGSL",
+            )]);
+        }
+    }
     let wgsl_structs = schemas
         .iter()
-        .map(|schema| (schema.name.clone(), emit::wgsl_struct(schema)))
+        .map(|schema| (schema.generated_name(), emit::wgsl_struct(schema)))
         .collect::<Vec<_>>();
     let wgsl_module = emit::wgsl_module(&schemas, &wgsl_structs);
     let emitted_compute = pipeline_definitions
         .iter()
         .map(|pipeline| {
             let references = kernel::referenced_schema_classes(&module, pipeline, &shell_program)?;
-            let selected_structs = struct_closure(&references, &schemas, &wgsl_structs, None);
+            let selected_structs = struct_closure(&references, &schemas, None);
             let uses_f16 = references.iter().any(|symbol| {
                 schemas
                     .iter()
@@ -800,13 +826,11 @@ fn generate_checked(entry: &str, module: Module) -> Result<Generated, Vec<Diagno
         .map(|pipeline| {
             let references =
                 kernel::referenced_render_schema_classes(&module, pipeline, &shell_program)?;
-            let selected_structs =
-                struct_closure(&references, &schemas, &wgsl_structs, Some(pipeline));
+            let selected_structs = struct_closure(&references, &schemas, Some(pipeline));
             let emitted = kernel::emit_render(
                 &module,
                 pipeline,
                 &selected_structs,
-                &schemas,
                 &shell_program,
                 &kernel_names,
             )?;
@@ -854,26 +878,34 @@ fn generate_checked(entry: &str, module: Module) -> Result<Generated, Vec<Diagno
             .map(|(p, (_, wgsl))| (p, wgsl.text.as_str()))
             .collect::<Vec<_>>();
         let names = imports.get(&owner);
+        let mut exported_schemas = BTreeSet::new();
+        for schema in &schemas {
+            let entry_default = owner == entry
+                && (schema.name == schema.struct_name || module_key(&schema.pos.file) == owner);
+            if entry_default || schema.support_owners.contains(&owner) {
+                register_support_class(&mut support_classes, &owner, &schema.name, &schema.pos)
+                    .map_err(|error| vec![error])?;
+                exported_schemas.insert(&schema.symbol);
+            }
+        }
         let source = emit::support_module(
             &module,
             &schemas,
-            &wgsl_structs,
             &compute,
             &render,
             &library::relative_library_prefix(&owner, module_prefix),
-            |name| {
-                owner == entry
-                    || imported
-                        .get(name)
-                        .is_some_and(|sites| sites.iter().any(|site| site.owner == owner))
-            },
+            |schema| exported_schemas.contains(&schema.symbol),
         )
         .map_err(|error| vec![error])?;
         let exports = support_export_names(&source);
         for &(name, pos) in names.into_iter().flatten() {
             if !exports.contains(name) {
                 let primary = schema_name(name)
-                    .and_then(|class| schemas.iter().find(|schema| schema.name == class))
+                    .and_then(|class| {
+                        schemas.iter().find(|schema| {
+                            schema.name == class && exported_schemas.contains(&schema.symbol)
+                        })
+                    })
                     .map_or(pos, |schema| &schema.pos);
                 missing.push(with_import_note(
                     diagnostic(
@@ -898,7 +930,9 @@ fn generate_checked(entry: &str, module: Module) -> Result<Generated, Vec<Diagno
     let layouts = schemas
         .iter()
         .map(|schema| GeneratedLayout {
-            name: schema.name.clone(),
+            name: schema.generated_name(),
+            module: module_key(&schema.pos.file),
+            source_name: schema.name.clone(),
             tree: schema.tree.clone(),
             c: layout::c_layout(&schema.tree),
             wgsl: layout::wgsl_layout(&schema.tree),

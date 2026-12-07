@@ -25,7 +25,8 @@ module set. Kernel-subset rules are `kernel.md`
   existed. Measured cause (U2, `specs/tracking/build-time.md`): with
   every module loaded, the ui module doubled the per-program compile
   on both tiers.
-- **LB5 — Application modules load from disk.** Rev 3, 2026-12-05.
+- **LB5 — Application modules load from disk.** Rev 4, 2026-12-07
+  (rule 7a). Rev 3, 2026-12-05.
   An application module is a source file that the program reaches
   through a relative import and that is not a registered module.
   The loaders (the harness and the generator) collect the
@@ -111,9 +112,36 @@ module set. Kernel-subset rules are `kernel.md`
      other case (a declaration in the entry, a method, a module
      constant, a registered module, or an alias that equals another
      WGSL name) the generator reports K14. It never emits one WGSL
-     declaration for two source declarations. Two value classes with
-     one name are rejected for the whole program, whether or not a
-     kernel reaches them.
+     declaration for two source declarations. Rule 7a governs a class.
+  7a. **One class name in two modules.** Rev 4, 2026-12-07. Source: a
+     request of 2026-12-07 from a downstream renderer (pins
+     `bf75e20`). Each module has its own support module (LB6), so
+     only the WGSL struct names of two classes with one name collide.
+     1. A GPU class is a value class, a schema class, a varyings
+        class, a layout class, or a fragment result class (RN23).
+     2. Two program classes with one source name are legal if two
+        modules declare them. The entry and each application module
+        are modules.
+     3. If two GPU classes that item 2 admits share a source name,
+        the WGSL struct of each one is `<name>_<key>`. `<key>` is the
+        module key of the file that declares the class.
+     4. A class with an unshared name keeps its name. No existing WGSL
+        golden changes.
+     5. Each support module keeps the source names of its own classes
+        in its constants, for example `Varyings_STRIDE` and
+        `<Layout>Resources`. A diagnostic names the source name.
+     6. The checker reports S017 if one module declares two classes
+        with one source name.
+     7. The generator reports K14 in three cases. A GPU class shares a
+        name with a GPU class of a registered module. One support
+        module needs the constants of two GPU classes with one name.
+        A name `<name>_<key>` equals another WGSL name of the same
+        WGSL module. The diagnostic names the class and both keys.
+     8. A class that is not a GPU class never reaches WGSL or a
+        support module. Its name never gives K14.
+     9. The entry is a module for this rule. Rule 7 for a free
+        function does not change. No record states why rule 7 keeps
+        the entry outside, and no request asks for that change.
   8. **The support module from an application module.** An
      application module can import the entry's support module through
      the path to the entry's directory, for example
@@ -150,6 +178,23 @@ module set. Kernel-subset rules are `kernel.md`
   S100 at the import site. A generator test covers rule 7 in a render
   pipeline. K14 reds cover an entry helper and a module helper with
   one name, and an alias that equals another WGSL name.
+
+  Rule 7a tests. `programs/b42-class-names.ts` declares `@ValueType
+  class Varyings` and imports `./m42-class-names` and
+  `./m42/other`. Each of the three modules declares a class
+  `Varyings` and a schema class `Point`, and the two application
+  modules each declare a layout class `Inputs`. A render pipeline of
+  each module reaches its own classes. The entry prints the
+  `_STRIDE` constants of each support module and the RN13 markers on
+  dev and ship. Its WGSL goldens show `Varyings_<key>` for each
+  module. `programs/x39-live-class-names.ts` draws with two of the
+  pipelines on a device and compares the pixels with the host
+  rasterizer (RN14). A red for two classes with one name in one
+  module gives the checker's S017. K14 reds: a GPU class that shares a
+  name with a GPU class of a registered module, one support module
+  with both classes, an ambiguous schema import, and an alias that
+  equals another WGSL name. A host-only class that shares a name with
+  a registered class compiles. Red: b42 gives K14 before rule 7a.
 
   Rev 3 tests. The fixture directory
   `crates/harness/tests/fixtures/shared-library` is `M` for each test

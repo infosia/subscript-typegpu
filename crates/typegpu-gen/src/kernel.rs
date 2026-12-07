@@ -1205,7 +1205,7 @@ pub(crate) fn wgsl_type(module: &Module, ty: &Type, pos: &Pos) -> Result<String,
                 ));
             }
             if registered_library(module, &class.pos.file) != Some("typegpu-types.ts") {
-                return Ok(mapping::ident(&class.name));
+                return Ok(mapping::ident(&crate::struct_name(module, class)));
             }
             match class.name.as_str() {
                 "Vec2f" => "vec2<f32>".to_owned(),
@@ -2299,16 +2299,18 @@ fn local_names(function: &Function, module_names: &BTreeSet<String>) -> BTreeMap
 
 /// Names shared by the declarations and call sites of one WGSL module.
 #[derive(Default)]
-struct ModuleNames {
+struct ModuleNames<'a> {
     /// WGSL identifiers that a parameter or local must avoid.
     reserved: BTreeSet<String>,
     /// Generated names for fields that several groups share.
     binding_aliases: BTreeMap<(u32, u32), String>,
+    /// Names and source position of the module's explicit WGSL declarations.
+    raw_declarations: Option<&'a crate::shell::Declarations>,
     /// Each reached function's name before WGSL identifier mapping.
     functions: BTreeMap<Symbol, String>,
 }
 
-impl ModuleNames {
+impl ModuleNames<'_> {
     fn binding_name(&self, group: u32, binding: &crate::pipeline::Binding) -> String {
         self.binding_aliases
             .get(&(group, binding.index))
@@ -2383,7 +2385,7 @@ fn alias_collision(name: &str, key: &str, other: &Pos) -> Diagnostic {
 
 /// Emits the WGSL of one function body, entry point or helper.
 struct Emitter<'a> {
-    names: &'a ModuleNames,
+    names: &'a ModuleNames<'a>,
     module: &'a Module,
     /// Each layout parameter name and its group index, so a field access on one is a binding.
     layout_params: BTreeMap<String, usize>,
@@ -2446,7 +2448,7 @@ impl<'a> Emitter<'a> {
         invocation_index: usize,
         invocation_kind: InvocationKind,
         globals: &[KernelGlobal],
-        module_names: &'a ModuleNames,
+        module_names: &'a ModuleNames<'a>,
     ) -> Self {
         // Pipeline discovery validates the concrete parameter types.
 
@@ -2509,7 +2511,7 @@ impl<'a> Emitter<'a> {
         module: &'a Module,
         helper: &Function,
         globals: &[KernelGlobal],
-        module_names: &'a ModuleNames,
+        module_names: &'a ModuleNames<'a>,
     ) -> Self {
         let mut reserved = module_names.reserved.clone();
         let receiver_name = receiver_class(module, helper).map(|_| {
@@ -2624,7 +2626,7 @@ impl<'a> Emitter<'a> {
         Some(format!(
             "{}: {}",
             self.receiver_name.as_ref()?,
-            mapping::ident(&class.name)
+            mapping::ident(&crate::struct_name(self.module, class))
         ))
     }
 
@@ -5720,9 +5722,9 @@ fn validate_unique_sources(
     module: &Module,
     names: &ModuleNames,
     globals: &[KernelGlobal],
-    structs: &[(String, String)],
+    structs: &[&Schema],
     layouts: &[crate::pipeline::Layout],
-    interface_names: &[String],
+    interface_names: &[(&str, &Symbol)],
     pos: &Pos,
 ) -> Result<(), Diagnostic> {
     let mut owners = BTreeMap::new();
@@ -5769,16 +5771,43 @@ fn validate_unique_sources(
     }
     let classes = structs
         .iter()
-        .map(|(name, _)| name)
-        .chain(interface_names)
-        .map(|name| {
-            let origin = module
+        .map(|s| (s.struct_name.as_str(), &s.symbol))
+        .chain(interface_names.iter().copied())
+        .filter_map(|(name, symbol)| {
+            module
                 .classes
                 .iter()
-                .find(|class| &class.name == name)
-                .map_or(pos, |class| &class.pos);
-            (name, origin)
-        });
+                .find(|class| &class.symbol == symbol)
+                .map(|class| (name, class))
+        })
+        .collect::<Vec<_>>();
+    let class_aliases: BTreeMap<_, _> = classes
+        .iter()
+        .copied()
+        .filter(|(name, class)| *name != class.name)
+        .map(|(name, class)| (mapping::ident(name), class))
+        .collect();
+    let check_class_alias = |name: &str, origin: &Pos| {
+        if let Some(class) = class_aliases.get(name) {
+            if class.pos != *origin {
+                return Err(crate::class_collision(
+                    &class.name,
+                    &class.pos,
+                    origin,
+                    "the struct alias collides in WGSL",
+                ));
+            }
+        }
+        Ok(())
+    };
+    for (name, (_, origin, _)) in &owners {
+        check_class_alias(name, origin)?;
+    }
+    if let Some(raw) = names.raw_declarations {
+        for name in &raw.names {
+            check_class_alias(name, &raw.pos)?;
+        }
+    }
     let bindings = layouts
         .iter()
         .flat_map(|layout| {
@@ -5788,9 +5817,12 @@ fn validate_unique_sources(
                     .contains_key(&(layout.group, binding.index))
             })
         })
-        .map(|binding| (&binding.name, &binding.pos));
+        .map(|binding| (binding.name.as_str(), &binding.pos));
+    let classes = classes.iter().map(|&(name, class)| (name, &class.pos));
     for (name, origin) in classes.chain(bindings) {
-        if let Some((symbol, helper_pos, alias)) = owners.get(&mapping::ident(name)) {
+        let emitted = mapping::ident(name);
+        check_class_alias(&emitted, origin)?;
+        if let Some((symbol, helper_pos, alias)) = owners.get(&emitted) {
             if *alias {
                 return Err(alias_collision(
                     &symbol.source_name(),
@@ -5909,20 +5941,20 @@ fn builtin_parameter(name: &str) -> &'static str {
 /// The set is fixed before any body is emitted, so a local that collides with one of these names
 /// gains a `_` and shadows nothing. The builtin parameter names join the set, because an entry
 /// point declares them beside the module declarations.
-fn module_scope_names(
+fn module_scope_names<'a>(
     functions: BTreeMap<Symbol, String>,
-    structs: &[(String, String)],
+    structs: &[&Schema],
     layouts: &[crate::pipeline::Layout],
     globals: &[KernelGlobal],
-    interface_names: &[String],
-    declaration_names: Option<&BTreeSet<String>>,
-) -> ModuleNames {
+    interface_names: &[(&str, &Symbol)],
+    raw_declarations: Option<&'a crate::shell::Declarations>,
+) -> ModuleNames<'a> {
     let mut names = structs
         .iter()
-        .map(|(name, _)| mapping::ident(name))
+        .map(|schema| mapping::ident(&schema.struct_name))
         .collect::<BTreeSet<_>>();
     let shared = crate::pipeline::shared_binding_fields(layouts);
-    names.extend(interface_names.iter().map(|name| mapping::ident(name)));
+    names.extend(interface_names.iter().map(|(name, _)| mapping::ident(name)));
     names.extend(
         layouts
             .iter()
@@ -5932,7 +5964,11 @@ fn module_scope_names(
     );
     names.extend(globals.iter().map(|global| mapping::ident(&global.name)));
     names.extend(functions.values().map(|name| mapping::ident(name)));
-    names.extend(declaration_names.into_iter().flatten().cloned());
+    names.extend(
+        raw_declarations
+            .into_iter()
+            .flat_map(|raw| raw.names.iter().cloned()),
+    );
     names.extend(
         [
             "globalId",
@@ -5961,6 +5997,7 @@ fn module_scope_names(
     }
     ModuleNames {
         binding_aliases,
+        raw_declarations,
         reserved: names,
         functions,
     }
@@ -6077,7 +6114,7 @@ fn emit_shell(
 pub(crate) fn emit(
     module: &Module,
     pipeline: &Pipeline,
-    structs: &[(String, String)],
+    structs: &[&Schema],
     uses_f16: bool,
     shells: &crate::shell::ShellProgram,
     kernel_symbols: &BTreeSet<&Symbol>,
@@ -6108,7 +6145,7 @@ pub(crate) fn emit(
         &pipeline.layouts,
         &globals,
         &[],
-        shells.declarations.as_ref().map(|item| &item.names),
+        shells.declarations.as_ref(),
     );
     validate_statement_subset(&kernel.body)?;
     for binding in pipeline.layouts.iter().flat_map(|layout| &layout.bindings) {
@@ -6243,8 +6280,8 @@ pub(crate) fn emit(
         );
         out.push('\n');
     }
-    for (_, structure) in structs {
-        out.push_str(structure);
+    for schema in structs {
+        out.push_str(&crate::emit::wgsl_struct(schema));
         out.push('\n');
     }
     for shell in reached_shells {
@@ -6410,7 +6447,7 @@ fn render_interface_structs(
                 generator_diagnostic(
                     format!(
                         "vertex schema `{}` disappeared from typed HIR",
-                        buffer.schema
+                        buffer.symbol
                     ),
                     pipeline.pos.clone(),
                 )
@@ -6545,7 +6582,7 @@ fn render_helpers(
 
 /// Emits the complete WGSL module of one render pipeline, with both entry points (RN9).
 ///
-/// `schemas` decides the `enable f16;` directive, and `structs` holds the struct texts in
+/// `structs` determines the schema contribution to `enable f16;` and lists the schemas in
 /// first-use order. The vertex entry precedes the fragment entry, which K14 fixes.
 ///
 /// # Errors
@@ -6555,8 +6592,7 @@ fn render_helpers(
 pub(crate) fn emit_render(
     module: &Module,
     pipeline: &RenderPipeline,
-    structs: &[(String, String)],
-    schemas: &[Schema],
+    structs: &[&Schema],
     shells: &crate::shell::ShellProgram,
     kernel_symbols: &BTreeSet<&Symbol>,
 ) -> Result<EmittedWgsl, Diagnostic> {
@@ -6577,18 +6613,7 @@ pub(crate) fn emit_render(
             }
         }
     }
-    let interface_names = pipeline
-        .vertex_buffers
-        .iter()
-        .map(|buffer| buffer.schema.clone())
-        .chain(std::iter::once(pipeline.varyings_name.clone()))
-        .chain(
-            pipeline
-                .fragment_output
-                .iter()
-                .map(|output| output.name.clone()),
-        )
-        .collect::<Vec<_>>();
+    let interface_names = pipeline.interface_classes().collect::<Vec<_>>();
     let module_names = module_scope_names(
         module_function_names(
             module,
@@ -6602,7 +6627,7 @@ pub(crate) fn emit_render(
         &pipeline.layouts,
         &globals,
         &interface_names,
-        shells.declarations.as_ref().map(|item| &item.names),
+        shells.declarations.as_ref(),
     );
     let layout_count = pipeline.layouts.len();
     let vertex_value_count = pipeline.vertex_buffers.len();
@@ -6649,15 +6674,10 @@ pub(crate) fn emit_render(
     let (mut fragment_parameters, fragment_body) = fragment_emitter
         .parameters_and_body(fragment, fragment.params.get(layout_count).into_iter())?;
 
-    let selected_names = structs
-        .iter()
-        .map(|(name, _)| name.as_str())
-        .collect::<BTreeSet<_>>();
     // `enable f16;` depends on every type this module names: a schema struct, a binding item, a
     // vertex attribute, and a varying (RN9, LY15).
-    let uses_f16 = schemas
+    let uses_f16 = structs
         .iter()
-        .filter(|schema| selected_names.contains(schema.name.as_str()))
         .any(|schema| crate::emit::uses_f16(&schema.tree))
         || pipeline
             .layouts
@@ -6697,8 +6717,8 @@ pub(crate) fn emit_render(
         );
         out.push('\n');
     }
-    for (_, structure) in structs {
-        out.push_str(structure);
+    for schema in structs {
+        out.push_str(&crate::emit::wgsl_struct(schema));
         out.push('\n');
     }
     out.push_str(&render_interface_structs(module, pipeline)?);

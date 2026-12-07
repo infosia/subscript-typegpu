@@ -1,5 +1,5 @@
 // expected-rule: K14
-// expected-message: two program classes share the source name `BitonicSortResources`
+// expected-message: class `BitonicSortResources` in modules `typegpu-sort` and `k14-shared-layout-name`: a registered module declares the shared name
 import { ComputeInvocation, computePipeline, ComputePipelineSpec, MutStorage } from "./typegpu";
 import { BitonicSortResources as SortResources, bitonicSortStep } from "./typegpu-sort";
 class BitonicSortResources { output: MutStorage<u32>; constructor(output: MutStorage<u32>) { this.output = output; } }

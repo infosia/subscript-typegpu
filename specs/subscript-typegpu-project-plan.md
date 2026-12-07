@@ -1242,6 +1242,18 @@ Exit:
 - a recorded red: the rejection test against the P34 API layer;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P40 — one class name in two modules (after P39)
+
+A downstream renderer reports that each class name of a library is
+reserved in each program that imports it (request of 2026-12-07).
+`library.md` LB5 rule 7a admits one class name in two modules and
+emits `<name>_<key>` for a shared name. Record:
+`specs/tracking/p40-class-names.md`.
+
+P40 exit: gate-green with b42 and the K14 reds, `tools/live.sh` green
+with x39, each other golden unchanged, a recorded red, and a phase
+review with no open CRITICAL or MAJOR.
+
 ### P36–P39 — the yawgpu tiled extension (after P35)
 
 A downstream renderer asks for the yawgpu tiled extension: subpasses

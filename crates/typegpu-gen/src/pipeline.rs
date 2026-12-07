@@ -991,7 +991,7 @@ pub(crate) fn callback_type<'a>(
 ///
 /// The layout count is the group count (PI2). The declaring file identifies the library function,
 /// so a program's own `computePipeline` never matches (PI1).
-fn compute_arity(module: &Module, name: &Symbol) -> Option<usize> {
+pub(crate) fn compute_arity(module: &Module, name: &Symbol) -> Option<usize> {
     let base = crate::base_name(name);
     let declaration = function(module, name)?;
     if registered_library(module, &declaration.params.first()?.pos.file) != Some("typegpu.ts") {

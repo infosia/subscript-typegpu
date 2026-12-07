@@ -331,3 +331,157 @@ fn rejected_schema_imports_preserve_the_primary_source_line() {
         assert!(error.message.contains(&format!("{file}:2:")), "{error}");
     }
 }
+
+#[test]
+fn duplicate_classes_in_one_module_keep_the_checker_diagnostic() {
+    let fixture = root().join("crates/typegpu-gen/tests/fixtures/reject/s017-class-same-module.ts");
+    let files = program_files(&fixture);
+    for errors in [
+        generate(&files).unwrap_err(),
+        program_support(&files).unwrap_err(),
+    ] {
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].code, subscript_compiler::RuleCode::S017);
+        assert_eq!(errors[0].message, "duplicate top-level name `Point`");
+    }
+}
+
+#[test]
+fn host_only_classes_do_not_reserve_gpu_names() {
+    let dir = fixture();
+    dir.write(
+        "data.ts",
+        "@ValueType export class Point { constructor(public x: u32) {} }",
+    );
+    let entry = dir.write(
+        "main.ts",
+        r#"
+import { Point as GpuPoint } from "./data";
+import { Point_STRIDE } from "./main.typegpu";
+class Sampler {}
+class Vec4f {}
+class Point {}
+export function main(): void { const point = new GpuPoint(Point_STRIDE); const sampler = new Sampler(); }
+"#,
+    );
+    let mut files = program_files(&entry);
+    let generated = generate(&files).unwrap();
+    assert!(generated.wgsl_module.contains("struct Point {"));
+    files.extend(generated.support_files("main"));
+    subscript_compiler::check_program(&files).unwrap();
+}
+
+#[test]
+fn render_diagnostics_use_the_source_name_of_a_shared_class() {
+    let fixtures = root().join("crates/typegpu-gen/tests/fixtures/reject");
+    for (fixture_name, class, message) in [
+        (
+            "rn7-varying-binding-item.ts",
+            "Varyings",
+            "RN7: varyings `Varyings` is also a vertex schema or binding item",
+        ),
+        (
+            "rn23-target-count.ts",
+            "Colors",
+            "RN23: fragment result `Colors` needs one target per field",
+        ),
+    ] {
+        let dir = fixture();
+        dir.write("other.ts", &format!("@ValueType export class {class} {{}}"));
+        let source = read(&fixtures.join(fixture_name));
+        let entry = dir.write(
+            "main.ts",
+            &format!("import {{ {class} as Other }} from \"./other\";\n{source}"),
+        );
+        let errors = generate(&program_files(&entry)).unwrap_err();
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.message.starts_with(message)),
+            "{errors:?}"
+        );
+    }
+}
+
+#[test]
+fn shared_class_rejections_name_the_class_and_both_keys() {
+    let fixtures = root().join("crates/typegpu-gen/tests/fixtures/reject");
+    for case in ["registered", "support", "ambiguous", "alias"] {
+        let fixture = fixtures.join(format!("k14-class-{case}.ts"));
+        let source = read(&fixture);
+        let expected = source
+            .lines()
+            .find_map(|line| line.strip_prefix("// expected-message: "))
+            .unwrap();
+        let errors = generate(&program_files(&fixture)).unwrap_err();
+        assert_eq!(errors.len(), 1, "{case}: {errors:?}");
+        assert_eq!(
+            errors[0].message,
+            format!("K14: {expected} (author)"),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn one_compute_module_can_use_both_records_in_a_nested_schema() {
+    let dir = fixture();
+    dir.write(
+        "other.ts",
+        "@ValueType export class Point { constructor(public y: u32) {} }",
+    );
+    let entry = dir.write(
+        "main.ts",
+        r#"
+import { Point as OtherPoint } from "./other";
+import { computePipeline, ComputePipelineSpec, MutStorage } from "./typegpu";
+@ValueType class Point { constructor(public x: u32) {} }
+@ValueType class Pair { constructor(public a: Point, public b: OtherPoint) {} }
+class Output { constructor(public pairs: MutStorage<Pair>) {} }
+function step(res: Output): void {
+  res.pairs[0] = new Pair(new Point(1), new OtherPoint(2));
+}
+const run: ComputePipelineSpec = computePipeline(step, { name: "run", workgroupSize: [1, 1, 1] });
+"#,
+    );
+    let generated = generate(&program_files(&entry)).unwrap();
+    let wgsl = &generated.pipelines[0].1;
+    for part in [
+        "struct Point_main {",
+        "struct Point_other {",
+        "a: Point_main,",
+        "b: Point_other,",
+        "Pair(Point_main(1u), Point_other(2u))",
+    ] {
+        assert!(wgsl.contains(part), "{wgsl}");
+    }
+    naga::front::wgsl::parse_str(wgsl).unwrap();
+}
+
+#[test]
+fn shared_fragment_result_keeps_its_locations_and_constructor() {
+    let mut files = program_files(&root().join("programs/b39-color-targets.ts"));
+    let entry = files.last_mut().unwrap();
+    entry.source = entry
+        .source
+        .replace(
+            "Colors, submitTriangle",
+            "Colors as Outputs, submitTriangle",
+        )
+        .replace("frag(): Colors", "frag(): Outputs")
+        .replace("return new Colors(", "return new Outputs(");
+    entry
+        .source
+        .push_str("\n@ValueType class Colors { constructor(public id: u32) {} }\n");
+    let generated = generate(&files).unwrap();
+    let wgsl = &generated.pipelines[0].1;
+    for part in [
+        "struct Colors_m39_color_targets {",
+        "@location(1u) normal:",
+        "-> Colors_m39_color_targets",
+        "return Colors_m39_color_targets(",
+    ] {
+        assert!(wgsl.contains(part), "{wgsl}");
+    }
+    naga::front::wgsl::parse_str(wgsl).unwrap();
+}

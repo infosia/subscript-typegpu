@@ -1,6 +1,6 @@
 //! Typed-HIR schema discovery and validation.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use subscript_compiler::hir::{ClassDef, Module, Symbol};
 use subscript_compiler::{Diagnostic, Pos, RuleCode, Type};
@@ -13,14 +13,29 @@ use crate::registered_library;
 pub(crate) struct Schema {
     /// The class name, as the author declared it.
     pub(crate) name: String,
+    /// The struct spelling before WGSL identifier mapping.
+    pub(crate) struct_name: String,
     /// The class's declaration symbol, which identifies the class.
     pub(crate) symbol: Symbol,
+    /// Support module owners that import this declaration's schema facts.
+    pub(crate) support_owners: BTreeSet<String>,
     /// The layout tree, with the members in declaration order (SC2).
     pub(crate) tree: TypeTree,
     /// The class declaration position.
     pub(crate) pos: Pos,
     /// The field declaration positions, in declaration order.
     pub(crate) field_positions: Vec<Pos>,
+}
+
+impl Schema {
+    /// Identifies this layout and its struct in the generator result.
+    pub(crate) fn generated_name(&self) -> String {
+        if self.struct_name == self.name {
+            self.name.clone()
+        } else {
+            crate::mapping::ident(&self.struct_name)
+        }
+    }
 }
 
 /// Builds one author-facing diagnostic that names `rule`, the single rule it enforces (SC14).
@@ -233,7 +248,7 @@ impl Walker<'_> {
             .collect::<Result<Vec<_>, Diagnostic>>();
         self.stack.remove(&index);
         Ok(TypeTree::Struct(Struct {
-            name: class.name.clone(),
+            name: crate::struct_name(self.module, class),
             members: members?,
             c_alignment: class_alignment(class),
         }))
@@ -438,7 +453,7 @@ pub(crate) struct SchemaImport {
 fn report_import_error(
     errors: &mut Vec<Diagnostic>,
     error: Diagnostic,
-    sites: Option<&Vec<SchemaImport>>,
+    sites: Option<&Vec<&SchemaImport>>,
 ) {
     if let Some(sites) = sites {
         for site in sites {
@@ -483,16 +498,48 @@ pub(crate) fn discover(
             .iter()
             .position(|class| matches(class) && is_schema_candidate(module, class))
     };
-    let uses = imported
-        .keys()
-        .map(|name| (name.clone(), candidate(&|class| class.name == *name)))
-        .chain(intended.iter().map(|symbol| {
-            (
-                symbol.source_name(),
-                candidate(&|class| class.symbol == *symbol),
-            )
-        }))
-        .collect::<BTreeSet<_>>();
+    let mut uses = BTreeSet::new();
+    let mut sites_by_class = BTreeMap::<usize, Vec<&SchemaImport>>::new();
+    for (name, sites) in imported {
+        let (schemas, others): (Vec<_>, Vec<_>) = module
+            .classes
+            .iter()
+            .enumerate()
+            .filter(|(_, class)| class.name == *name && is_schema_candidate(module, class))
+            .partition(|(_, class)| class.is_value && !class.is_boundary);
+        for site in sites {
+            let local = |(_, class): &(usize, &ClassDef)| {
+                subscript_compiler::module_key(&class.pos.file) == site.owner
+            };
+            let index = match (schemas.iter().find(|c| local(c)), schemas.as_slice()) {
+                (Some((index, _)), _) | (None, [(index, _)]) => Some(*index),
+                (None, [(_, first), (_, second), ..]) => {
+                    return Err(vec![crate::class_collision(
+                        name,
+                        &first.pos,
+                        &second.pos,
+                        &format!("ambiguous schema import from `{}.typegpu`", site.owner),
+                    )])
+                }
+                // Keep the declaration position for SC1 when the import has no schema.
+                (None, []) => others
+                    .iter()
+                    .find(|c| local(c))
+                    .or(others.first())
+                    .map(|(index, _)| *index),
+            };
+            if let Some(index) = index {
+                sites_by_class.entry(index).or_default().push(site);
+            }
+            uses.insert((name.clone(), index));
+        }
+    }
+    uses.extend(intended.iter().map(|symbol| {
+        (
+            symbol.source_name(),
+            candidate(&|class| class.symbol == *symbol),
+        )
+    }));
     // First pass: resolve each use to a class and collect the classes its fields reach.
     for (name, index) in uses {
         let Some((index, class)) =
@@ -517,7 +564,7 @@ pub(crate) fn discover(
                     format!("`{name}` is not a schema"),
                     class.pos.clone(),
                 ),
-                imported.get(&name),
+                sites_by_class.get(&index),
             );
             continue;
         }
@@ -557,9 +604,16 @@ pub(crate) fn discover(
             Ok(tree) => {
                 let schema = Schema {
                     name: class.name.clone(),
+                    struct_name: crate::struct_name(module, class),
                     symbol: class.symbol.clone(),
                     tree,
                     pos: class.pos.clone(),
+                    support_owners: sites_by_class
+                        .get(&index)
+                        .into_iter()
+                        .flatten()
+                        .map(|site| site.owner.clone())
+                        .collect(),
                     field_positions: class.fields.iter().map(|field| field.pos.clone()).collect(),
                 };
                 // The uniform check reads the WGSL layout, so it runs on a schema whose two
@@ -581,7 +635,7 @@ pub(crate) fn discover(
                 schemas.push(schema);
             }
             Err(error) if error.message.starts_with("SC3:") => {
-                report_import_error(&mut diagnostics, error, imported.get(&class.name))
+                report_import_error(&mut diagnostics, error, sites_by_class.get(&index))
             }
             Err(error) => diagnostics.push(error),
         }
