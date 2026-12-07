@@ -1037,3 +1037,11 @@ WGSL golden moved, and `tools/regen.sh` gives no diff. The
 `Cargo.lock` diff moves only the five subscript packages. Evidence:
 `tools/gate.sh --require-backend` green, 759 s, 517 passed, 1 ignored
 (live). The previous row is 1150 s (the P40 close).
+
+### Re-pin to `48ec01ea` (2026-12-07)
+
+The pin moves over §410, an array extension that copies its range
+once. No source change is needed here, and `tools/regen.sh` gives no
+diff. The `Cargo.lock` diff moves only the five subscript packages.
+Evidence: `tools/gate.sh --require-backend` green, 779 s, 518 passed,
+1 ignored (live). The previous row is 745 s (the P41 close).

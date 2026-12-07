@@ -9,4 +9,4 @@ publish = false
 
 [dependencies]
 subscript-typegpu-facade = { path = "../facade" }
-subscript-runtime = { git = "https://github.com/infosia/subscript.git", rev = "a92010d2" }
+subscript-runtime = { git = "https://github.com/infosia/subscript.git", rev = "48ec01ea" }
