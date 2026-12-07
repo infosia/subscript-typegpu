@@ -652,7 +652,7 @@ fn index_format(module: &Module, expr: &Expr) -> Result<Option<String>, Diagnost
 
 /// Reports whether `expr` holds a render pipeline declaration call anywhere inside it (RN1).
 fn contains_render_call_expr(module: &Module, expr: &Expr) -> bool {
-    if matches!(&expr.kind, ExprKind::Call { callee: Callee::Func(name), args: _, reference_writes: _ } if render_shape(module, name).is_some())
+    if matches!(&expr.kind, ExprKind::Call { callee: Callee::Func(name), args: _, reference_writes: _, box_fill: _ } if render_shape(module, name).is_some())
     {
         return true;
     }
@@ -674,6 +674,7 @@ fn contains_render_call_expr(module: &Module, expr: &Expr) -> bool {
             callee,
             args,
             reference_writes: _,
+            box_fill: _,
         } => {
             let receiver = match callee {
                 Callee::Value(value) => contains_render_call_expr(module, value),
@@ -817,6 +818,7 @@ pub(crate) fn discover(module: &Module) -> Result<Vec<RenderPipeline>, Vec<Diagn
             callee: Callee::Func(callee),
             args,
             reference_writes: _,
+            box_fill: _,
         } = &global.init.kind
         else {
             continue;
@@ -1067,6 +1069,7 @@ fn binding_reads_expr(
             callee,
             args,
             reference_writes: _,
+            box_fill: _,
         } => {
             match callee {
                 Callee::Value(value) => binding_reads_expr(value, layout_params, out),
@@ -1327,6 +1330,7 @@ fn written_binding_expr(
             callee: Callee::Method { recv, name },
             args,
             reference_writes: _,
+            box_fill: _,
         } => {
             if name.source_name() == "set" {
                 if let Some(binding) = binding_key(recv, layout_params) {
@@ -1342,6 +1346,7 @@ fn written_binding_expr(
             callee,
             args,
             reference_writes: _,
+            box_fill: _,
         } => {
             if let Callee::Value(value) = callee {
                 written_binding_expr(value, layout_params, out);

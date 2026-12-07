@@ -77,6 +77,7 @@ fn inspect_expr(
             callee: Callee::Method { recv, name },
             args: _,
             reference_writes: _,
+            box_fill: _,
         } = &expression.kind
         {
             let name = name.source_name();
@@ -127,6 +128,7 @@ fn inspect_expr(
             callee,
             args,
             reference_writes: _,
+            box_fill: _,
         } => {
             match callee {
                 Callee::Value(value) => visit!(value),

@@ -103,7 +103,7 @@ fn is_module_factory(module: &Module, symbol: &Symbol) -> bool {
         return false;
     }
     matches!(function.body.as_slice(), [Stmt::Return { value: Some(Expr {
-        kind: ExprKind::Call { callee: Callee::Func(factory), .. }, ..
+        kind: ExprKind::Call { callee: Callee::Func(factory), box_fill: _, .. }, ..
     }), .. }] if is_library_creation(module, factory))
 }
 
@@ -137,6 +137,7 @@ fn visit_expr(
                 callee: Callee::Method { name, .. },
                 args,
                 reference_writes: _,
+                box_fill: _,
             } if name.source_name() == "pushErrorScope"
                 && matches!(args.as_slice(), [filter] if is_validation_filter(module, filter)) =>
             {
@@ -144,6 +145,7 @@ fn visit_expr(
             }
             ExprKind::Call {
                 callee: Callee::Method { name, recv },
+                box_fill: _,
                 ..
             } if name.source_name() == "writeBuffer"
                 && matches!(&recv.ty, Type::Class(id) if module.classes[id.0].name == "GPUQueue"
@@ -161,6 +163,7 @@ fn visit_expr(
             } if name.source_name() == "popErrorScope" => calls.push(ProgramCall::Pop),
             ExprKind::Call {
                 callee: Callee::Method { name, recv },
+                box_fill: _,
                 ..
             } if name.source_name() == "popErrorScopeSync" && is_gpu_device(module, recv) => {
                 calls.push(ProgramCall::Pop);
@@ -169,6 +172,7 @@ fn visit_expr(
                 callee: Callee::Func(name),
                 args: _,
                 reference_writes: _,
+                box_fill: _,
             } if is_library_creation(module, name) || is_module_factory(module, name) => {
                 calls.push(ProgramCall::Creation)
             }
@@ -176,6 +180,7 @@ fn visit_expr(
                 callee: Callee::Method { recv, name },
                 args: _,
                 reference_writes: _,
+                box_fill: _,
             } if is_device_creation(module, recv, &name.source_name()) => {
                 calls.push(ProgramCall::Creation)
             }
@@ -218,6 +223,7 @@ fn visit_expr(
             callee,
             args,
             reference_writes: _,
+            box_fill: _,
         } => {
             match callee {
                 Callee::Value(value) => visit!(value),

@@ -115,6 +115,7 @@ fn named_kernel(expression: &Expr) -> Option<&Symbol> {
                         callee: Callee::Func(symbol),
                         args,
                         reference_writes: _,
+                        box_fill: _,
                     },
                 ..
             })] = body.as_slice()
@@ -223,6 +224,7 @@ fn visit_expr(
             callee: Callee::Func(callee),
             args,
             reference_writes: _,
+            box_fill: _,
         } = &expression.kind
         {
             if is_library_simulation(module, callee) {
@@ -269,6 +271,7 @@ fn visit_expr(
             callee,
             args,
             reference_writes: _,
+            box_fill: _,
         } => {
             match callee {
                 Callee::Value(value) => visit!(value),

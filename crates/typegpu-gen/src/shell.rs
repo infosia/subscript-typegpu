@@ -278,6 +278,7 @@ fn visit_expr(module: &Module, expr: &Expr, diagnostics: &mut Vec<Diagnostic>, l
             callee,
             args,
             reference_writes: _,
+            box_fill: _,
         } => {
             if let Callee::Func(name) = callee {
                 if library_call(module, name, "wgslShell") {
@@ -450,6 +451,7 @@ pub(crate) fn discover(module: &Module) -> Result<ShellProgram, Vec<Diagnostic>>
                 callee: Callee::Func(callee),
                 args: _,
                 reference_writes: _,
+                box_fill: _,
             } if library_call(module, callee, "wgslShell")
         );
         if !direct_shell {
@@ -469,6 +471,7 @@ pub(crate) fn discover(module: &Module) -> Result<ShellProgram, Vec<Diagnostic>>
                     callee: Callee::Func(callee),
                     args: _,
                     reference_writes: _,
+                    box_fill: _,
                 },
                 ..
             }) if library_call(module, callee, "wgslDeclarations")
@@ -490,6 +493,7 @@ pub(crate) fn discover(module: &Module) -> Result<ShellProgram, Vec<Diagnostic>>
             callee: Callee::Func(callee),
             args,
             reference_writes: _,
+            box_fill: _,
         } = &global.init.kind
         else {
             continue;
@@ -538,6 +542,7 @@ pub(crate) fn discover(module: &Module) -> Result<ShellProgram, Vec<Diagnostic>>
                     callee: Callee::Func(callee),
                     args,
                     reference_writes: _,
+                    box_fill: _,
                 },
             pos,
             ..

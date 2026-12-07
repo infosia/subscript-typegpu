@@ -124,6 +124,7 @@ fn inspect_expr(
                 callee: Callee::Method { name, .. },
                 args: _,
                 reference_writes: _,
+                box_fill: _,
             } if name.source_name() == "copyTextureToBuffer"
         ) {
             inspection.pixel_oracle = true;
@@ -186,6 +187,7 @@ fn inspect_expr(
             callee,
             args,
             reference_writes: _,
+            box_fill: _,
         } => {
             match callee {
                 Callee::Value(value) => visit!(value),

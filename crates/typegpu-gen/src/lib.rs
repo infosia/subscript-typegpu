@@ -306,6 +306,7 @@ fn layout_symbols(module: &Module) -> impl Iterator<Item = &Symbol> {
         .filter_map(|global| {
             let ExprKind::Call {
                 callee: Callee::Func(callee),
+                box_fill: _,
                 ..
             } = &global.init.kind
             else {

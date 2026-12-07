@@ -1023,3 +1023,17 @@ substrate class (invariant 8). The proposal: a `@ValueType` class has
 a nullable form, as a boundary value class has. A reference class
 also avoids S011 (`GPUSupportedLimits` uses it), so the cost of no
 change is small.
+
+The request is answered by §409 (subscript `a92010d2`): a value class
+has a nullable form, a source `@ValueType` class too.
+
+### Re-pin to `a92010d2` (2026-12-07)
+
+The pin moves over §408, the exponent of a fixed-digit number text,
+and §409, a nullable form of a value class. §409 adds the field
+`box_fill` to `ExprKind::Call`. Each of the 54 `ExprKind::Call`
+patterns under `crates/` now names `box_fill: _`. No output golden or
+WGSL golden moved, and `tools/regen.sh` gives no diff. The
+`Cargo.lock` diff moves only the five subscript packages. Evidence:
+`tools/gate.sh --require-backend` green, 759 s, 517 passed, 1 ignored
+(live). The previous row is 1150 s (the P40 close).
