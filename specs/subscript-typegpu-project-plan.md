@@ -1242,6 +1242,17 @@ Exit:
 - a recorded red: the rejection test against the P34 API layer;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P41 — a value class for the tiled capabilities (after P40)
+
+subscript `a92010d2` (§409) gives a source `@ValueType` class a
+nullable form. `api-layer.md` J19 Rev 1 replaces the type alias
+`GPUTiledCapabilities` with a `@ValueType` class. Record:
+`specs/tracking/p41-tiled-capabilities-class.md`.
+
+P41 exit: gate-green with the J19 Rev 1 generator test, b40 and x35
+goldens unchanged, `tools/live.sh` green, a recorded red, and a phase
+review with no open CRITICAL or MAJOR.
+
 ### P40 — one class name in two modules (after P39)
 
 A downstream renderer reports that each class name of a library is

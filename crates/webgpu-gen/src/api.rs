@@ -5865,7 +5865,11 @@ fn render(plan: &ApiPlan) -> Result<String, ApiPolicyError> {
         render_result_record(&mut out, record)?;
     }
     if plan.has_tiled_capabilities {
-        out.push_str("export type GPUTiledCapabilities = SubscriptTypegpuTiledCapabilities;\n\n");
+        let params = tiled::FIELDS.map(|name| format!("readonly {name}: u32"));
+        out.push_str(&format!(
+            "@ValueType\nexport class GPUTiledCapabilities {{\n  constructor({}) {{}}\n}}\n\n",
+            params.join(", ")
+        ));
     }
     if !plan.policy.subpass.is_empty() {
         out.push_str(subpass::DEPENDENCY_TYPE);
@@ -7155,8 +7159,9 @@ fn render_tiled_method(out: &mut String, guard: &MethodGuard<'_>, query: TiledQu
       }}
       return null;
     }}
-    return caps;
-"#
+    return new GPUTiledCapabilities({args});
+"#,
+                args = tiled::FIELDS.map(|name| format!("caps.{name}")).join(", ")
             ));
         }
     }

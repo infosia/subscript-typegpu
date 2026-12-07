@@ -271,9 +271,9 @@ subscript repository.
   new rejection tests against `lib/webgpu.ts` at P34 accept the
   program.
 
-- **J19 — Tiled discovery.** Rev 0, 2026-12-06. Source: `facade.md`
-  L16. The pinned `GPUFeatureName` has no value for `MultiSubpass`,
-  so `hasFeature` cannot name it.
+- **J19 — Tiled discovery.** Rev 1, 2026-12-07. Rev 0, 2026-12-06.
+  Source: `facade.md` L16. The pinned `GPUFeatureName` has no value
+  for `MultiSubpass`, so `hasFeature` cannot name it.
   1. `gpu.tiled: boolean` is a read accessor over
      `subscript_typegpu_tiled_available`.
   2. `GPUAdapter.hasMultiSubpass(): boolean` and
@@ -284,9 +284,22 @@ subscript repository.
      if the export returns 2. With no table, it also records the usage
      error `GPUAdapter.tiledCapabilities: the backend has no tiled
      extension`.
+  3a. *(Rev 1.)* `lib/webgpu.ts` declares `GPUTiledCapabilities` as a
+     source `@ValueType` class with four `readonly` `u32` fields:
+     `maxSubpasses`, `maxSubpassColorAttachments`,
+     `maxInputAttachments`, and `estimatedTileMemoryBytes`. The member
+     copies the four fields of the substrate record into a new value.
+     No public name of the API layer resolves to
+     `SubscriptTypegpuTiledCapabilities` (invariant 8). Rev 0 exported
+     a type alias of the substrate class, because subscript before
+     §409 rejected `V | null` for a source `@ValueType` class `V`
+     (S011). subscript `a92010d2` (§409) accepts the form.
   4. Each member has the J16 guard. Each has a policy row with a
      reason, because none has an IDL counterpart.
-  Tests: b40 and x35 (`facade.md` L16).
+  Tests: b40 and x35 (`facade.md` L16). Rev 1: a generator test
+  checks that `lib/webgpu.ts` declares the class and has no type
+  alias of a `SubscriptTypegpu` class. Red: the test fails against
+  the P40 `lib/webgpu.ts`. b40 and x35 keep their goldens.
 
 - **J20 — Subpasses.** Rev 0, 2026-12-06. Source: `facade.md` L17.
   The names come from the request and from yawgpu.

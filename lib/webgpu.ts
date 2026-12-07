@@ -326,7 +326,10 @@ function fromSubscriptTypegpuAdapterInfo(value: SubscriptTypegpuAdapterInfo): GP
   );
 }
 
-export type GPUTiledCapabilities = SubscriptTypegpuTiledCapabilities;
+@ValueType
+export class GPUTiledCapabilities {
+  constructor(readonly maxSubpasses: u32, readonly maxSubpassColorAttachments: u32, readonly maxInputAttachments: u32, readonly estimatedTileMemoryBytes: u32) {}
+}
 
 export type GPUSubpassDependencyType = "color-to-input" | "depth-to-input" | "color-depth-to-input";
 
@@ -2555,7 +2558,7 @@ export class GPUAdapter {
       }
       return null;
     }
-    return caps;
+    return new GPUTiledCapabilities(caps.maxSubpasses, caps.maxSubpassColorAttachments, caps.maxInputAttachments, caps.estimatedTileMemoryBytes);
   }
 
   limits(): GPUSupportedLimits | null {

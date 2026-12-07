@@ -80,3 +80,37 @@ fn missing_discovery_deviation() {
     assert_eq!(rejection(&policy),
         "policy error (unpoliced): `GPU.tiled` is reachable from the subset but has neither a rule pattern nor a policy entry");
 }
+
+#[test]
+fn tiled_capabilities_value_class() {
+    let api = repo_file("lib/webgpu.ts");
+    let (_, class) = api
+        .split_once("\n@ValueType\nexport class GPUTiledCapabilities {\n")
+        .expect("expected @ValueType directly above export class GPUTiledCapabilities");
+    let (params, _) = class
+        .trim_start()
+        .strip_prefix("constructor(")
+        .and_then(|constructor| constructor.split_once(')'))
+        .expect("expected GPUTiledCapabilities constructor parameters");
+    assert_eq!(
+        params.split(',').map(str::trim).collect::<Vec<_>>(),
+        [
+            "readonly maxSubpasses: u32",
+            "readonly maxSubpassColorAttachments: u32",
+            "readonly maxInputAttachments: u32",
+            "readonly estimatedTileMemoryBytes: u32",
+        ]
+    );
+    for line in api.lines() {
+        if let Some((_, target)) = line
+            .trim_start()
+            .strip_prefix("export type ")
+            .and_then(|alias| alias.split_once('='))
+        {
+            assert!(
+                !target.trim_start().starts_with("SubscriptTypegpu"),
+                "unexpected exported substrate type alias: {line}"
+            );
+        }
+    }
+}
