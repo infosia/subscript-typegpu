@@ -339,3 +339,42 @@ full gate ran for this change.
 Open: the Windows host needs `cargo-audit` and a fetched database,
 and the default path of T24 rule 2 is not tested there. No case
 holds the 90-day boundary. No separate phase review ran.
+
+## Windows host status (2026-12-08)
+
+Host: Windows 11 Pro 10.0.26300, Git Bash. subscript-typegpu at
+`f389155`, yawgpu at `80e3c63`.
+
+The backend gate library is yawgpu built with `--features tiled`.
+The live library is yawgpu built with `--features vulkan,tiled`.
+yawgpu has no Direct3D feature, so Vulkan is the Windows live backend.
+
+Evidence:
+
+- `tools/gate.sh --require-backend` on Noop: green, 513 passed,
+  1 ignored, 780 s. The `audit` step used the default `ADVISORY_DB`
+  value. It printed commit `3eebb903` and `age-days 9`, and read 324
+  crate dependencies.
+- `tools/live.sh` with `SUBSCRIPT_TYPEGPU_BACKEND=vulkan`: green,
+  1 passed, 322 s.
+- `tools/window.sh examples/ui-demo/main.ts` on Vulkan at `c2fefd1`:
+  exit 0, 2495 frames, no `FAIL`. The owner checked the window
+  visually.
+
+Closed: the T24 open item. The Windows host has `cargo-audit` and a
+fetched database, and the gate passed with the default path of T24
+rule 2.
+
+Findings:
+
+- `check_tiled_backend` in `tools/gate.sh` returns success when `nm`
+  is not on `PATH`. Git Bash on this host has no `nm`, so the gate
+  does not check the `tiled` exports on Windows.
+- A gate run with `SUBSCRIPT_TYPEGPU_BACKEND=vulkan` at `d9a7582` was
+  red. `b22-first-program` printed `readback:counter=35` against the
+  Noop golden `readback:counter=0`. The host line printed 35. The
+  goldens record Noop output, so this is not a defect.
+
+Open: Windows regeneration (`tools/regen.sh`) did not run. The gate
+on Windows has no build-time row in `specs/tracking/build-time.md`
+because Windows is not the reference machine.

@@ -167,10 +167,23 @@ The gate needs `cargo-audit` and a local copy of the advisory database.
 Run `cargo install cargo-audit --locked` and then `cargo audit fetch` on each gate host.
 The gate itself never fetches the database.
 
-For the backend gate, run `cargo build -p yawgpu --release --features metal,tiled`
-in the yawgpu checkout. Set `SUBSCRIPT_TYPEGPU_BACKEND_LIB` to the resulting
-shared library in `target/release`. Leave `SUBSCRIPT_TYPEGPU_BACKEND` unset
-so yawgpu uses Noop.
+For the backend gate, build yawgpu with the `tiled` feature in the yawgpu
+checkout. Set `SUBSCRIPT_TYPEGPU_BACKEND_LIB` to the resulting shared library
+in `target/release`. Leave `SUBSCRIPT_TYPEGPU_BACKEND` unset so yawgpu uses Noop.
+
+| Host | Backend gate build | Live and window build | `SUBSCRIPT_TYPEGPU_BACKEND` for live |
+| --- | --- | --- | --- |
+| macOS | `cargo build -p yawgpu --release --features metal,tiled` | the same library | `metal` |
+| Windows | `cargo build -p yawgpu --release --features tiled` | `cargo build -p yawgpu --release --features vulkan,tiled --target-dir target-vulkan` | `vulkan` |
+
+The gate and the live lane pass on both hosts. On Windows, run the tools
+from Git Bash. yawgpu has no Direct3D feature, so the Windows live lane uses Vulkan.
+The gate checks the library for the `tiled` exports with `nm`. If `nm` is
+not on `PATH`, the gate skips this check.
+
+The goldens record Noop output. If `SUBSCRIPT_TYPEGPU_BACKEND` names a real
+adapter during the gate, a program that reads back GPU results differs from
+its golden.
 
 Run these commands in the subscript-typegpu checkout.
 
@@ -183,7 +196,7 @@ tools/regen.sh             # regenerate all generated files
 CAUTION: Run the live lane only with a real adapter. The command executes every `x` program on the device.
 
 ```sh
-tools/live.sh
+SUBSCRIPT_TYPEGPU_BACKEND=<backend> SUBSCRIPT_TYPEGPU_BACKEND_LIB=<library> tools/live.sh
 ```
 
 All Cargo commands in these tools use offline mode.
