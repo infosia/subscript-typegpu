@@ -63,6 +63,19 @@ check_tiled_backend() {
     fi
 }
 
+check_ios_toolchain() {
+    [ "$(uname -s)" = Darwin ] || return 0
+    if ! rust_sysroot=$(rustc --print sysroot 2>/dev/null) ||
+        [ ! -d "$rust_sysroot/lib/rustlib/aarch64-apple-ios/lib" ]; then
+        printf 'gate: missing Rust standard library for aarch64-apple-ios. Install with rustup target add aarch64-apple-ios\n' >&2
+        return 1
+    fi
+    if ! xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1; then
+        printf 'gate: missing iPhoneOS SDK. Install with xcodebuild -downloadPlatform iOS\n' >&2
+        return 1
+    fi
+}
+
 audit_database() {
     audit_start=$(date +%s)
     audit_status=0
@@ -186,6 +199,7 @@ measure() {
 
 case "$#" in
     0)
+        check_ios_toolchain
         run_gate
         ;;
     1)
@@ -194,6 +208,7 @@ case "$#" in
         elif [ "$1" = "--require-backend" ]; then
             require_backend=1
             check_tiled_backend
+            check_ios_toolchain
             run_gate
             exit 0
         else
@@ -204,6 +219,7 @@ case "$#" in
     2)
         if [ "$1" = "--measure" ] && [ "$2" = "--yes" ]; then
             require_backend=1
+            check_ios_toolchain
             measure
         else
             echo "usage: tools/gate.sh [--require-backend | --measure --yes]" >&2

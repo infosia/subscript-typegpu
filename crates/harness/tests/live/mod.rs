@@ -108,6 +108,9 @@ fn live_tool_removes_the_default_backend_request() {
 fn every_x_program_passes_on_a_real_adapter() {
     let programs = live_programs();
     assert!(!programs.is_empty(), "no live programs");
+    let link_inputs =
+        subscript_typegpu_harness::ship_link_inputs_for(&crate::ship_sources::host_triple())
+            .expect("host ship link inputs");
     let modules = crate::library::shared_library();
     let suite = programs.into_iter().map(|program| {
         let modules = subscript_typegpu_gen::entry_directory(&program).to_owned();
@@ -119,5 +122,12 @@ fn every_x_program_passes_on_a_real_adapter() {
         assert_pass(&program, "dev", &dev);
         let ship = run_ship(&program, &modules);
         assert_pass(&program, "ship", &ship);
+        let function = crate::ship_sources::run_function(&program, &modules, &link_inputs);
+        assert_eq!(
+            function,
+            ship.as_bytes(),
+            "{} ship function",
+            program.display()
+        );
     }
 }

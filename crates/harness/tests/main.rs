@@ -18,6 +18,7 @@ mod rejections;
 mod runtime;
 mod scopes;
 mod ship_archives;
+mod ship_sources;
 mod simulate;
 mod suite_structure;
 mod traps;

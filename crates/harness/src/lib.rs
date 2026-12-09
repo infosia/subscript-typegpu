@@ -18,7 +18,7 @@
 #[rustfmt::skip]
 pub mod native_symbols_generated;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ffi::OsStr;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::hash::{Hash, Hasher};
@@ -29,7 +29,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use subscript_codegen::{
-    run_c_aot_with_native_libraries, NativeLibrary, RunError, RUNTIME_STATICLIB_ENV,
+    emit_c_files, run_c_aot_with_native_libraries, NativeLibrary, RunError, AOT_ENTRY_C,
+    RUNTIME_STATICLIB_ENV,
 };
 use subscript_compiler::SourceFile;
 
@@ -49,6 +50,8 @@ fn repository_root() -> PathBuf {
 
 const SHIP_BUILD_DIR_ENV: &str = "SUBSCRIPT_TYPEGPU_SHIP_BUILD_DIR";
 const SHIP_ARCHIVES_MANIFEST: &str = "crates/ship-archives/Cargo.toml";
+const FACADE_PACKAGE: &str = "subscript-typegpu-facade";
+const RUNTIME_PACKAGE: &str = "subscript-runtime";
 
 fn select_ship_build_dir(value: Option<&OsStr>) -> Result<PathBuf, String> {
     match value.filter(|value| !value.is_empty()) {
@@ -247,9 +250,11 @@ fn run_nested_cargo(command: &mut Command, action: &str) -> Result<Output, Strin
     ))
 }
 
-fn staticlib_file_name(package: &str) -> String {
+fn staticlib_file_name(package: &str, triple: Option<&str>) -> String {
     let crate_name = package.replace('-', "_");
-    if cfg!(target_env = "msvc") {
+    if triple.map_or(cfg!(target_env = "msvc"), |triple| {
+        triple.ends_with("-msvc")
+    }) {
         format!("{crate_name}.lib")
     } else {
         format!("lib{crate_name}.a")
@@ -260,8 +265,8 @@ fn staticlib_file_name(package: &str) -> String {
 ///
 /// The harness carries no JSON dependency, so the search splits the `compiler-artifact` lines on
 /// the quote character. It returns an error when no line names the expected file.
-fn artifact_path(output: &Output, package: &str) -> Result<PathBuf, String> {
-    let wanted = staticlib_file_name(package);
+fn artifact_path(output: &Output, package: &str, triple: Option<&str>) -> Result<PathBuf, String> {
+    let wanted = staticlib_file_name(package, triple);
     let crate_name = package.replace('-', "_");
     for line in String::from_utf8_lossy(&output.stdout).lines() {
         if !line.contains("\"compiler-artifact\"") || !line.contains(&crate_name) {
@@ -286,10 +291,10 @@ struct LinkArchive {
     _lease: File,
 }
 
-/// The facade link arguments and the lease for their archive.
-struct FacadeLinkInputs {
+/// Link arguments and the leases for their archives.
+struct LinkInputs {
     inputs: Vec<String>,
-    _archive: LinkArchive,
+    _archives: Vec<LinkArchive>,
 }
 
 /// Serializes nested cargo commands and archive publication across processes.
@@ -315,8 +320,17 @@ fn open_archive_lock(path: &Path) -> Result<File, String> {
 /// Copies an archive to an immutable content key under the ship-build lock.
 /// Shared leases retain active versions. An exclusive lease permits removal of an unused version.
 /// A byte comparison rejects a hash collision before any archive reaches the linker.
-fn retain_link_archive(target: &Path, source: &Path, package: &str) -> Result<LinkArchive, String> {
-    let directory = target.join("link-archives").join(package);
+fn retain_link_archive(
+    target: &Path,
+    source: &Path,
+    package: &str,
+    triple: Option<&str>,
+) -> Result<LinkArchive, String> {
+    let mut directory = target.join("link-archives");
+    if let Some(triple) = triple {
+        directory.push(triple);
+    }
+    directory.push(package);
     std::fs::create_dir_all(&directory)
         .map_err(|error| format!("create archive directory: {error}"))?;
     let contents = std::fs::read(source)
@@ -376,10 +390,20 @@ fn retain_link_archive(target: &Path, source: &Path, package: &str) -> Result<Li
 /// Builds a release static library and retains an immutable copy under the ship-build lock.
 /// The returned lease protects the copy until the caller releases it.
 fn build_staticlib(target: &Path, package: &str) -> Result<LinkArchive, String> {
-    let _lock = lock_ship_build(target)?;
+    build_ship_archive(target, package, None, false).map(|(archive, _)| archive)
+}
+
+fn build_ship_archive(
+    directory: &Path,
+    package: &str,
+    triple: Option<&str>,
+    print_libraries: bool,
+) -> Result<(LinkArchive, Output), String> {
+    let subcommand = if print_libraries { "rustc" } else { "build" };
+    let _lock = lock_ship_build(directory)?;
     let mut command = cargo_command();
     command.args([
-        "build",
+        subcommand,
         "--manifest-path",
         SHIP_ARCHIVES_MANIFEST,
         "--locked",
@@ -390,39 +414,34 @@ fn build_staticlib(target: &Path, package: &str) -> Result<LinkArchive, String> 
         "--message-format=json",
         "--target-dir",
     ]);
-    command.arg(target);
+    command.arg(directory);
+    if let Some(triple) = triple {
+        command.args(["--target", triple]);
+    }
+    if print_libraries {
+        if package == RUNTIME_PACKAGE {
+            // Cargo replays the cached native-static-libs note of a git dependency with -vv.
+            command.arg("-vv");
+        }
+        command.args(["--lib", "--", "--print", "native-static-libs"]);
+    }
     let output = run_nested_cargo(&mut command, &format!("build {package}"))?;
-    retain_link_archive(target, &artifact_path(&output, package)?, package)
+    let archive = retain_link_archive(
+        directory,
+        &artifact_path(&output, package, triple)?,
+        package,
+        triple,
+    )?;
+    Ok((archive, output))
 }
 
-/// Builds an immutable facade archive and retains its lease with the platform link arguments.
-///
-/// The facade links `libloading` and the platform dynamic loader (L5), which the C link of a
-/// ship-tier program must repeat. `cargo rustc --print native-static-libs` names them.
-fn facade_link_inputs(target: &Path) -> Result<FacadeLinkInputs, String> {
-    let _lock = lock_ship_build(target)?;
-    let mut command = cargo_command();
-    command.args([
-        "rustc",
-        "--manifest-path",
-        SHIP_ARCHIVES_MANIFEST,
-        "--locked",
-        "--offline",
-        "--release",
-        "-p",
-        "subscript-typegpu-facade",
-        "--message-format=json",
-        "--target-dir",
-    ]);
-    command
-        .arg(target)
-        .args(["--", "--print", "native-static-libs"]);
-    let output = run_nested_cargo(
-        &mut command,
-        "build facade and query native static libraries",
-    )?;
-    let package = "subscript-typegpu-facade";
-    let facade = retain_link_archive(target, &artifact_path(&output, package)?, package)?;
+/// Builds an archive and queries the platform libraries needed to link it from C.
+fn archive_link_inputs(
+    directory: &Path,
+    package: &str,
+    triple: Option<&str>,
+) -> Result<(LinkArchive, Vec<String>), String> {
+    let (archive, output) = build_ship_archive(directory, package, triple, true)?;
     for line in String::from_utf8_lossy(&output.stderr)
         .lines()
         .chain(String::from_utf8_lossy(&output.stdout).lines())
@@ -431,18 +450,29 @@ fn facade_link_inputs(target: &Path) -> Result<FacadeLinkInputs, String> {
             // A JSON message holds the whole note on one line. The list ends at the first
             // escaped newline.
             let libraries = libraries.split("\\n").next().unwrap_or(libraries);
-            let mut inputs = vec![facade.path.to_string_lossy().into_owned()];
-            inputs.extend(libraries.split_whitespace().map(str::to_owned));
-            return Ok(FacadeLinkInputs {
-                inputs,
-                _archive: facade,
-            });
+            return Ok((
+                archive,
+                libraries.split_whitespace().map(str::to_owned).collect(),
+            ));
         }
     }
-    Err("cargo rustc reported no native static libraries for the facade".to_owned())
+    Err(format!(
+        "cargo rustc reported no native static libraries for {package}"
+    ))
 }
 
-type DirectoryCache<T> = OnceLock<Mutex<BTreeMap<PathBuf, Result<T, String>>>>;
+/// Builds an immutable facade archive and retains its lease with the platform link arguments.
+fn facade_link_inputs(directory: &Path) -> Result<LinkInputs, String> {
+    let (facade, libraries) = archive_link_inputs(directory, FACADE_PACKAGE, None)?;
+    let mut inputs = vec![facade.path.to_string_lossy().into_owned()];
+    inputs.extend(libraries);
+    Ok(LinkInputs {
+        inputs,
+        _archives: vec![facade],
+    })
+}
+
+type ShipBuildCache<K, T> = OnceLock<Mutex<BTreeMap<K, Result<T, String>>>>;
 
 /// Returns the release runtime archive path and retains its lease for the process lifetime.
 /// `SUBSCRIPT_TYPEGPU_SHIP_BUILD_DIR` selects the build directory, which defaults to `target/ship-build` below the repository root.
@@ -450,13 +480,13 @@ type DirectoryCache<T> = OnceLock<Mutex<BTreeMap<PathBuf, Result<T, String>>>>;
 /// Before each call to [`run_ship`], `SUBSCRIPT_RUNTIME_STATICLIB` must name the returned path.
 pub fn ensure_runtime_staticlib() -> Result<PathBuf, String> {
     let target = ship_build_dir()?;
-    static RUNTIME: DirectoryCache<LinkArchive> = OnceLock::new();
+    static RUNTIME: ShipBuildCache<PathBuf, LinkArchive> = OnceLock::new();
     RUNTIME
         .get_or_init(Mutex::default)
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .entry(target.clone())
-        .or_insert_with(|| build_staticlib(&target, "subscript-runtime"))
+        .or_insert_with(|| build_staticlib(&target, RUNTIME_PACKAGE))
         .as_ref()
         .map(|archive| archive.path.clone())
         .map_err(Clone::clone)
@@ -750,7 +780,7 @@ fn facade_counting_library() -> NativeLibrary {
 /// The first call for each directory builds the archive and retains its lease for the process lifetime.
 pub fn ship_link_inputs() -> Result<Vec<String>, String> {
     let target = ship_build_dir()?;
-    static INPUTS: DirectoryCache<FacadeLinkInputs> = OnceLock::new();
+    static INPUTS: ShipBuildCache<PathBuf, LinkInputs> = OnceLock::new();
     INPUTS
         .get_or_init(Mutex::default)
         .lock()
@@ -760,6 +790,94 @@ pub fn ship_link_inputs() -> Result<Vec<String>, String> {
         .as_ref()
         .map(|inputs| inputs.inputs.clone())
         .map_err(Clone::clone)
+}
+
+/// Returns both immutable ship archives and their native link arguments for `target`.
+///
+/// The arguments are ordered for the C linker. The first call per build directory and target
+/// builds the archives. Returned archive paths remain valid while the calling process lives.
+/// `SUBSCRIPT_TYPEGPU_SHIP_BUILD_DIR` selects the directory, as in [`ship_link_inputs`].
+///
+/// # Errors
+///
+/// Returns an error if the Rust standard library for `target` is missing or the build fails.
+pub fn ship_link_inputs_for(target: &str) -> Result<Vec<String>, String> {
+    let directory = ship_build_dir()?;
+    static INPUTS: ShipBuildCache<(PathBuf, String), LinkInputs> = OnceLock::new();
+    INPUTS
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .entry((directory.clone(), target.to_owned()))
+        .or_insert_with(|| target_link_inputs(&directory, target))
+        .as_ref()
+        .map(|inputs| inputs.inputs.clone())
+        .map_err(Clone::clone)
+}
+
+fn target_link_inputs(directory: &Path, triple: &str) -> Result<LinkInputs, String> {
+    check_rust_target(triple)?;
+    let (facade, facade_libraries) = archive_link_inputs(directory, FACADE_PACKAGE, Some(triple))?;
+    let (runtime, runtime_libraries) =
+        archive_link_inputs(directory, RUNTIME_PACKAGE, Some(triple))?;
+    let mut inputs = vec![
+        facade.path.to_string_lossy().into_owned(),
+        runtime.path.to_string_lossy().into_owned(),
+    ];
+    let mut seen = BTreeSet::new();
+    for libraries in [facade_libraries, runtime_libraries] {
+        let mut libraries = libraries.into_iter();
+        while let Some(argument) = libraries.next() {
+            // A framework option and its name form one link input.
+            let operand = if argument == "-framework" {
+                Some(libraries.next().ok_or_else(|| {
+                    "native static libraries contain an unnamed framework".to_owned()
+                })?)
+            } else {
+                None
+            };
+            if seen.insert((argument.clone(), operand.clone())) {
+                inputs.push(argument);
+                inputs.extend(operand);
+            }
+        }
+    }
+    Ok(LinkInputs {
+        inputs,
+        _archives: vec![facade, runtime],
+    })
+}
+
+fn check_rust_target(triple: &str) -> Result<(), String> {
+    let missing =
+        || format!("Rust standard library for {triple} is missing. Run rustup target add {triple}");
+    if Path::new(triple).file_name() != Some(OsStr::new(triple)) {
+        return Err(missing());
+    }
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let output = Command::new(rustc)
+        .current_dir(repository_root())
+        .args(["--print", "sysroot"])
+        .output()
+        .map_err(|error| format!("find Rust sysroot for {triple}: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "find Rust sysroot for {triple}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    let sysroot = String::from_utf8(output.stdout)
+        .map_err(|error| format!("read Rust sysroot for {triple}: {error}"))?;
+    let sysroot = sysroot.trim_end_matches(['\r', '\n']);
+    if !Path::new(sysroot)
+        .join("lib/rustlib")
+        .join(triple)
+        .join("lib")
+        .is_dir()
+    {
+        return Err(missing());
+    }
+    Ok(())
 }
 
 /// Runs one program through the development JIT.
@@ -808,6 +926,108 @@ fn check_runtime_staticlib(value: Option<&OsStr>) -> Result<(), String> {
             "set {RUNTIME_STATICLIB_ENV} to the path returned by ensure_runtime_staticlib()"
         ))
     }
+}
+
+/// Selects the C entry point for emitted ship sources.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ShipEntry<'a> {
+    /// Emit the standalone C `main` used by [`run_ship_in`].
+    Main,
+    /// Emit an `int name(void)` entry for a host-owned `main`.
+    ///
+    /// The name must be a portable C identifier. The names `main`, `call_script_entry`, and
+    /// `write_stdout_line` and the prefix `subscript_` are reserved. The function drives the script
+    /// and its async work to completion, writes stdout and any trap on stderr, and returns the
+    /// standalone entry's exit status.
+    Function(&'a str),
+}
+
+/// Compile inputs written by [`emit_ship_sources_in`].
+#[derive(Debug)]
+pub struct ShipSources {
+    /// The program and entry translation units, in that order.
+    pub c_files: Vec<PathBuf>,
+    /// The directory containing the C sources and their headers.
+    pub include_dir: PathBuf,
+    /// Paths to every file written.
+    pub files: Vec<PathBuf>,
+}
+
+fn ship_function_entry(name: &str) -> Result<String, String> {
+    const C11_KEYWORDS: &str = "auto break case char const continue default do double else enum \
+        extern float for goto if inline int long register restrict return short signed sizeof \
+        static struct switch typedef union unsigned void volatile while _Alignas _Alignof \
+        _Atomic _Bool _Complex _Generic _Imaginary _Noreturn _Static_assert _Thread_local";
+    let mut bytes = name.bytes();
+    if !bytes
+        .next()
+        .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+        || !bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        || matches!(name, "main" | "call_script_entry" | "write_stdout_line")
+        || name.starts_with("subscript_")
+        || C11_KEYWORDS
+            .split_ascii_whitespace()
+            .any(|keyword| name == keyword)
+    {
+        return Err(format!("invalid ship function name {name:?}"));
+    }
+    const MAIN_HEADER: &str = "int main(void) {";
+    if AOT_ENTRY_C.matches(MAIN_HEADER).count() != 1
+        || !AOT_ENTRY_C.lines().any(|line| line == MAIN_HEADER)
+    {
+        return Err("subscript AOT entry must contain exactly one C main header".to_owned());
+    }
+    Ok(AOT_ENTRY_C.replacen(MAIN_HEADER, &format!("int {name}(void) {{"), 1))
+}
+
+/// Checks `program` with registered modules at `modules` and writes its C inputs to `out_dir`.
+///
+/// The check runs on a compiler stack. The output contains the program and entry C files,
+/// their generated headers, and the facade header.
+///
+/// # Errors
+///
+/// Returns an error if the entry name is invalid, the program fails to load or compile, or
+/// a file cannot be written.
+pub fn emit_ship_sources_in(
+    program: &Path,
+    modules: &Path,
+    out_dir: &Path,
+    entry: ShipEntry<'_>,
+) -> Result<ShipSources, String> {
+    let function_entry = match entry {
+        ShipEntry::Main => None,
+        ShipEntry::Function(name) => Some(ship_function_entry(name)?),
+    };
+    let program = program.to_path_buf();
+    let modules = modules.to_path_buf();
+    let out_dir = out_dir.to_path_buf();
+    run_on_compiler_stack(move || {
+        let files = program_files_in(&program, &modules)?;
+        let emitted =
+            emit_c_files(&files, &out_dir, "program", true).map_err(|error| error.to_string())?;
+        let entry = emitted
+            .entry
+            .ok_or_else(|| "subscript emitted no ship entry".to_owned())?;
+        if let Some(function_entry) = function_entry {
+            std::fs::write(&entry, function_entry)
+                .map_err(|error| format!("write {}: {error}", entry.display()))?;
+        }
+        let header = out_dir.join("subscript-typegpu.h");
+        std::fs::copy(include_directory().join("subscript-typegpu.h"), &header)
+            .map_err(|error| format!("copy {}: {error}", header.display()))?;
+        let c_files = vec![emitted.source, entry];
+        let files = c_files
+            .iter()
+            .cloned()
+            .chain([emitted.host_header, emitted.allocation_metadata, header])
+            .collect();
+        Ok(ShipSources {
+            c_files,
+            include_dir: out_dir,
+            files,
+        })
+    })?
 }
 
 /// Runs one program through the emitted-C ship tier.
@@ -923,21 +1143,23 @@ mod tests {
         let directory = target.join("link-archives").join(package);
         let source = target.join("archive-cache-test.a");
         std::fs::write(&source, b"first build").expect("first source archive");
-        let first = retain_link_archive(&target, &source, package).expect("first archive copy");
+        let first =
+            retain_link_archive(&target, &source, package, None).expect("first archive copy");
         assert_archive_unchanged(&first.path, || {
             let repeated =
-                retain_link_archive(&target, &source, package).expect("reuse archive copy");
+                retain_link_archive(&target, &source, package, None).expect("reuse archive copy");
             assert_eq!(first.path, repeated.path);
         });
         std::fs::write(&source, b"next build!").expect("rebuilt source archive");
-        let next = retain_link_archive(&target, &source, package).expect("rebuilt archive copy");
+        let next =
+            retain_link_archive(&target, &source, package, None).expect("rebuilt archive copy");
         assert_ne!(first.path, next.path);
         assert_eq!(std::fs::read(&first.path).unwrap(), b"first build");
         assert_eq!(std::fs::read(&next.path).unwrap(), b"next build!");
         let old_path = first.path.clone();
         drop(first);
         let repeated =
-            retain_link_archive(&target, &source, package).expect("remove unused archive");
+            retain_link_archive(&target, &source, package, None).expect("remove unused archive");
         assert_eq!(next.path, repeated.path);
         assert!(!old_path.exists());
         assert!(!old_path.with_extension("lock").exists());

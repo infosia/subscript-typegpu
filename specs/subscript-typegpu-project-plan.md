@@ -1242,6 +1242,18 @@ Exit:
 - a recorded red: the rejection test against the P34 API layer;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P42 — ship sources for an embedding app on another target (after P41)
+
+A downstream renderer runs each fixture on an iOS device, where the
+ship tier is the only tier (request of 2026-12-09). `testing.md` T30
+gives the emitted C with its headers, a function entry, and the
+archives for a target triple. Record:
+`specs/tracking/p42-ship-sources.md`.
+
+P42 exit: gate-green with the T30 tests, `tools/live.sh` green with
+the `Function` comparison, each golden unchanged, a recorded red, and
+a phase review with no open CRITICAL or MAJOR.
+
 ### P41 — a value class for the tiled capabilities (after P40)
 
 subscript `a92010d2` (§409) gives a source `@ValueType` class a

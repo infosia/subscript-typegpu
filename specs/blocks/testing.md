@@ -6,7 +6,8 @@ Rev 1 and T24: the lockfile audit), 2026-11-29. Rev 4 (T1: module
 goldens, T25: resolved import specifiers), 2026-12-04. Rev 5 (T26: the
 ship build directory), 2026-12-04. Rev 6 (T27: the runtime archive of
 `run_ship`), 2026-12-04. Rev 7 (T28: the archive workspace), 2026-12-04. Rev 8 (T29: the generated WGSL
-files), 2026-12-05. CLAUDE.md "Build time" and "Core
+files), 2026-12-05. Rev 9 (T30: ship sources and link inputs for an
+embedding app), 2026-12-09. CLAUDE.md "Build time" and "Core
 principles" govern this block.
 
 ## Programs
@@ -521,3 +522,65 @@ principles" govern this block.
   A test in `subscript-typegpu-gen` calls the rule 1 function for one
   program. It checks one support path, one WGSL path, and one
   rejection.
+
+- **T30 — An embedding app gets the ship sources and the link inputs.**
+  Rev 0, 2026-12-09. Source: a request of 2026-12-09 from the
+  downstream project of T26. The downstream project runs each fixture
+  on an iOS device. The dev tier does not run on iOS, so the ship tier
+  is the only tier there. An iOS app owns its `main`, so it calls the
+  program as a C function. The harness gave no emitted C, no header,
+  and no archive for a target other than the host. The request
+  measured `cargo build` of both archive packages for
+  `aarch64-apple-ios` at `f389155`, exit 0.
+  1. `ShipEntry` has two values. `Main` is the C `main` that
+     `run_ship_in` links. `Function(name)` is `int <name>(void)`. It
+     runs `main` and its async work to completion, writes stdout,
+     reports a trap on stderr, and returns the exit status of `Main`.
+     `name` must be a C identifier other than `main`.
+  2. `emit_ship_sources_in(program, modules, out_dir, entry) ->
+     Result<ShipSources, String>` writes every compile input of
+     `program` into `out_dir`. The files are `program.c`, `entry.c`,
+     `program.h`, `program.alloc.h`, and `subscript-typegpu.h`.
+     `ShipSources` names the C files to compile (`program.c` and
+     `entry.c`), the include directory (`out_dir`), and every file
+     written. The function calls the subscript `emit_c_files` with
+     the label `program` and the entry enabled. For `Function`, it
+     replaces the one line `int main(void) {` of the subscript entry
+     with the function header. If that line is absent, the function
+     returns an error and writes no `entry.c`. The line must occur
+     exactly once. `name` must not be a symbol of the entry
+     (`call_script_entry`, `write_stdout_line`) or start with
+     `subscript_`. The function runs the
+     compiler check on the compiler stack itself.
+  3. The written files hold no path outside `out_dir`. An include
+     names a file of `out_dir` or a system header.
+  4. `ship_link_inputs_for(target) -> Result<Vec<String>, String>`
+     builds the facade archive and the runtime archive with `--target
+     <target>` in the T26 directory. It returns both archive paths and
+     the native static libraries that `cargo rustc --print
+     native-static-libs` names for each archive, with no duplicate.
+     `ship_link_inputs` does not change. The archives of each triple
+     have their own lease directory. A returned path stays valid while
+     the calling process lives.
+  5. If the Rust toolchain has no standard library for `target`,
+     `ship_link_inputs_for` returns an error before a cargo command.
+     The error names the triple and the command `rustup target add
+     <target>`.
+  Tests: a harness test emits b22, b40, and b42 with each `ShipEntry`.
+  It compiles the files with the host C compiler and links them with
+  `ship_link_inputs_for(<host triple>)`. For `Function`, it adds a C
+  `main` that calls the function. Each stdout equals the stdout of
+  `run_ship_in`, byte for byte. The test reads each written file and
+  checks rule 3: no file holds the repository root or the home
+  directory. A harness test checks the rule 5 error for an unknown
+  triple. On a macOS host, a harness test calls
+  `ship_link_inputs_for("aarch64-apple-ios")` and checks that each
+  archive holds arm64 objects for the iOS platform: `otool -l` shows
+  `platform 2` or `LC_VERSION_MIN_IPHONEOS`. Rust 1.95 writes the
+  second form for its default iOS deployment target. It compiles the
+  b22 files with `clang -target arm64-apple-ios` and the iPhoneOS
+  SDK, exit 0. A macOS gate host needs the Rust target
+  `aarch64-apple-ios` and the iPhoneOS SDK. `tools/gate.sh` checks
+  both on macOS before the tests. The live lane runs each `x` program with
+  `Function` and compares the stdout with `run_ship_in`. Red: the
+  tests do not compile against the P41 harness.
