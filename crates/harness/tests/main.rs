@@ -21,6 +21,7 @@ mod ship_archives;
 mod ship_sources;
 mod simulate;
 mod suite_structure;
+mod trap_output;
 mod traps;
 mod uniformity;
 mod wgsl_goldens;

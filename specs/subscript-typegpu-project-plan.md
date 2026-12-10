@@ -1242,6 +1242,15 @@ Exit:
 - a recorded red: the rejection test against the P34 API layer;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P43 — the stdout of a failed run (after P42)
+
+A downstream renderer loses the lines that a program printed before a
+trap (request of 2026-12-10). `testing.md` T31 adds a capture
+function for each tier. Record: `specs/tracking/p43-trap-output.md`.
+
+P43 exit: gate-green with the T31 tests, each golden unchanged, the
+two recorded reds, and a phase review with no open CRITICAL or MAJOR.
+
 ### P42 — ship sources for an embedding app on another target (after P41)
 
 A downstream renderer runs each fixture on an iOS device, where the

@@ -1,7 +1,6 @@
 //! The headless development and ship-tier harness.
 
-// T22: library code holds no panic site. An internal failure returns a `ProgramLoadError` or a
-// `String` error. A test module allows the lints again.
+// T22: library code holds no panic site. A test module allows the lints again.
 #![deny(missing_docs)]
 #![deny(
     clippy::unwrap_used,
@@ -219,6 +218,31 @@ impl std::fmt::Display for ProgramLoadError {
 }
 
 impl std::error::Error for ProgramLoadError {}
+
+/// A failed program run and the stdout that it wrote before the failure.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct RunFailure {
+    /// The error text returned by the corresponding non-capturing runner.
+    pub message: String,
+    /// Raw stdout bytes up to the failure. Empty if the program did not start.
+    pub stdout: Vec<u8>,
+}
+
+impl RunFailure {
+    fn before_start(message: String) -> Self {
+        Self {
+            message,
+            stdout: Vec::new(),
+        }
+    }
+}
+
+impl std::fmt::Display for RunFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
 
 /// Builds a cargo command that runs in the repository root with a bounded job count.
 ///
@@ -735,18 +759,25 @@ pub fn load_program_with_exports_in(
     load_program_with_exports_and_library(program, modules, facade_library())
 }
 
-/// Calls `main`, steps the session until no async work is pending, and returns the raw output.
+/// Calls `main` and steps the session until no async work is pending or the program fails.
 ///
 /// The API layer pumps the facade inside the program's own wait, so this loop only advances the
 /// session.
-fn run_session(mut session: ReloadSession) -> Result<Vec<u8>, String> {
-    session
-        .call_export("main")
-        .map_err(|error| error.to_string())?;
-    while session.async_pending() != 0 {
-        session.async_step().map_err(|error| error.to_string())?;
+fn run_session(mut session: ReloadSession) -> Result<Vec<u8>, RunFailure> {
+    let result = session.call_export("main").and_then(|()| {
+        while session.async_pending() != 0 {
+            session.async_step()?;
+        }
+        Ok(())
+    });
+    let stdout = session.take_output();
+    match result {
+        Ok(()) => Ok(stdout),
+        Err(error) => Err(RunFailure {
+            message: error.to_string(),
+            stdout,
+        }),
     }
-    Ok(session.take_output())
 }
 
 /// Returns the facade symbols and include directory for the dev tier.
@@ -891,7 +922,18 @@ pub fn run_dev(program: &Path) -> Result<Vec<u8>, String> {
 ///
 /// Returns a load, compilation, or execution error if the program cannot finish.
 pub fn run_dev_in(program: &Path, modules: &Path) -> Result<Vec<u8>, String> {
-    run_session(load_program_in(program, modules).map_err(|error| error.to_string())?)
+    run_dev_capture_in(program, modules).map_err(|failure| failure.message)
+}
+
+/// Runs `program` on the development tier with registered modules at `modules` and captures stdout.
+///
+/// # Errors
+///
+/// Returns the failure message and any stdout written before a trap or abnormal termination.
+pub fn run_dev_capture_in(program: &Path, modules: &Path) -> Result<Vec<u8>, RunFailure> {
+    let session = load_program_in(program, modules)
+        .map_err(|error| RunFailure::before_start(error.to_string()))?;
+    run_session(session)
 }
 
 /// Runs one program through the development JIT and returns the facade exports reached.
@@ -911,7 +953,7 @@ pub fn run_dev_with_coverage_in(
     coverage_reset()?;
     let session = load_program_with_library(program, modules, facade_counting_library())
         .map_err(|error| error.to_string())?;
-    let bytes = run_session(session)?;
+    let bytes = run_session(session).map_err(|failure| failure.message)?;
     Ok((bytes, coverage_reached()?))
 }
 
@@ -1045,12 +1087,29 @@ pub fn run_ship(program: &Path) -> Result<Vec<u8>, String> {
 ///
 /// Reports missing runtime configuration, source-loading, compilation, linking, or execution errors.
 pub fn run_ship_in(program: &Path, modules: &Path) -> Result<Vec<u8>, String> {
-    check_runtime_staticlib(std::env::var_os(RUNTIME_STATICLIB_ENV).as_deref())?;
-    run_c_aot_with_native_libraries(
-        &program_files_in(program, modules)?,
-        &[ship_facade_library()?],
-    )
-    .map_err(|error| error.to_string())
+    run_ship_capture_in(program, modules).map_err(|failure| failure.message)
+}
+
+/// Runs `program` on the ship tier with registered modules at `modules` and captures stdout.
+/// Set `SUBSCRIPT_RUNTIME_STATICLIB` to the path from [`ensure_runtime_staticlib`].
+///
+/// # Errors
+///
+/// Returns the failure message and any stdout written before a trap or abnormal termination.
+pub fn run_ship_capture_in(program: &Path, modules: &Path) -> Result<Vec<u8>, RunFailure> {
+    check_runtime_staticlib(std::env::var_os(RUNTIME_STATICLIB_ENV).as_deref())
+        .map_err(RunFailure::before_start)?;
+    let files = program_files_in(program, modules).map_err(RunFailure::before_start)?;
+    let library = ship_facade_library().map_err(RunFailure::before_start)?;
+    run_c_aot_with_native_libraries(&files, &[library]).map_err(|error| {
+        let message = error.to_string();
+        let stdout = match error {
+            RunError::Trap(report) => report.stdout,
+            RunError::AbnormalTermination(report) => report.stdout,
+            _ => Vec::new(),
+        };
+        RunFailure { message, stdout }
+    })
 }
 
 /// Returns the existing backend shared library named by the process environment.

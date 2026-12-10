@@ -7,7 +7,8 @@ goldens, T25: resolved import specifiers), 2026-12-04. Rev 5 (T26: the
 ship build directory), 2026-12-04. Rev 6 (T27: the runtime archive of
 `run_ship`), 2026-12-04. Rev 7 (T28: the archive workspace), 2026-12-04. Rev 8 (T29: the generated WGSL
 files), 2026-12-05. Rev 9 (T30: ship sources and link inputs for an
-embedding app), 2026-12-09. CLAUDE.md "Build time" and "Core
+embedding app), 2026-12-09. Rev 10 (T31: the stdout of a failed run),
+2026-12-10. CLAUDE.md "Build time" and "Core
 principles" govern this block.
 
 ## Programs
@@ -584,3 +585,38 @@ principles" govern this block.
   both on macOS before the tests. The live lane runs each `x` program with
   `Function` and compares the stdout with `run_ship_in`. Red: the
   tests do not compile against the P41 harness.
+
+- **T31 — A failed run gives its stdout.** Rev 0, 2026-12-10.
+  Source: a request of 2026-12-10 from the downstream project of T26.
+  `run_dev_in` and `run_ship_in` return the failure text only. The
+  lines that a program printed before a trap are lost. On the dev
+  tier, `run_session` returns before `take_output`. On the ship tier,
+  the subscript `TrapReport` holds the stdout, but its `Display` does
+  not write it. The downstream benchmarks print the state of a run
+  before a failure.
+  1. `RunFailure` is a public `#[non_exhaustive]` struct with two
+     fields: `message: String` and `stdout: Vec<u8>`. Its `Display`
+     writes `message`.
+  2. `run_dev_capture_in(program, modules)` and
+     `run_ship_capture_in(program, modules)` return `Result<Vec<u8>,
+     RunFailure>`. `Ok` holds the stdout of the run.
+  3. If the program starts and then fails, `stdout` holds the bytes
+     that the program wrote before the failure. On the dev tier, they
+     are the session output after the failed call or async step, for
+     each error kind. On the ship tier, they are the `stdout` of
+     `RunError::Trap` or `RunError::AbnormalTermination`. If the program did not start (a
+     load, generator, checker, compile, link, or configuration
+     failure), `stdout` is empty.
+  4. `message` is the text that `run_dev_in` or `run_ship_in` gives
+     for the same failure. `run_dev_in` and `run_ship_in` call the
+     capture functions and return `message`, so their results do not
+     change.
+  Tests: three fixtures in `crates/harness/tests/fixtures/trap-output/`.
+  One prints `before` and then indexes past the end of an empty array.
+  One prints a line, awaits, prints a line, and then traps the same
+  way. One fails the checker. For each fixture and each tier, the test
+  checks `stdout` and checks that `message` equals the error of
+  `run_dev_in` or `run_ship_in`. For b22, each capture function gives
+  `Ok` with the bytes of `run_dev_in` or `run_ship_in`. Red: the tests
+  do not compile against the P42 harness. A second red: with `stdout`
+  forced empty, the first fixture fails on each tier.
