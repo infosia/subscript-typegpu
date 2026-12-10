@@ -221,7 +221,9 @@
 // - GPUError: F11 materializes the facade-owned type and message fill as an immutable API result. GPUErrorType is a project-defined discriminator rather than a pinned-IDL enum, GPUError gains a public constructor the IDL does not declare, and NoError becomes null rather than a GPUError
 // - GPUDeviceLostInfo: F11 materializes the facade-owned reason and message fill as an immutable API result
 // - GPUSupportedLimits: the pinned IDL exposes 36 readonly limit attributes while the facade fill carries 32. This API returns those 32 as an immutable result class with a public constructor, preserves all three u64 fields, and excludes the four stage-specific storage-limit attributes the facade does not carry
-// - GPUAdapterInfo: the pinned IDL exposes seven readonly adapter-info attributes while the facade fill carries only the four facade-public strings. This API returns those strings as an immutable result class with a public constructor, and does not invent public IDL surface for the facade-only backend type, adapter type, vendor ID, or device ID
+// - GPUAdapterInfo: returns the four facade-public strings and the backend type as an immutable result class with a public constructor
+// - GPUAdapterInfo.backendType: exposes the backend of the adapter so that a program can select a render path
+// - GPUBackendType: names each native WebGPU backend type in lower case
 // - GPUValidationError: the public GPUError type field preserves validation identity, but JavaScript subclass construction and err instanceof GPUValidationError are unavailable
 // - GPUOutOfMemoryError: the public GPUError type field preserves out-of-memory identity, but JavaScript subclass construction and err instanceof GPUOutOfMemoryError are unavailable
 // - GPUInternalError: the public GPUError type field preserves internal identity, but JavaScript subclass construction and err instanceof GPUInternalError are unavailable
@@ -313,8 +315,34 @@ function fromSubscriptTypegpuLimits(value: SubscriptTypegpuLimits): GPUSupported
   );
 }
 
+export type GPUBackendType = "undefined" | "null" | "webgpu" | "d3d11" | "d3d12" | "metal" | "vulkan" | "opengl" | "opengles";
+
+function fromSubscriptTypegpuBackendType(value: SubscriptTypegpuBackendType): GPUBackendType {
+  switch (value) {
+    case SubscriptTypegpuBackendType.SUBSCRIPT_TYPEGPU_BACKEND_TYPE_UNDEFINED:
+      return "undefined";
+    case SubscriptTypegpuBackendType.SUBSCRIPT_TYPEGPU_BACKEND_TYPE_NULL:
+      return "null";
+    case SubscriptTypegpuBackendType.SUBSCRIPT_TYPEGPU_BACKEND_TYPE_WEB_GPU:
+      return "webgpu";
+    case SubscriptTypegpuBackendType.SUBSCRIPT_TYPEGPU_BACKEND_TYPE_D3_D11:
+      return "d3d11";
+    case SubscriptTypegpuBackendType.SUBSCRIPT_TYPEGPU_BACKEND_TYPE_D3_D12:
+      return "d3d12";
+    case SubscriptTypegpuBackendType.SUBSCRIPT_TYPEGPU_BACKEND_TYPE_METAL:
+      return "metal";
+    case SubscriptTypegpuBackendType.SUBSCRIPT_TYPEGPU_BACKEND_TYPE_VULKAN:
+      return "vulkan";
+    case SubscriptTypegpuBackendType.SUBSCRIPT_TYPEGPU_BACKEND_TYPE_OPEN_GL:
+      return "opengl";
+    case SubscriptTypegpuBackendType.SUBSCRIPT_TYPEGPU_BACKEND_TYPE_OPEN_GLES:
+      return "opengles";
+  }
+  return "undefined";
+}
+
 export class GPUAdapterInfo {
-  constructor(readonly vendor: string, readonly architecture: string, readonly device: string, readonly description: string) {}
+  constructor(readonly vendor: string, readonly architecture: string, readonly device: string, readonly description: string, readonly backendType: GPUBackendType) {}
 }
 
 function fromSubscriptTypegpuAdapterInfo(value: SubscriptTypegpuAdapterInfo): GPUAdapterInfo {
@@ -323,6 +351,7 @@ function fromSubscriptTypegpuAdapterInfo(value: SubscriptTypegpuAdapterInfo): GP
     value.architecture,
     value.device,
     value.description,
+    fromSubscriptTypegpuBackendType(value.backendType),
   );
 }
 

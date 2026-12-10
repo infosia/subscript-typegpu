@@ -37,13 +37,13 @@ fn red_with_idl(gpuweb: &str, mirror: &str, policy: &str, expected: &str) {
 #[test]
 fn result_record_boundary_exclusions_reject_duplicates() {
     let policy = repo_file("crates/webgpu-gen/policy.toml").replace(
-        "boundary_field_exclusions = [\"backendType\", \"adapterType\", \"vendorID\", \"deviceID\"]",
-        "boundary_field_exclusions = [\"backendType\", \"backendType\", \"adapterType\", \"vendorID\", \"deviceID\"]",
+        "boundary_field_exclusions = [\"adapterType\", \"vendorID\", \"deviceID\"]",
+        "boundary_field_exclusions = [\"adapterType\", \"adapterType\", \"vendorID\", \"deviceID\"]",
     );
     red(
         &support::require_base_mirror!(),
         &policy,
-        "api policy error (duplicate): api policy lists `GPUAdapterInfo.boundary_field_exclusions.backendType` more than once",
+        "api policy error (duplicate): api policy lists `GPUAdapterInfo.boundary_field_exclusions.adapterType` more than once",
     );
 }
 
@@ -63,8 +63,8 @@ fn retired_capability_exclusions_are_dead() {
 #[test]
 fn result_record_boundary_exclusions_name_real_fields() {
     let policy = repo_file("crates/webgpu-gen/policy.toml").replace(
-        "boundary_field_exclusions = [\"backendType\", \"adapterType\", \"vendorID\", \"deviceID\"]",
-        "boundary_field_exclusions = [\"backendType\", \"adapterType\", \"vendorID\", \"deviceID\", \"missing\"]",
+        "boundary_field_exclusions = [\"adapterType\", \"vendorID\", \"deviceID\"]",
+        "boundary_field_exclusions = [\"adapterType\", \"vendorID\", \"deviceID\", \"missing\"]",
     );
     red(
         &support::require_base_mirror!(),
@@ -76,13 +76,67 @@ fn result_record_boundary_exclusions_name_real_fields() {
 #[test]
 fn result_record_boundary_exclusions_cannot_hide_selected_idl_fields() {
     let policy = repo_file("crates/webgpu-gen/policy.toml").replace(
-        "boundary_field_exclusions = [\"backendType\", \"adapterType\", \"vendorID\", \"deviceID\"]",
+        "boundary_field_exclusions = [\"adapterType\", \"vendorID\", \"deviceID\"]",
         "boundary_field_exclusions = [\"vendor\", \"adapterType\", \"vendorID\", \"deviceID\"]",
     );
     red(
         &support::require_base_mirror!(),
         &policy,
         "api policy error (invalid): `GPUAdapterInfo.boundary_field_exclusions.vendor`: boundary-field exclusion names a selected IDL result attribute",
+    );
+}
+
+#[test]
+fn result_record_synthetic_enum_fallback_requires_a_mapped_member() {
+    let policy = repo_file("crates/webgpu-gen/policy.toml").replace(
+        "synthetic_enum_fallback = \"undefined\"",
+        "synthetic_enum_fallback = \"missing\"",
+    );
+    red(
+        &support::require_base_mirror!(),
+        &policy,
+        "api policy error (invalid): `GPUAdapterInfo.synthetic_enum_fallback`: synthetic enum fallback requires a mapped public member and a non-nullable result",
+    );
+}
+
+#[test]
+fn result_record_extensions_reject_duplicates() {
+    let policy = repo_file("crates/webgpu-gen/policy.toml").replace(
+        "name = \"GPUAdapterInfo.backendType\"",
+        "name = \"GPUAdapterInfo.backendType\"\nreason = \"duplicate extension\"\n\n[[api.result_records.extensions]]\nname = \"GPUAdapterInfo.backendType\"",
+    );
+    red(
+        &support::require_base_mirror!(),
+        &policy,
+        "api policy error (duplicate): api policy lists `GPUAdapterInfo.backendType` more than once",
+    );
+}
+
+#[test]
+fn result_record_extensions_reject_unknown_names() {
+    let policy = repo_file("crates/webgpu-gen/policy.toml").replace(
+        "name = \"GPUAdapterInfo.backendType\"",
+        "name = \"GPUAdapterInfo.missing\"",
+    );
+    red(
+        &support::require_base_mirror!(),
+        &policy,
+        "api policy error (unknown): policy names `GPUAdapterInfo.missing` but the selected IDL/mirror join has no such construct",
+    );
+}
+
+#[test]
+fn result_record_extensions_require_a_row_for_the_alias() {
+    let policy = repo_file("crates/webgpu-gen/policy.toml");
+    let (before, extension) = policy
+        .split_once("[[api.result_records.extensions]]\nname = \"GPUBackendType\"\n")
+        .expect("GPUBackendType extension row");
+    let (_, after) = extension.split_once("\n\n").expect("end of extension row");
+    let policy = format!("{before}{after}");
+    red(
+        &support::require_base_mirror!(),
+        &policy,
+        "api policy error (unpoliced): `GPUBackendType` is reachable from the selected IDL subset but is neither generated, deviation-rowed, nor excluded",
     );
 }
 

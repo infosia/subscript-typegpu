@@ -122,7 +122,7 @@ fn api_accounting_and_absence_enum_members_are_stable() {
             generated.wrapper_constructs,
             generated.result_constructs,
         ),
-        (540, 173, 24, 23, 5),
+        (540, 175, 24, 23, 5),
     );
     assert_eq!(
         generated.absence_enum_members,

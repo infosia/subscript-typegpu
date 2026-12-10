@@ -278,6 +278,12 @@ pub(crate) struct ApiResultRecordRow {
     /// Boundary-only constants which do not become public result values.
     #[serde(default)]
     pub synthetic_enum_exclusions: Vec<String>,
+    /// Public enum member used when the boundary value is unknown.
+    #[serde(default)]
+    pub synthetic_enum_fallback: Option<String>,
+    /// Public result fields and aliases that extend the IDL.
+    #[serde(default)]
+    pub extensions: Vec<ExportRow>,
     /// Why the IDL interface is materialized from an F11 fill record.
     pub reason: String,
 }

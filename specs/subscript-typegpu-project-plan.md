@@ -1242,6 +1242,16 @@ Exit:
 - a recorded red: the rejection test against the P34 API layer;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P44 — the backend type of an adapter (after P43)
+
+A downstream renderer selects a render path by backend (request of
+2026-12-10). `api-layer.md` J21 adds `backendType` to
+`GPUAdapterInfo`. Record: `specs/tracking/p44-backend-type.md`.
+
+P44 exit: gate-green with b43, `tools/live.sh` green with x40, each
+other golden unchanged, a recorded red, and a phase review with no
+open CRITICAL or MAJOR.
+
 ### P43 — the stdout of a failed run (after P42)
 
 A downstream renderer loses the lines that a program printed before a

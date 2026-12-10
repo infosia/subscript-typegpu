@@ -360,3 +360,38 @@ subscript repository.
   has the L16 table. The facade half of rule 7 is L17 rule 4, and the
   L17 unit test covers it.
 
+- **J21 — The backend type of an adapter.** Rev 0, 2026-12-10.
+  Source: a request of 2026-12-10 from a downstream renderer. The
+  renderer selects a render path by backend: on Vulkan, a pass with
+  input attachments has a fixed driver cost. The facade record
+  `SubscriptTypegpuAdapterInfo` has `backendType`, and the API layer
+  dropped it. The IDL `GPUAdapterInfo` has no backend member.
+  1. `GPUBackendType` is the string-literal alias `"undefined" |
+     "null" | "webgpu" | "d3d11" | "d3d12" | "metal" | "vulkan" |
+     "opengl" | "opengles"`. Each value is the name of a
+     `WGPUBackendType` value in lower case.
+  2. `GPUAdapterInfo` gains a fifth constructor field `readonly
+     backendType: GPUBackendType`. The four string fields keep their
+     order and values.
+  3. `GPUAdapter.info()` and `GPUDevice.adapterInfo()` map the facade
+     value. A value outside the nine gives `"undefined"`. The Noop
+     backend of yawgpu gives `"null"`.
+  4. The `GPUAdapterInfo` result-record row of the policy no longer
+     excludes `backendType`. The member and the alias have a policy
+     row with a reason, because neither has an IDL counterpart.
+     `adapterType`, `vendorID`, and `deviceID` stay excluded.
+     The generator rejects a policy that lists an extension member
+     twice, names an unknown extension, or omits the row of an
+     extension member. It also rejects a fallback value on a field that
+     is not a mapped member of a non-nullable record.
+  Tests: `programs/b43-backend-type.ts` prints `backendType` of
+  `adapter.info()` and of `device.adapterInfo()` on Noop under dev
+  and ship. The golden holds the Noop value of the gate library, and
+  the tracking file records it. `programs/x40-live-backend-type.ts`
+  prints whether the two values are equal and whether the value is
+  `"metal"`, `"vulkan"`, or `"d3d12"`. A direct run on Apple M2 with
+  the Metal library prints the value `"metal"`, and the tracking file
+  records it. Red: b43 fails the checker before J21. Each generator
+  rejection of rule 4 has a red case in
+  `crates/webgpu-gen/tests/cases/api_capability_queries_red.rs`.
+

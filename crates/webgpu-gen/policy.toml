@@ -1132,8 +1132,31 @@ reason = "the pinned IDL exposes 36 readonly limit attributes while the facade f
 interface = "GPUAdapterInfo"
 boundary = "SubscriptTypegpuAdapterInfo"
 nullable = false
-boundary_field_exclusions = ["backendType", "adapterType", "vendorID", "deviceID"]
-reason = "the pinned IDL exposes seven readonly adapter-info attributes while the facade fill carries only the four facade-public strings. This API returns those strings as an immutable result class with a public constructor, and does not invent public IDL surface for the facade-only backend type, adapter type, vendor ID, or device ID"
+boundary_field_exclusions = ["adapterType", "vendorID", "deviceID"]
+synthetic_field = "backendType"
+synthetic_enum = "GPUBackendType"
+synthetic_boundary_enum = "SubscriptTypegpuBackendType"
+synthetic_enum_mappings = [
+  "undefined=SUBSCRIPT_TYPEGPU_BACKEND_TYPE_UNDEFINED",
+  "null=SUBSCRIPT_TYPEGPU_BACKEND_TYPE_NULL",
+  "webgpu=SUBSCRIPT_TYPEGPU_BACKEND_TYPE_WEB_GPU",
+  "d3d11=SUBSCRIPT_TYPEGPU_BACKEND_TYPE_D3_D11",
+  "d3d12=SUBSCRIPT_TYPEGPU_BACKEND_TYPE_D3_D12",
+  "metal=SUBSCRIPT_TYPEGPU_BACKEND_TYPE_METAL",
+  "vulkan=SUBSCRIPT_TYPEGPU_BACKEND_TYPE_VULKAN",
+  "opengl=SUBSCRIPT_TYPEGPU_BACKEND_TYPE_OPEN_GL",
+  "opengles=SUBSCRIPT_TYPEGPU_BACKEND_TYPE_OPEN_GLES",
+]
+synthetic_enum_fallback = "undefined"
+reason = "returns the four facade-public strings and the backend type as an immutable result class with a public constructor"
+
+[[api.result_records.extensions]]
+name = "GPUAdapterInfo.backendType"
+reason = "exposes the backend of the adapter so that a program can select a render path"
+
+[[api.result_records.extensions]]
+name = "GPUBackendType"
+reason = "names each native WebGPU backend type in lower case"
 
 [[api.flattened_interfaces]]
 interface = "GPUValidationError"

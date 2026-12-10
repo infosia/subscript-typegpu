@@ -142,7 +142,9 @@ fn webgpu_api_is_current() {
     for expected in [
         "constructor(public instance: SubscriptTypegpuInstance, public buffer: SubscriptTypegpuBuffer) {}",
         "static borrow(instance: SubscriptTypegpuInstance, device: SubscriptTypegpuDevice): GPUDevice {",
-        "constructor(readonly vendor: string, readonly architecture: string, readonly device: string, readonly description: string) {}",
+        "constructor(readonly vendor: string, readonly architecture: string, readonly device: string, readonly description: string, readonly backendType: GPUBackendType) {}",
+        "export type GPUBackendType = \"undefined\" | \"null\" | \"webgpu\" | \"d3d11\" | \"d3d12\" | \"metal\" | \"vulkan\" | \"opengl\" | \"opengles\";",
+        "  }\n  return \"undefined\";\n}\n\nexport class GPUAdapterInfo",
         "readonly maxUniformBufferBindingSize: u64",
         "readonly maxStorageBufferBindingSize: u64",
         "readonly maxBufferSize: u64",

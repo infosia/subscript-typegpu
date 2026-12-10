@@ -322,6 +322,7 @@ struct SyntheticEnumPlan {
     mirror_name: String,
     members: Vec<EnumMemberPlan>,
     exclusions: Vec<String>,
+    fallback: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -1010,7 +1011,13 @@ fn build_plan(
     compute_instance_needs(&mut interfaces, &policy.singleton_interface);
 
     let pattern_members = policy.generate.len();
-    let override_members = policy.deviations.len() + policy.subpass.len();
+    let override_members = policy.deviations.len()
+        + policy.subpass.len()
+        + policy
+            .result_records
+            .iter()
+            .map(|row| row.extensions.len())
+            .sum::<usize>();
     let wrapper_constructs = interfaces.len();
     let has_tiled_capabilities = interfaces
         .iter()
@@ -1593,6 +1600,11 @@ fn check_reasons(policy: &ApiSection) -> Result<(), ApiPolicyError> {
     }
     for row in &policy.result_records {
         required.push((row.interface.as_str(), row.reason.as_str()));
+        required.extend(
+            row.extensions
+                .iter()
+                .map(|extension| (extension.name.as_str(), extension.reason.as_str())),
+        );
     }
     for row in &policy.flattened_interfaces {
         required.push((row.interface.as_str(), row.reason.as_str()));
@@ -3696,9 +3708,10 @@ fn validate_flattened_interfaces(
 /// Builds one result-record class plan per `[[api.result_records]]` row.
 ///
 /// The mirror boundary class fixes the field order, which is also the constructor order and the
-/// seed order. A synthetic field adds an enum that the mirror carries and the IDL does not, and
-/// its exclusions are the constants that lower to `null`. The selected IDL attributes must
-/// cover the mirror fields exactly.
+/// seed order. A synthetic field adds an enum that the mirror carries and the IDL does not.
+/// A policy can map unknown constants to a public enum member. Excluded constants lower to
+/// `null`. The selected IDL attributes and the synthetic field must cover the public fields.
+/// Extension accounting applies only to synthetic enums with a fallback or an extension row.
 fn build_result_records(
     mirror: &MirrorModel,
     policy: &ApiSection,
@@ -3746,6 +3759,7 @@ fn build_result_records(
             (None, None, None) => {
                 if !row.synthetic_enum_mappings.is_empty()
                     || !row.synthetic_enum_exclusions.is_empty()
+                    || row.synthetic_enum_fallback.is_some()
                 {
                     return Err(ApiPolicyError::Invalid {
                         entry: row.interface.clone(),
@@ -3822,6 +3836,14 @@ fn build_result_records(
                         ),
                     });
                 }
+                if let Some(fallback) = &row.synthetic_enum_fallback {
+                    if !public_members.contains(fallback.as_str()) || row.nullable {
+                        return Err(ApiPolicyError::Invalid {
+                            entry: format!("{}.synthetic_enum_fallback", row.interface),
+                            message: "synthetic enum fallback requires a mapped public member and a non-nullable result".to_owned(),
+                        });
+                    }
+                }
                 let boundary_field = boundary_fields
                     .iter()
                     .find(|candidate| candidate.name == field)
@@ -3848,6 +3870,7 @@ fn build_result_records(
                         mirror_name: boundary_name.to_owned(),
                         members,
                         exclusions: row.synthetic_enum_exclusions.clone(),
+                        fallback: row.synthetic_enum_fallback.clone(),
                     },
                 ))
             }
@@ -3866,6 +3889,27 @@ fn build_result_records(
                 message: "result-record nullable must exactly match its null-producing synthetic enum exclusions"
                     .to_owned(),
             });
+        }
+        let mut extensions = BTreeSet::new();
+        if let Some((field, plan)) = &synthetic {
+            if plan.fallback.is_some() || !row.extensions.is_empty() {
+                extensions.insert(format!("{}.{field}", row.interface));
+                extensions.insert(plan.name.clone());
+            }
+        }
+        let mut seen = BTreeSet::new();
+        for extension in &row.extensions {
+            if !seen.insert(&extension.name) {
+                return Err(ApiPolicyError::Duplicate {
+                    entry: extension.name.clone(),
+                });
+            }
+            if !extensions.remove(&extension.name) {
+                return Err(unknown(&extension.name));
+            }
+        }
+        if let Some(construct) = extensions.into_iter().next() {
+            return Err(ApiPolicyError::Unpoliced { construct });
         }
 
         let mut fields = Vec::new();
@@ -5855,6 +5899,9 @@ fn render(plan: &ApiPlan) -> Result<String, ApiPolicyError> {
     }
     for row in &plan.policy.result_records {
         out.push_str(&format!("// - {}: {}\n", row.interface, row.reason));
+        for extension in &row.extensions {
+            out.push_str(&format!("// - {}: {}\n", extension.name, extension.reason));
+        }
     }
     for row in &plan.policy.flattened_interfaces {
         out.push_str(&format!("// - {}: {}\n", row.interface, row.reason));
@@ -5929,9 +5976,10 @@ fn render(plan: &ApiPlan) -> Result<String, ApiPolicyError> {
 
 /// Renders one result-record class and the function that builds it from its boundary struct.
 ///
-/// A record with a synthetic enum switches on that field. Each mapped constant builds the
-/// class, and each excluded constant returns `null`.
+/// A synthetic enum with a fallback uses a converter that returns a public enum member.
+/// For a nullable result, each mapped constant builds the class and each exclusion returns `null`.
 fn render_result_record(out: &mut String, record: &ResultRecordPlan) -> Result<(), ApiPolicyError> {
+    let mut synthetic_converter = None;
     if let Some(enum_plan) = &record.synthetic_enum {
         out.push_str(&format!(
             "export type {} = {};\n\n",
@@ -5943,6 +5991,21 @@ fn render_result_record(out: &mut String, record: &ResultRecordPlan) -> Result<(
                 .collect::<Vec<_>>()
                 .join(" | ")
         ));
+        if let Some(fallback) = &enum_plan.fallback {
+            let converter = format!("from{}", enum_plan.mirror_name);
+            out.push_str(&format!(
+                "function {converter}(value: {}): {} {{\n  switch (value) {{\n",
+                enum_plan.mirror_name, enum_plan.name
+            ));
+            for member in &enum_plan.members {
+                out.push_str(&format!(
+                    "    case {}.{}:\n      return {:?};\n",
+                    enum_plan.mirror_name, member.mirror_name, member.idl_name
+                ));
+            }
+            out.push_str(&format!("  }}\n  return {fallback:?};\n}}\n\n"));
+            synthetic_converter = Some(converter);
+        }
     }
     out.push_str(&format!("export class {} {{\n", record.name));
     out.push_str("  constructor(");
@@ -5963,7 +6026,11 @@ fn render_result_record(out: &mut String, record: &ResultRecordPlan) -> Result<(
         record.name,
         if record.nullable { " | null" } else { "" }
     ));
-    if let Some(enum_plan) = &record.synthetic_enum {
+    if let Some(enum_plan) = record
+        .synthetic_enum
+        .as_ref()
+        .filter(|plan| plan.fallback.is_none())
+    {
         let synthetic_field = record
             .fields
             .iter()
@@ -5982,7 +6049,7 @@ fn render_result_record(out: &mut String, record: &ResultRecordPlan) -> Result<(
                 let expression = if field.name == synthetic_field.name {
                     format!("{:?}", member.idl_name)
                 } else {
-                    result_record_field_expression(field)?
+                    result_record_field_expression(field, None)?
                 };
                 out.push_str(&format!("        {expression},\n"));
             }
@@ -6003,7 +6070,7 @@ fn render_result_record(out: &mut String, record: &ResultRecordPlan) -> Result<(
         for field in &record.fields {
             out.push_str(&format!(
                 "    {},\n",
-                result_record_field_expression(field)?
+                result_record_field_expression(field, synthetic_converter.as_deref())?
             ));
         }
         out.push_str("  );\n");
@@ -6014,18 +6081,21 @@ fn render_result_record(out: &mut String, record: &ResultRecordPlan) -> Result<(
 
 /// The expression that reads one result-record field from the boundary value.
 ///
-/// A synthetic-enum field returns an error, because `render_result_record` emits its value once
-/// per switch arm.
-fn result_record_field_expression(field: &ResultRecordFieldPlan) -> Result<String, ApiPolicyError> {
+/// A synthetic enum uses its converter or gets its value from the caller's switch arm.
+fn result_record_field_expression(
+    field: &ResultRecordFieldPlan,
+    synthetic_converter: Option<&str>,
+) -> Result<String, ApiPolicyError> {
     Ok(match &field.conversion {
-        ResultRecordFieldConversion::Direct => format!("value.{}", field.name),
-        ResultRecordFieldConversion::Enum => format!("value.{}", field.name),
-        ResultRecordFieldConversion::SyntheticEnum => {
-            return Err(ApiPolicyError::Invalid {
+        ResultRecordFieldConversion::Direct | ResultRecordFieldConversion::Enum => {
+            format!("value.{}", field.name)
+        }
+        ResultRecordFieldConversion::SyntheticEnum => synthetic_converter
+            .map(|converter| format!("{converter}(value.{})", field.name))
+            .ok_or_else(|| ApiPolicyError::Invalid {
                 entry: field.name.clone(),
                 message: "synthetic result field requires a selected switch arm".to_owned(),
-            })
-        }
+            })?,
     })
 }
 
