@@ -378,3 +378,19 @@ Findings:
 Open: Windows regeneration (`tools/regen.sh`) did not run. The gate
 on Windows has no build-time row in `specs/tracking/build-time.md`
 because Windows is not the reference machine.
+
+### Re-run at `ee0a467` (2026-12-11)
+
+subscript-typegpu at `ee0a467`, yawgpu at `3cea057`. The libraries
+use the same features as above.
+
+- `tools/gate.sh --require-backend` on Noop: green, 525 passed,
+  1 ignored, 841 s. The `audit` step printed commit `6f2f9f0c` and
+  `age-days 2`, and read 324 crate dependencies. `check_ios_toolchain`
+  returns success on a host that is not Darwin.
+- `tools/live.sh` with `SUBSCRIPT_TYPEGPU_BACKEND=vulkan`: green,
+  1 passed, 400 s. The test took 376.02 s against 291.34 s at
+  `f389155`. The live test now also runs the ship function of each
+  `x` program. `x40-live-backend-type` passed on Vulkan.
+
+The findings and the open items above are unchanged.
