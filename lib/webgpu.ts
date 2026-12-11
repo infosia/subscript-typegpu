@@ -29,6 +29,7 @@
 // - GPURenderPipelineDescriptor.depthStencil: JavaScript omits depthStencil to disable depth/stencil state. This API also accepts explicit null, and omission or null both pass a null facade pointer
 // - GPURenderPipelineDescriptor.fragment: JavaScript omits fragment for a no-color-output pipeline. This API also accepts explicit null, and omission or null both pass a null facade pointer
 // - GPU.requestAdapter: the facade exports only subscript_typegpu_instance_request_adapter(instance) and no options-bearing entry point, so this API drops the IDL options argument and polls the facade future explicitly
+// - GPUAdapter.@constructor: The constructor owns the adapter. GPUAdapter.borrow has no IDL counterpart and returns a GPUAdapter for a host-owned adapter. Disposing the borrowed wrapper leaves the host adapter live.
 // - GPUAdapter.requestDevice: GPUDeviceDescriptor is lowered through the facade's WithDescriptor route and requiredFeatures entries are passed without filtering, so an unsupported feature fails the request rather than being dropped. JavaScript rejects requestDevice with a DOMException on failure, while this API resolves null without an error reason or message
 // - GPUDeviceDescriptor.requiredLimits: WebIDL accepts an open record<DOMString, GPUSize64>, while this API uses a fixed-key GPURequiredLimits descriptor for the 32 fields exposed by the facade (29 u32 and 3 u64), so arbitrary keys, the four compatibility-only limits, and values above u32 for narrowed fields are unavailable. Public zero is reserved for omission and cannot request a real zero-valued limit, lowering u32 omission to WGPU_LIMIT_U32_UNDEFINED and leaving the three u64 fields for the facade's F13 zero-to-undefined rule
 // - GPUDevice.@constructor: JavaScript exposes no GPUDevice constructor. The constructor owns the device. GPUDevice.borrow has no IDL counterpart and returns a GPUDevice for a host-owned device. Both forms acquire and cache one queue reference. Disposing a borrowed device releases only that reference. Calling destroy on a borrowed GPUDevice records a usage error. GPUDevice.popErrorScopeSync also has no IDL counterpart. It pumps the instance event loop and returns the scope result synchronously for owned and borrowed devices.
@@ -2552,8 +2553,16 @@ export class GPU {
 
 export class GPUAdapter {
   private disposedValue: boolean = false;
+  private borrowed: boolean = false;
 
   constructor(public instance: SubscriptTypegpuInstance, public adapter: SubscriptTypegpuAdapter) {}
+
+  /** Borrows a host adapter. */
+  static borrow(instance: SubscriptTypegpuInstance, adapter: SubscriptTypegpuAdapter): GPUAdapter {
+    const wrapper = new GPUAdapter(instance, adapter);
+    wrapper.borrowed = true;
+    return wrapper;
+  }
 
   get disposed(): boolean {
     return this.disposedValue;
@@ -2637,7 +2646,7 @@ export class GPUAdapter {
 
   dispose(): void {
     if (this.disposedValue) return;
-    subscript_typegpu_adapter_release(this.adapter);
+    if (!this.borrowed) subscript_typegpu_adapter_release(this.adapter);
     this.adapter = nullAdapter;
     this.disposedValue = true;
   }

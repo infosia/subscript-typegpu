@@ -73,6 +73,44 @@ fn device_ownership_deviation_rejects_unconsumed_controls() {
 }
 
 #[test]
+fn adapter_constructor_requires_an_ownership_deviation() {
+    let mut policy = repo_file("crates/webgpu-gen/policy.toml");
+    let start = policy
+        .find("[[api.deviations]]\nmember = \"GPUAdapter.@constructor\"")
+        .expect("constructor row");
+    let end = start + policy[start..].find("\n\n").expect("row end") + 2;
+    policy.replace_range(start..end, "");
+    red(
+        &policy,
+        "api policy error (unpoliced): `GPUAdapter.@constructor` is reachable from the selected IDL subset but is neither generated, deviation-rowed, nor excluded",
+    );
+}
+
+#[test]
+fn adapter_ownership_deviation_requires_the_borrowed_adapter_pattern() {
+    let policy = repo_file("crates/webgpu-gen/policy.toml").replace(
+        "member = \"GPUAdapter.@constructor\"\npattern = \"borrowed-adapter\"",
+        "member = \"GPUAdapter.@constructor\"\npattern = \"operation\"",
+    );
+    red(
+        &policy,
+        "api policy error (invalid): `GPUAdapter.@constructor`: adapter ownership transfer requires pattern `borrowed-adapter`, found `operation`",
+    );
+}
+
+#[test]
+fn adapter_ownership_deviation_rejects_unconsumed_controls() {
+    let policy = repo_file("crates/webgpu-gen/policy.toml").replace(
+        "pattern = \"borrowed-adapter\"\nreason =",
+        "pattern = \"borrowed-adapter\"\nnullable_return = true\nreason =",
+    );
+    red(
+        &policy,
+        "api policy error (invalid): `GPUAdapter.@constructor`: borrowed-adapter accepts only member, pattern, and reason",
+    );
+}
+
+#[test]
 fn device_creation_policy_row_is_unknown() {
     let mut policy = repo_file("crates/webgpu-gen/policy.toml");
     policy.push_str(

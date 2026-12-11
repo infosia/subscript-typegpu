@@ -2170,6 +2170,11 @@ drop_arguments = ["options"]
 reason = "the facade exports only subscript_typegpu_instance_request_adapter(instance) and no options-bearing entry point, so this API drops the IDL options argument and polls the facade future explicitly"
 
 [[api.deviations]]
+member = "GPUAdapter.@constructor"
+pattern = "borrowed-adapter"
+reason = "The constructor owns the adapter. GPUAdapter.borrow has no IDL counterpart and returns a GPUAdapter for a host-owned adapter. Disposing the borrowed wrapper leaves the host adapter live."
+
+[[api.deviations]]
 member = "GPUAdapter.requestDevice"
 pattern = "async-request"
 begin_function = "subscript_typegpu_adapter_request_device_with_descriptor"

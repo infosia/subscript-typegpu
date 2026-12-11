@@ -395,3 +395,36 @@ subscript repository.
   rejection of rule 4 has a red case in
   `crates/webgpu-gen/tests/cases/api_capability_queries_red.rs`.
 
+- **J22 — A borrowed `GPUAdapter`.** Rev 0, 2026-12-11. Source: a
+  request of 2026-12-11 from a downstream renderer. A window host owns
+  the instance, the adapter, and the device, and calls the synchronous
+  exports of the program. `GPUDevice.borrow` (J17) gives the device.
+  The tiled path needs `GPUAdapter.tiledCapabilities()` and
+  `GPUAdapter.info()`. A synchronous export cannot call
+  `gpu.requestAdapter()`, because subscript rejects an async call that
+  no holder awaits (compiler.md §70, measured by the requester). The
+  constructor makes an owned wrapper, and its `dispose()` releases the
+  adapter of the host.
+  1. `GPUAdapter.borrow(instance: SubscriptTypegpuInstance, adapter:
+     SubscriptTypegpuAdapter): GPUAdapter` returns a borrowed wrapper.
+     The constructor keeps its shape and makes an owned wrapper.
+  2. The first `dispose()` of a borrowed wrapper does not release the
+     adapter. It sets the disposed state of J16. A later `dispose()`
+     calls nothing.
+  3. Each other member of a borrowed wrapper is the member of an owned
+     wrapper, the J16 guard included.
+  4. The policy row of the `GPUAdapter` constructor states the
+     borrowed form. It has no IDL counterpart.
+  Tests: `programs/b44-borrowed-adapter.ts` runs headless under dev
+  and ship. The program requests its own adapter and takes
+  `GPUAdapter.borrow` of its handle. It prints whether `info()`,
+  `hasMultiSubpass()`, and `tiledCapabilities()` of the borrowed
+  wrapper equal those of the owned wrapper. It disposes the borrowed
+  wrapper two times and prints the J16 usage error of a later member
+  call. Then it reads `info()` and requests a device through the owned
+  wrapper. The output does not depend on the adapter. A direct run on
+  Apple M2 with a Metal library that has the tiled extension prints
+  the golden, and the tracking file records it. Red: the borrowed form
+  does not exist before J22, so b44 fails the checker. A borrowed
+  `dispose()` that releases the adapter ends b44 with a signal on each
+  tier.

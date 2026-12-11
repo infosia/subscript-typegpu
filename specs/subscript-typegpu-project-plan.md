@@ -1242,6 +1242,16 @@ Exit:
 - a recorded red: the rejection test against the P34 API layer;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P45 — a borrowed adapter (after P44)
+
+A window host owns the adapter that the tiled path queries (request of
+2026-12-11). `api-layer.md` J22 adds `GPUAdapter.borrow`. Record:
+`specs/tracking/p45-adapter-borrow.md`.
+
+P45 exit: gate-green with b44, a direct Metal run of b44 that prints
+the golden, each other golden unchanged, the two recorded reds, and a
+phase review with no open CRITICAL or MAJOR.
+
 ### P44 — the backend type of an adapter (after P43)
 
 A downstream renderer selects a render path by backend (request of

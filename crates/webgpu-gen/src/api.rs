@@ -18,6 +18,10 @@ use crate::policy::{ApiDeviationRow, ApiSection, Policy};
 const GPU_DEVICE_CONSTRUCTOR: &str = "GPUDevice.@constructor";
 /// The deviation pattern that opens the host seam (J13).
 const BORROWED_DEVICE_PATTERN: &str = "borrowed-device";
+/// The reserved member key of the `GPUAdapter` constructor.
+const GPU_ADAPTER_CONSTRUCTOR: &str = "GPUAdapter.@constructor";
+/// The deviation pattern that permits a borrowed host adapter.
+const BORROWED_ADAPTER_PATTERN: &str = "borrowed-adapter";
 /// The synthetic API member of the typed f32 buffer write (S3).
 const GPU_QUEUE_WRITE_BUFFER_F32: &str = "GPUQueue.writeBufferF32";
 /// The synthetic API member of the typed f32 mapped read (S3).
@@ -680,7 +684,7 @@ struct InterfacePlan {
     methods: Vec<MethodPlan>,
     /// The class holds the instance handle, because it polls futures or builds a class that does.
     needs_instance: bool,
-    /// The device can borrow a host handle and cache its queue (J17).
+    /// The wrapper can borrow a host handle.
     supports_borrow: bool,
 }
 
@@ -856,7 +860,24 @@ fn build_plan(
         ordered_enum_members.insert(enum_name.clone(), members);
     }
     validate_flattened_interfaces(&policy, &ordered_flattened_members)?;
-    let host_owned_device = validate_host_owned_device_policy(&policy, &ordered_interface_members)?;
+    let borrowed_constructors = [
+        validate_borrowed_constructor_policy(
+            &policy,
+            GPU_DEVICE_CONSTRUCTOR,
+            BORROWED_DEVICE_PATTERN,
+            "device",
+            ordered_interface_members
+                .get("GPUDevice")
+                .is_some_and(|members| members.iter().any(|member| member.name == "queue")),
+        )?,
+        validate_borrowed_constructor_policy(
+            &policy,
+            GPU_ADAPTER_CONSTRUCTOR,
+            BORROWED_ADAPTER_PATTERN,
+            "adapter",
+            ordered_interface_members.contains_key("GPUAdapter"),
+        )?,
+    ];
 
     if !policy
         .interfaces
@@ -881,7 +902,7 @@ fn build_plan(
     }
     for row in &policy.deviations {
         if !(reachable.contains_key(&row.member)
-            || host_owned_device && row.member == GPU_DEVICE_CONSTRUCTOR
+            || borrowed_constructors.contains(&Some(row.member.as_str()))
             || synthetic_anchor(row).is_some())
         {
             return Err(unknown(&row.member));
@@ -900,8 +921,8 @@ fn build_plan(
             consumed: false,
         });
     }
-    if host_owned_device {
-        consume(&mut ledger, &format!("deviation:{GPU_DEVICE_CONSTRUCTOR}"));
+    for constructor in borrowed_constructors.into_iter().flatten() {
+        consume(&mut ledger, &format!("deviation:{constructor}"));
     }
     for row in policy
         .deviations
@@ -1274,36 +1295,38 @@ fn unknown(entry: &str) -> ApiPolicyError {
     }
 }
 
-/// Decides whether the API layer emits the host seam, and validates its row (J13).
+/// Validates a reserved constructor deviation for a borrowed wrapper.
 ///
-/// The seam applies when `GPUDevice.queue` is selected. It then needs the `borrowed-device`
-/// deviation row on the reserved constructor member, and that row accepts no reshape control. A
-/// row without the selected attribute is `Unknown`, and a missing row is `Unpoliced`.
-fn validate_host_owned_device_policy(
+/// The caller requires a row when it selects `GPUAdapter` or `GPUDevice.queue`.
+/// If a row exists without that requirement, return `Unknown`.
+/// If the caller requires a row and none exists, return `Unpoliced`.
+/// If the pattern differs or the row has any reshape control, return `Invalid`.
+/// Return `Ok(Some(constructor))` for a valid row or `Ok(None)` if no row applies.
+fn validate_borrowed_constructor_policy(
     policy: &ApiSection,
-    ordered_interfaces: &BTreeMap<String, Vec<IdlMember>>,
-) -> Result<bool, ApiPolicyError> {
-    let required = ordered_interfaces
-        .get("GPUDevice")
-        .is_some_and(|members| members.iter().any(|member| member.name == "queue"));
+    constructor: &'static str,
+    pattern: &str,
+    handle: &str,
+    required: bool,
+) -> Result<Option<&'static str>, ApiPolicyError> {
     let row = policy
         .deviations
         .iter()
-        .find(|row| row.member == GPU_DEVICE_CONSTRUCTOR);
+        .find(|row| row.member == constructor);
     if !required {
         if row.is_some() {
-            return Err(unknown(GPU_DEVICE_CONSTRUCTOR));
+            return Err(unknown(constructor));
         }
-        return Ok(false);
+        return Ok(None);
     }
     let row = row.ok_or_else(|| ApiPolicyError::Unpoliced {
-        construct: GPU_DEVICE_CONSTRUCTOR.to_owned(),
+        construct: constructor.to_owned(),
     })?;
-    if row.pattern != BORROWED_DEVICE_PATTERN {
+    if row.pattern != pattern {
         return Err(ApiPolicyError::Invalid {
-            entry: GPU_DEVICE_CONSTRUCTOR.to_owned(),
+            entry: constructor.to_owned(),
             message: format!(
-                "device ownership transfer requires pattern `{BORROWED_DEVICE_PATTERN}`, found `{}`",
+                "{handle} ownership transfer requires pattern `{pattern}`, found `{}`",
                 row.pattern
             ),
         });
@@ -1328,11 +1351,11 @@ fn validate_host_owned_device_policy(
         || row.required_limits_u32_unspecified.is_some()
     {
         return Err(ApiPolicyError::Invalid {
-            entry: GPU_DEVICE_CONSTRUCTOR.to_owned(),
-            message: "borrowed-device accepts only member, pattern, and reason".to_owned(),
+            entry: constructor.to_owned(),
+            message: format!("{pattern} accepts only member, pattern, and reason"),
         });
     }
-    Ok(true)
+    Ok(Some(constructor))
 }
 
 /// Checks every selected interface's IDL parent against its `[[api.interface_parents]]` row.
@@ -4214,16 +4237,23 @@ fn build_interfaces(
                 methods.push(method);
             }
         }
+        let borrowed_constructor = match interface.as_str() {
+            "GPUDevice" => Some(GPU_DEVICE_CONSTRUCTOR),
+            "GPUAdapter" => Some(GPU_ADAPTER_CONSTRUCTOR),
+            _ => None,
+        };
         plans.push(InterfacePlan {
             name: interface.clone(),
             raw_field: lower_first(&boundary),
             boundary,
             methods,
             needs_instance: false,
-            supports_borrow: interface == "GPUDevice"
-                && policy.deviations.iter().any(|row| {
-                    row.member == GPU_DEVICE_CONSTRUCTOR && row.pattern == BORROWED_DEVICE_PATTERN
-                }),
+            supports_borrow: borrowed_constructor.is_some_and(|constructor| {
+                policy
+                    .deviations
+                    .iter()
+                    .any(|row| row.member == constructor)
+            }),
         });
     }
     Ok(plans)
@@ -5803,6 +5833,7 @@ fn api_type_from_mirror(mirror: &MirrorModel, ty: &str) -> Result<String, ApiPol
 fn compute_instance_needs(interfaces: &mut [InterfacePlan], singleton: &str) {
     for interface in interfaces.iter_mut() {
         interface.needs_instance = interface.name == singleton
+            || interface.supports_borrow
             || interface.methods.iter().any(|method| {
                 matches!(
                     method,
@@ -6884,6 +6915,7 @@ fn render_interface(
     singleton: &str,
 ) -> Result<(), ApiPolicyError> {
     let class_name = interface.name.as_str();
+    let borrowed_device = interface.supports_borrow && class_name == "GPUDevice";
     out.push_str(&format!("export class {class_name} {{\n"));
     let parameter_properties = !interface.methods.iter().any(|method| {
         matches!(
@@ -6894,7 +6926,7 @@ fn render_interface(
             }
         )
     });
-    let field_visibility = if interface.supports_borrow {
+    let field_visibility = if borrowed_device {
         "private "
     } else {
         "public "
@@ -6902,7 +6934,7 @@ fn render_interface(
     let shared_instance_field = interface.needs_instance && interface.raw_field == "instance";
     if !parameter_properties {
         if interface.needs_instance {
-            if interface.supports_borrow {
+            if borrowed_device {
                 out.push_str("  private instance: SubscriptTypegpuInstance;\n");
             } else {
                 out.push_str("  instance: SubscriptTypegpuInstance;\n");
@@ -6911,11 +6943,7 @@ fn render_interface(
         if !shared_instance_field {
             out.push_str(&format!(
                 "  {}{}: SubscriptTypegpu{};\n",
-                if interface.supports_borrow {
-                    "private "
-                } else {
-                    ""
-                },
+                if borrowed_device { "private " } else { "" },
                 interface.raw_field,
                 interface.boundary
             ));
@@ -6932,7 +6960,7 @@ fn render_interface(
             ..
         } = method
         {
-            let visibility = if interface.supports_borrow && name == "queue" {
+            let visibility = if borrowed_device && name == "queue" {
                 "private "
             } else {
                 ""
@@ -6996,7 +7024,16 @@ fn render_interface(
         "  }\n\n"
     });
     if interface.supports_borrow {
-        out.push_str("  /** Borrows a host device and acquires one queue reference. */\n  static borrow(instance: SubscriptTypegpuInstance, device: SubscriptTypegpuDevice): GPUDevice {\n    const wrapper = new GPUDevice(instance, device);\n    wrapper.borrowed = true;\n    return wrapper;\n  }\n\n");
+        let field = &interface.raw_field;
+        let boundary = &interface.boundary;
+        let queue_reference = if borrowed_device {
+            " and acquires one queue reference"
+        } else {
+            ""
+        };
+        out.push_str(&format!(
+            "  /** Borrows a host {field}{queue_reference}. */\n  static borrow(instance: SubscriptTypegpuInstance, {field}: SubscriptTypegpu{boundary}): {class_name} {{\n    const wrapper = new {class_name}(instance, {field});\n    wrapper.borrowed = true;\n    return wrapper;\n  }}\n\n"
+        ));
     }
 
     let guard = MethodGuard {
@@ -7129,7 +7166,7 @@ fn render_interface(
                     );
                 };
                 render_pop(name, false);
-                if interface.supports_borrow {
+                if borrowed_device {
                     render_pop("popErrorScopeSync", true);
                 }
             }
@@ -7184,7 +7221,7 @@ fn render_interface(
     ) {
         guard.emit_tiled(out, "dispose", "return;");
     }
-    if interface.supports_borrow {
+    if borrowed_device {
         out.push_str("    this.queueValue.dispose();\n");
     }
     out.push_str(if interface.supports_borrow {
@@ -7584,7 +7621,7 @@ fn render_operation_method(
 "#,
         );
     }
-    if interface.supports_borrow && name == "destroy" {
+    if interface.supports_borrow && interface.name == "GPUDevice" && name == "destroy" {
         out.push_str("    if (this.borrowed) {\n      recordUsageError(\"GPUDevice.destroy: GPUDevice is borrowed\");\n      return;\n    }\n");
     }
     let nullable_descriptors = params
