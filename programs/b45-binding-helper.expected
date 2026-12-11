@@ -1,0 +1,3 @@
+host:words=42
+host:samples=10
+binding helpers: PASS

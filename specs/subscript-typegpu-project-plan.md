@@ -1242,6 +1242,17 @@ Exit:
 - a recorded red: the rejection test against the P34 API layer;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P46 — a binding as a helper argument (after P45)
+
+A downstream renderer shares one light loop between a portable pass
+and a tiled pass (request of 2026-12-11). `kernel.md` K37 admits a
+`Storage<T>` or `Uniform<T>` helper parameter and specializes the
+helper for each binding. Record: `specs/tracking/p46-binding-helper.md`.
+
+P46 exit: gate-green with b45 and the K37 reject fixtures, each other
+golden unchanged, a recorded red, `tools/live.sh` green with x41 on
+Metal, and a phase review with no open CRITICAL or MAJOR.
+
 ### P45 — a borrowed adapter (after P44)
 
 A window host owns the adapter that the tiled path queries (request of

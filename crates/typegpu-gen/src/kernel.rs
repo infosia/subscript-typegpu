@@ -336,13 +336,7 @@ fn receiver_class<'a>(
     })
 }
 
-/// Uses source type names for vector, matrix, and schema arguments (K33).
-fn helper_name(symbol: &Symbol) -> String {
-    let source = symbol.source_name();
-    let mut name = source
-        .replace("::", "_")
-        .replace(['<', ','], "_")
-        .replace(['>', ' '], "");
+fn local_function_identity(symbol: &Symbol) -> Option<String> {
     fn identity(text: &str, kind: &str) -> Option<String> {
         let marker = format!("[[identity:{kind}:");
         let encoded = text.split(&marker).nth(1)?.split_once("]]")?.0;
@@ -359,7 +353,17 @@ fn helper_name(symbol: &Symbol) -> String {
     }
     let instance = identity(symbol.full_text(), "instance");
     let origin = instance.as_deref().unwrap_or(symbol.full_text());
-    if let Some(path) = identity(origin, "local") {
+    identity(origin, "local")
+}
+
+/// Uses source type names for vector, matrix, and schema arguments (K33).
+fn helper_name(symbol: &Symbol) -> String {
+    let source = symbol.source_name();
+    let mut name = source
+        .replace("::", "_")
+        .replace(['<', ','], "_")
+        .replace(['>', ' '], "");
+    if let Some(path) = local_function_identity(symbol) {
         if let Some((path, _)) = path.rsplit_once('#') {
             let suffix = source
                 .find('<')
@@ -628,6 +632,14 @@ fn validate_call_defaults(module: &Module, expr: &Expr) -> Result<(), Diagnostic
         let Some(default) = &param.default else {
             continue;
         };
+        if binding_parameter_kind(module, &param.ty).is_some() {
+            return Err(invalid_default(
+                module,
+                function,
+                param,
+                "is on a binding parameter",
+            ));
+        }
         let mut reached = BTreeSet::new();
         visit_call_expressions(
             module,
@@ -654,7 +666,7 @@ fn validate_call_defaults(module: &Module, expr: &Expr) -> Result<(), Diagnostic
         let globals = globals_for_symbols(module, &reached)
             .map_err(|_| invalid_default(module, function, param, "uses an unsupported global"))?;
         let names = ModuleNames::default();
-        Emitter::helper(module, function, &globals, &names)
+        Emitter::helper(module, function, &globals, &names, &[])
             .snippet(default)
             .map_err(|_| {
                 invalid_default(
@@ -2215,6 +2227,112 @@ struct BindingRef {
     item_ty: Type,
 }
 
+fn binding_parameter_kind(module: &Module, ty: &Type) -> Option<BindingKind> {
+    let class = library_class(module, ty)?;
+    match class.name.split_once('<')?.0 {
+        "Storage" => Some(BindingKind::Storage),
+        "Uniform" => Some(BindingKind::Uniform),
+        "MutStorage" => Some(BindingKind::MutStorage),
+        _ => None,
+    }
+}
+
+/// Bindings in scope as layout fields in an entry or parameters in a helper.
+#[derive(Default)]
+struct BindingScope {
+    layouts: BTreeMap<String, (usize, Type)>,
+    fields: BTreeMap<(usize, String), BindingRef>,
+    parameters: BTreeMap<String, (Type, BindingRef)>,
+}
+
+impl BindingScope {
+    fn entry(layouts: &[crate::pipeline::Layout], kernel: &Function, names: &ModuleNames) -> Self {
+        let mut scope = Self::default();
+        for (group, layout) in layouts.iter().enumerate() {
+            if let Some(param) = kernel.params.get(group) {
+                scope
+                    .layouts
+                    .insert(param.name.clone(), (group, param.ty.clone()));
+            }
+            for binding in &layout.bindings {
+                scope.fields.insert(
+                    (group, binding.name.clone()),
+                    BindingRef {
+                        name: names.binding_name(layout.group, binding),
+                        kind: binding.kind,
+                        item_ty: binding.item_ty.clone(),
+                    },
+                );
+            }
+        }
+        scope
+    }
+
+    fn helper(module: &Module, helper: &Function, bindings: &[BindingRef]) -> Self {
+        let parameters = helper
+            .params
+            .iter()
+            .filter(|param| binding_parameter_kind(module, &param.ty).is_some())
+            .zip(bindings)
+            .map(|(param, binding)| (param.name.clone(), (param.ty.clone(), binding.clone())))
+            .collect();
+        Self {
+            parameters,
+            ..Self::default()
+        }
+    }
+
+    fn resolve(&self, expr: &Expr) -> Option<&BindingRef> {
+        match &expr.kind {
+            ExprKind::Local(name, ty, _) => self
+                .parameters
+                .get(name)
+                .filter(|(parameter_ty, _)| parameter_ty == ty)
+                .map(|(_, binding)| binding),
+            ExprKind::Field { obj, name } => {
+                let ExprKind::Local(param, ..) = &obj.kind else {
+                    return None;
+                };
+                let (group, ty) = self.layouts.get(param)?;
+                if obj.ty != *ty {
+                    return None;
+                }
+                self.fields.get(&(*group, name.clone()))
+            }
+            _ => None,
+        }
+    }
+
+    fn call_bindings<'a>(
+        &self,
+        module: &Module,
+        helper: &Function,
+        args: &'a [Expr],
+    ) -> Result<Vec<(&'a Expr, BindingRef)>, Diagnostic> {
+        let mut bindings = Vec::new();
+        for (param, arg) in helper.params.iter().zip(args) {
+            let Some(kind) = binding_parameter_kind(module, &param.ty) else {
+                continue;
+            };
+            let binding = self
+                .resolve(arg)
+                .filter(|binding| binding.kind == kind && arg.ty == param.ty);
+            let Some(binding) = binding else {
+                return Err(diagnostic(
+                    "K37",
+                    format!(
+                        "argument for binding parameter `{}` of `{}` must name an entry layout field or helper binding parameter",
+                        param.name, helper.name
+                    ),
+                    arg.pos.clone(),
+                ));
+            };
+            bindings.push((arg, binding.clone()));
+        }
+        Ok(bindings)
+    }
+}
+
 /// Collects the local names that the statements declare, in declaration order.
 ///
 /// A block-scoped local and a `for` variable both count, because WGSL and subscript scope them
@@ -2316,6 +2434,8 @@ struct ModuleNames<'a> {
     raw_declarations: Option<&'a crate::shell::Declarations>,
     /// Each reached function's name before WGSL identifier mapping.
     functions: BTreeMap<Symbol, String>,
+    /// The bindings in parameter order for each emitted helper name.
+    specializations: HelperSpecializations,
 }
 
 impl ModuleNames<'_> {
@@ -2332,6 +2452,19 @@ impl ModuleNames<'_> {
             .get(symbol)
             .cloned()
             .unwrap_or_else(|| helper_name(symbol))
+    }
+
+    fn specialized_name<'b>(
+        &self,
+        symbol: &Symbol,
+        bindings: impl Iterator<Item = &'b BindingRef>,
+    ) -> String {
+        let mut name = mapping::ident(&self.function_name(symbol));
+        for binding in bindings {
+            name.push('_');
+            name.push_str(&binding.name);
+        }
+        name
     }
 }
 
@@ -2395,16 +2528,13 @@ fn alias_collision(name: &str, key: &str, other: &Pos) -> Diagnostic {
 struct Emitter<'a> {
     names: &'a ModuleNames<'a>,
     module: &'a Module,
-    /// Each layout parameter name and its group index, so a field access on one is a binding.
-    layout_params: BTreeMap<String, usize>,
     /// The layout class names, which a kernel local must never take (PI6).
     layout_symbols: BTreeSet<Symbol>,
     /// The invocation parameter name, whose field reads are builtins (PI4, RN3).
     invocation_param: String,
     /// The entry point kind, which decides the legal builtins and the legal texture methods.
     invocation_kind: InvocationKind,
-    /// Every binding, by group and field name.
-    bindings: BTreeMap<(usize, String), BindingRef>,
+    bindings: BindingScope,
     /// Every module-level declaration the call graph reads, by name.
     globals: BTreeMap<Symbol, KernelGlobal>,
     /// The emitted name of each parameter and local (K14).
@@ -2458,31 +2588,11 @@ impl<'a> Emitter<'a> {
         globals: &[KernelGlobal],
         module_names: &'a ModuleNames<'a>,
     ) -> Self {
-        // Pipeline discovery validates the concrete parameter types.
-
-        let mut layout_params = BTreeMap::new();
-        let mut bindings = BTreeMap::new();
-        for (group, layout) in layouts.iter().enumerate() {
-            if let Some(param) = kernel.params.get(group) {
-                layout_params.insert(param.name.clone(), group);
-            }
-            for binding in &layout.bindings {
-                bindings.insert(
-                    (group, binding.name.clone()),
-                    BindingRef {
-                        name: module_names.binding_name(layout.group, binding),
-                        kind: binding.kind,
-                        item_ty: binding.item_ty.clone(),
-                    },
-                );
-            }
-        }
         let local_names = local_names(kernel, &module_names.reserved);
 
         Self {
             names: module_names,
             module,
-            layout_params,
             layout_symbols: layouts.iter().map(|layout| layout.symbol.clone()).collect(),
             invocation_param: kernel
                 .params
@@ -2490,7 +2600,7 @@ impl<'a> Emitter<'a> {
                 .map(|param| param.name.clone())
                 .unwrap_or_default(),
             invocation_kind,
-            bindings,
+            bindings: BindingScope::entry(layouts, kernel, module_names),
             globals: globals
                 .iter()
                 .map(|global| (global.symbol.clone(), global.clone()))
@@ -2513,13 +2623,13 @@ impl<'a> Emitter<'a> {
 
     /// Builds the emitter of one helper body.
     ///
-    /// A helper takes no layout class and no invocation, so it reaches no binding and no builtin
-    /// (K2). It reads the module declarations like an entry point.
+    /// A helper reads the module declarations and the bindings supplied by its caller.
     fn helper(
         module: &'a Module,
         helper: &Function,
         globals: &[KernelGlobal],
         module_names: &'a ModuleNames<'a>,
+        bindings: &[BindingRef],
     ) -> Self {
         let mut reserved = module_names.reserved.clone();
         let receiver_name = receiver_class(module, helper).map(|_| {
@@ -2532,11 +2642,10 @@ impl<'a> Emitter<'a> {
         Self {
             names: module_names,
             module,
-            layout_params: BTreeMap::new(),
             layout_symbols: BTreeSet::new(),
             invocation_param: String::new(),
             invocation_kind: InvocationKind::None,
-            bindings: BTreeMap::new(),
+            bindings: BindingScope::helper(module, helper, bindings),
             globals: globals
                 .iter()
                 .map(|global| (global.symbol.clone(), global.clone()))
@@ -2573,6 +2682,9 @@ impl<'a> Emitter<'a> {
         let mut copies = String::new();
         let mut inputs = BTreeSet::new();
         for param in parameters {
+            if self.bindings.parameters.contains_key(&param.name) {
+                continue;
+            }
             let local = self.local_name(&param.name);
             let ty = wgsl_type(self.module, &param.ty, &param.pos)?;
             let name = if self.written_parameters.contains(&param.name) {
@@ -2606,7 +2718,7 @@ impl<'a> Emitter<'a> {
     fn emit_helper(
         &mut self,
         helper: &Function,
-        symbol: &Symbol,
+        name: &str,
         out: &mut String,
     ) -> Result<(), Diagnostic> {
         let result = if helper.ret == Type::Void {
@@ -2618,11 +2730,7 @@ impl<'a> Emitter<'a> {
         if let Some(receiver) = self.receiver_parameter(helper) {
             params.insert(0, receiver);
         }
-        out.push_str(&format!(
-            "fn {}({}){result} {{\n",
-            mapping::ident(&self.names.function_name(symbol)),
-            params.join(", ")
-        ));
+        out.push_str(&format!("fn {name}({}){result} {{\n", params.join(", ")));
         out.push_str(&body);
         out.push_str("}\n\n");
         Ok(())
@@ -2646,18 +2754,9 @@ impl<'a> Emitter<'a> {
             .unwrap_or_else(|| mapping::ident(name))
     }
 
-    /// Returns the binding that `expr` names, when `expr` is a field access on a layout parameter.
-    ///
-    /// `res.particles` gives the binding. Any other expression gives `None` (PI6).
+    /// Returns the binding that a layout field or binding parameter names.
     fn binding_ref(&self, expr: &Expr) -> Option<BindingRef> {
-        let ExprKind::Field { obj, name } = &expr.kind else {
-            return None;
-        };
-        let ExprKind::Local(param, _, _) = &obj.kind else {
-            return None;
-        };
-        let group = *self.layout_params.get(param)?;
-        self.bindings.get(&(group, name.clone())).cloned()
+        self.bindings.resolve(expr).cloned()
     }
 
     /// Returns the binding at the root of a place expression.
@@ -2898,8 +2997,14 @@ impl<'a> Emitter<'a> {
         args.iter().map(|arg| self.snippet(arg)).collect()
     }
 
-    fn arguments(&mut self, args: &[Expr]) -> Result<(Vec<String>, Evaluation), Diagnostic> {
-        let mut parts = self.snippets(args)?;
+    fn arguments<'b>(
+        &mut self,
+        args: impl IntoIterator<Item = &'b Expr>,
+    ) -> Result<(Vec<String>, Evaluation), Diagnostic> {
+        let mut parts = args
+            .into_iter()
+            .map(|arg| self.snippet(arg))
+            .collect::<Result<Vec<_>, _>>()?;
         let eval = self.order(&mut parts, OperandOrder::Source, Effect::Pure);
         Ok((parts.into_iter().map(|arg| arg.text).collect(), eval))
     }
@@ -3030,6 +3135,7 @@ impl<'a> Emitter<'a> {
     fn direct_effect(&self, expr: &Expr) -> Result<Effect, Diagnostic> {
         Ok(match &expr.kind {
             ExprKind::Assign { .. } => Effect::Write,
+            ExprKind::Local(..) if self.bindings.resolve(expr).is_some() => Effect::Read,
             ExprKind::Local(name, ..) => self
                 .local_effects
                 .iter()
@@ -3169,7 +3275,11 @@ impl<'a> Emitter<'a> {
                 })?;
                 Ok(Snippet::atom(name.clone()))
             }
-            ExprKind::Local(name, _, _) => Ok(Snippet::atom(self.local_name(name))),
+            ExprKind::Local(name, _, _) => Ok(Snippet::atom(
+                self.bindings
+                    .resolve(expr)
+                    .map_or_else(|| self.local_name(name), |binding| binding.name.clone()),
+            )),
             ExprKind::Global(symbol, _) => {
                 let Some(global) = self.globals.get(symbol) else {
                     return Err(generator_diagnostic(
@@ -3582,15 +3692,27 @@ impl<'a> Emitter<'a> {
                         expr.pos.clone(),
                     ));
                 }
-                let is_library = function(self.module, name).is_some_and(|function| {
+                let helper = function(self.module, name);
+                let is_library = helper.is_some_and(|function| {
                     registered_library(self.module, &function.pos.file) == Some("typegpu-types.ts")
                 });
                 let mapped = is_library.then(|| mapping::free_function(&base)).flatten();
+                let bindings = if let Some((helper, _)) = declared_call(self.module, expr) {
+                    self.bindings.call_bindings(self.module, helper, args)?
+                } else {
+                    Vec::new()
+                };
                 let called = match mapped {
                     Some(mapped) => mapped.to_owned(),
-                    None => mapping::ident(&self.names.function_name(name)),
+                    None => self
+                        .names
+                        .specialized_name(name, bindings.iter().map(|(_, binding)| binding)),
                 };
-                let (args, eval) = self.arguments(args)?;
+                let (args, eval) = self.arguments(args.iter().filter(|&arg| {
+                    !bindings
+                        .iter()
+                        .any(|(binding_arg, _)| std::ptr::eq(arg, *binding_arg))
+                }))?;
                 Ok(Snippet {
                     text: format!("{called}({})", args.join(", ")),
                     precedence: 10,
@@ -5752,13 +5874,17 @@ fn validate_unique_sources(
     let declarations = globals
         .iter()
         .map(|global| (&global.name, &global.symbol, &global.pos));
-    let helpers = names.functions.iter().map(|(symbol, name)| {
-        (
-            name,
-            symbol,
-            function(module, symbol).map_or(pos, |helper| &helper.pos),
-        )
-    });
+    let helpers = names
+        .functions
+        .iter()
+        .filter(|(symbol, _)| !names.specializations.contains_key(*symbol))
+        .map(|(symbol, name)| {
+            (
+                name,
+                symbol,
+                function(module, symbol).map_or(pos, |helper| &helper.pos),
+            )
+        });
     let collision = |name: &str| {
         diagnostic(
             "K14",
@@ -5963,6 +6089,7 @@ fn builtin_parameter(name: &str) -> &'static str {
 /// gains a `_` and shadows nothing. The builtin parameter names join the set, because an entry
 /// point declares them beside the module declarations.
 fn module_scope_names<'a>(
+    module: &Module,
     functions: BTreeMap<Symbol, String>,
     structs: &[&Schema],
     layouts: &[crate::pipeline::Layout],
@@ -5984,7 +6111,15 @@ fn module_scope_names<'a>(
             .map(|binding| mapping::ident(&binding.name)),
     );
     names.extend(globals.iter().map(|global| mapping::ident(&global.name)));
-    names.extend(functions.values().map(|name| mapping::ident(name)));
+    names.extend(functions.iter().filter_map(|(symbol, name)| {
+        let specialized = function(module, symbol).is_some_and(|helper| {
+            helper
+                .params
+                .iter()
+                .any(|param| binding_parameter_kind(module, &param.ty).is_some())
+        });
+        (!specialized).then(|| mapping::ident(name))
+    }));
     names.extend(
         raw_declarations
             .into_iter()
@@ -6021,7 +6156,263 @@ fn module_scope_names<'a>(
         raw_declarations,
         reserved: names,
         functions,
+        specializations: BTreeMap::new(),
     }
+}
+
+fn validate_helper_signature(
+    module: &Module,
+    helper: &Function,
+    symbol: &Symbol,
+    layouts: &[crate::pipeline::Layout],
+) -> Result<(), Diagnostic> {
+    if helper.is_async || helper.is_generator {
+        return Err(diagnostic(
+            "K2",
+            format!("helper `{}` is async or a generator", symbol.source_name()),
+            helper.pos.clone(),
+        ));
+    }
+    for param in &helper.params {
+        if let Some(kind) = binding_parameter_kind(module, &param.ty) {
+            if kind == BindingKind::MutStorage {
+                return Err(diagnostic(
+                    "K37",
+                    format!(
+                        "binding parameter `{}` of `{}` cannot have type MutStorage",
+                        param.name, helper.name
+                    ),
+                    param.pos.clone(),
+                ));
+            }
+            if receiver_class(module, helper).is_some()
+                || symbol.full_text().starts_with("[[identity:class:")
+                || local_function_identity(symbol).is_some()
+            {
+                return Err(diagnostic(
+                    "K37",
+                    format!(
+                        "binding parameter `{}` of `{}` requires a module-level helper function",
+                        param.name, helper.name
+                    ),
+                    param.pos.clone(),
+                ));
+            }
+            continue;
+        }
+        let takes_layout = crate::pipeline::class_symbol(module, &param.ty)
+            .is_some_and(|symbol| layouts.iter().any(|layout| layout.symbol == *symbol));
+        if takes_layout
+            || matches!(
+                class_name(module, &param.ty),
+                Some("ComputeInvocation" | "VertexInvocation" | "FragmentInvocation")
+            )
+        {
+            return Err(diagnostic(
+                "K2",
+                format!(
+                    "helper `{}` takes a layout class or invocation class",
+                    symbol.source_name()
+                ),
+                param.pos.clone(),
+            ));
+        }
+        wgsl_type(module, &param.ty, &param.pos)?;
+    }
+    Ok(())
+}
+
+type HelperSpecializations = BTreeMap<Symbol, BTreeMap<String, Vec<BindingRef>>>;
+
+fn prepare_helpers<'a>(
+    module: &'a Module,
+    dependencies: &'a [Symbol],
+    layouts: &[crate::pipeline::Layout],
+    shells: &crate::shell::ShellProgram,
+    pos: &Pos,
+) -> Result<Vec<(&'a Symbol, &'a Function)>, Diagnostic> {
+    let mut helpers = Vec::new();
+    for symbol in dependencies {
+        if crate::shell::function_is_shell(shells, symbol) {
+            continue;
+        }
+        let helper = function(module, symbol).ok_or_else(|| {
+            generator_diagnostic(
+                format!(
+                    "helper `{}` disappeared from typed HIR",
+                    symbol.source_name()
+                ),
+                pos.clone(),
+            )
+        })?;
+        validate_statement_subset(&helper.body)?;
+        validate_helper_signature(module, helper, symbol, layouts)?;
+        helpers.push((symbol, helper));
+    }
+    Ok(helpers)
+}
+
+/// Records the binding arguments at calls and checks each use of a binding parameter.
+fn collect_binding_calls(
+    module: &Module,
+    caller: &Function,
+    scope: &BindingScope,
+    names: &ModuleNames,
+    calls: &mut HelperSpecializations,
+) -> Result<(), Diagnostic> {
+    let mut allowed = BTreeSet::new();
+    for stmt in &caller.body {
+        visit_call_expressions(module, HirChild::Stmt(stmt), &mut Vec::new(), &mut |expr| {
+            match &expr.kind {
+                ExprKind::Call {
+                    callee: Callee::Func(symbol),
+                    args,
+                    ..
+                } => {
+                    if let Some((helper, _)) = declared_call(module, expr) {
+                        let bindings = scope.call_bindings(module, helper, args)?;
+                        if !bindings.is_empty() {
+                            let name = names.specialized_name(
+                                symbol,
+                                bindings.iter().map(|(_, binding)| binding),
+                            );
+                            let instances = calls.entry(symbol.clone()).or_default();
+                            if let Some(prior) = instances.get(&name) {
+                                if prior
+                                    .iter()
+                                    .map(|binding| &binding.name)
+                                    .ne(bindings.iter().map(|(_, binding)| &binding.name))
+                                {
+                                    return Err(diagnostic(
+                                        "K14",
+                                        format!("specialized helper `{name}` collides with another WGSL declaration"),
+                                        expr.pos.clone(),
+                                    ));
+                                }
+                            } else {
+                                instances.insert(
+                                    name,
+                                    bindings
+                                        .iter()
+                                        .map(|(_, binding)| binding.clone())
+                                        .collect(),
+                                );
+                            }
+                            allowed.extend(
+                                bindings.into_iter().map(|(arg, _)| std::ptr::from_ref(arg)),
+                            );
+                        }
+                    }
+                }
+                ExprKind::Call {
+                    callee: Callee::Method { recv, name },
+                    args,
+                    ..
+                } => {
+                    if matches!(
+                        (
+                            scope.resolve(recv).map(|binding| binding.kind),
+                            name.source_name().as_str(),
+                            args.as_slice()
+                        ),
+                        (Some(BindingKind::Uniform), "$", [])
+                            | (Some(BindingKind::Storage), "length", [])
+                            | (Some(BindingKind::Storage), "get", [_])
+                    ) {
+                        allowed.insert(std::ptr::from_ref(recv.as_ref()));
+                    }
+                }
+                ExprKind::Index { obj, .. }
+                    if scope
+                        .resolve(obj)
+                        .is_some_and(|binding| binding.kind == BindingKind::Storage) =>
+                {
+                    allowed.insert(std::ptr::from_ref(obj.as_ref()));
+                }
+                ExprKind::Local(name, ..)
+                    if scope.resolve(expr).is_some()
+                        && !allowed.contains(&std::ptr::from_ref(expr)) =>
+                {
+                    return Err(diagnostic(
+                        "K37",
+                        format!("binding parameter `{name}` of `{}` must be read through its binding wrapper or passed to a helper", caller.name),
+                        expr.pos.clone(),
+                    ));
+                }
+                _ => {}
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+/// Resolves each helper instance before the emitter selects names for parameters and locals.
+fn specialize_helpers(
+    module: &Module,
+    kernels: &[&Function],
+    helpers: &[(&Symbol, &Function)],
+    layouts: &[crate::pipeline::Layout],
+    names: &mut ModuleNames,
+) -> Result<(), Diagnostic> {
+    if !helpers.iter().any(|(_, helper)| {
+        helper
+            .params
+            .iter()
+            .any(|param| binding_parameter_kind(module, &param.ty).is_some())
+    }) {
+        return Ok(());
+    }
+    let mut calls = HelperSpecializations::new();
+    for kernel in kernels {
+        let scope = BindingScope::entry(layouts, kernel, names);
+        collect_binding_calls(module, kernel, &scope, names, &mut calls)?;
+    }
+    for &(symbol, helper) in helpers.iter().rev() {
+        if let Some(instances) = calls.remove(symbol) {
+            for (name, bindings) in &instances {
+                if !names.reserved.insert(name.clone()) {
+                    return Err(diagnostic(
+                        "K14",
+                        format!(
+                            "specialized helper `{name}` collides with another WGSL declaration"
+                        ),
+                        helper.pos.clone(),
+                    ));
+                }
+                let scope = BindingScope::helper(module, helper, bindings);
+                collect_binding_calls(module, helper, &scope, names, &mut calls)?;
+            }
+            names.specializations.insert(symbol.clone(), instances);
+        } else {
+            collect_binding_calls(module, helper, &BindingScope::default(), names, &mut calls)?;
+        }
+    }
+    Ok(())
+}
+
+fn emit_helpers(
+    module: &Module,
+    helpers: &[(&Symbol, &Function)],
+    globals: &[KernelGlobal],
+    names: &ModuleNames,
+) -> Result<String, Diagnostic> {
+    let mut out = String::new();
+    for &(symbol, helper) in helpers {
+        if let Some(instances) = names.specializations.get(symbol) {
+            for (name, bindings) in instances {
+                Emitter::helper(module, helper, globals, names, bindings)
+                    .emit_helper(helper, name, &mut out)?;
+            }
+        } else {
+            Emitter::helper(module, helper, globals, names, &[]).emit_helper(
+                helper,
+                &mapping::ident(&names.function_name(symbol)),
+                &mut out,
+            )?;
+        }
+    }
+    Ok(out)
 }
 
 /// Returns the one-based line number that the next appended character starts on.
@@ -6143,17 +6534,13 @@ pub(crate) fn emit(
     let kernel = function(module, &pipeline.entry)
         .ok_or_else(|| generator_diagnostic("kernel disappeared from HIR", pipeline.pos.clone()))?;
     let dependencies = dependencies(module, kernel, shells)?;
-    let helpers = dependencies
-        .iter()
-        .filter(|name| !crate::shell::function_is_shell(shells, name))
-        .cloned()
-        .collect::<Vec<_>>();
     let reached_shells = dependencies
         .iter()
         .filter_map(|name| crate::shell::shell_for_function(shells, name))
         .collect::<Vec<_>>();
     let globals = kernel_globals(module, kernel, shells)?;
-    let module_names = module_scope_names(
+    let mut module_names = module_scope_names(
+        module,
         module_function_names(
             module,
             &dependencies,
@@ -6184,6 +6571,21 @@ pub(crate) fn emit(
             ));
         }
     }
+    let helpers = prepare_helpers(
+        module,
+        &dependencies,
+        &pipeline.layouts,
+        shells,
+        &pipeline.pos,
+    )?;
+    specialize_helpers(
+        module,
+        &[kernel],
+        &helpers,
+        &pipeline.layouts,
+        &mut module_names,
+    )?;
+    let helper_text = emit_helpers(module, &helpers, &globals, &module_names)?;
     let mut emitter = Emitter::entry(
         module,
         &pipeline.layouts,
@@ -6193,45 +6595,6 @@ pub(crate) fn emit(
         &globals,
         &module_names,
     );
-    let mut helper_text = String::new();
-    for name in &helpers {
-        let helper = function(module, name).ok_or_else(|| {
-            generator_diagnostic(
-                format!("helper `{}` disappeared from typed HIR", name.source_name()),
-                pipeline.pos.clone(),
-            )
-        })?;
-        if helper.is_async || helper.is_generator {
-            return Err(diagnostic(
-                "K2",
-                format!("helper `{}` is async or a generator", name.source_name()),
-                helper.pos.clone(),
-            ));
-        }
-        validate_statement_subset(&helper.body)?;
-        for param in &helper.params {
-            let takes_layout =
-                crate::pipeline::class_symbol(module, &param.ty).is_some_and(|symbol| {
-                    pipeline
-                        .layouts
-                        .iter()
-                        .any(|layout| layout.symbol == *symbol)
-                });
-            if takes_layout || class_name(module, &param.ty) == Some("ComputeInvocation") {
-                return Err(diagnostic(
-                    "K2",
-                    format!(
-                        "helper `{}` takes a layout class or ComputeInvocation",
-                        name.source_name()
-                    ),
-                    param.pos.clone(),
-                ));
-            }
-            let _ = wgsl_type(module, &param.ty, &param.pos)?;
-        }
-        let mut helper_emitter = Emitter::helper(module, helper, &globals, &module_names);
-        helper_emitter.emit_helper(helper, name, &mut helper_text)?;
-    }
     // The body is emitted before the module text, because the walk records which builtins the
     // entry point declares and which locals took a mangled name (K14).
     let mut entry_body = String::new();
@@ -6526,81 +6889,6 @@ fn render_interface_structs(
     Ok(out)
 }
 
-/// Emits the helpers that both render entry points reach, once each, in dependency order (RN9).
-///
-/// The vertex graph comes first, then the fragment graph, so a helper both entry points call
-/// keeps the vertex position.
-///
-/// # Errors
-///
-/// Returns a K2 diagnostic for a helper that is `async` or a generator, and for one that takes a
-/// layout class or an invocation class. A body gives the emitter's own diagnostics.
-fn render_helpers(
-    module: &Module,
-    pipeline: &RenderPipeline,
-    kernels: [&Function; 2],
-    globals: &[KernelGlobal],
-    module_names: &ModuleNames,
-    shells: &crate::shell::ShellProgram,
-) -> Result<String, Diagnostic> {
-    let mut names = Vec::new();
-    let mut seen = BTreeSet::new();
-    for kernel in kernels {
-        for name in dependencies(module, kernel, shells)? {
-            if crate::shell::function_is_shell(shells, &name) {
-                continue;
-            }
-            if seen.insert(name.clone()) {
-                names.push(name);
-            }
-        }
-    }
-    let mut out = String::new();
-    for name in names {
-        let helper = function(module, &name).ok_or_else(|| {
-            generator_diagnostic(
-                format!("helper `{}` disappeared from typed HIR", name.source_name()),
-                pipeline.pos.clone(),
-            )
-        })?;
-        if helper.is_async || helper.is_generator {
-            return Err(diagnostic(
-                "K2",
-                format!("helper `{}` is async or a generator", name.source_name()),
-                helper.pos.clone(),
-            ));
-        }
-        for param in &helper.params {
-            let takes_layout =
-                crate::pipeline::class_symbol(module, &param.ty).is_some_and(|symbol| {
-                    pipeline
-                        .layouts
-                        .iter()
-                        .any(|layout| layout.symbol == *symbol)
-                });
-            if takes_layout
-                || matches!(
-                    class_name(module, &param.ty),
-                    Some("VertexInvocation" | "FragmentInvocation")
-                )
-            {
-                return Err(diagnostic(
-                    "K2",
-                    format!(
-                        "helper `{}` takes a layout class or invocation class",
-                        name.source_name()
-                    ),
-                    param.pos.clone(),
-                ));
-            }
-            let _ = wgsl_type(module, &param.ty, &param.pos)?;
-        }
-        let mut emitter = Emitter::helper(module, helper, globals, module_names);
-        emitter.emit_helper(helper, &name, &mut out)?;
-    }
-    Ok(out)
-}
-
 /// Emits the complete WGSL module of one render pipeline, with both entry points (RN9).
 ///
 /// `structs` determines the schema contribution to `enable f16;` and lists the schemas in
@@ -6635,7 +6923,8 @@ pub(crate) fn emit_render(
         }
     }
     let interface_names = pipeline.interface_classes().collect::<Vec<_>>();
-    let module_names = module_scope_names(
+    let mut module_names = module_scope_names(
+        module,
         module_function_names(
             module,
             &helper_names,
@@ -6650,6 +6939,20 @@ pub(crate) fn emit_render(
         &interface_names,
         shells.declarations.as_ref(),
     );
+    let helpers = prepare_helpers(
+        module,
+        &helper_names,
+        &pipeline.layouts,
+        shells,
+        &pipeline.pos,
+    )?;
+    specialize_helpers(
+        module,
+        &[vertex, fragment],
+        &helpers,
+        &pipeline.layouts,
+        &mut module_names,
+    )?;
     let layout_count = pipeline.layouts.len();
     let vertex_value_count = pipeline.vertex_buffers.len();
     let mut vertex_emitter = Emitter::entry(
@@ -6762,14 +7065,7 @@ pub(crate) fn emit_render(
         out.push('\n');
     }
     out.push_str(&emit_kernel_globals(module, &globals)?);
-    out.push_str(&render_helpers(
-        module,
-        pipeline,
-        [vertex, fragment],
-        &globals,
-        &module_names,
-        shells,
-    )?);
+    out.push_str(&emit_helpers(module, &helpers, &globals, &module_names)?);
     validate_unique_sources(
         module,
         &module_names,

@@ -17,7 +17,8 @@ K11 Rev 1, K32, K33), 2026-10-30. Rev 21 (P17 review: K18 Rev 1,
 K11 Rev 1 one argument and the domain, K33 `self_`), 2026-10-30. Rev 22 (K1 Rev 1 fewer
 parameters), 2026-11-09. Rev 23 (K14 Rev 10 the struct closure,
 K34, K35), 2026-11-28. Rev 24 (K8 Rev 1 written parameters),
-2026-11-28. Rev 25 (K36 matrix columns), 2026-11-28. Plan §3 D2, D3, D7, D9 and §4
+2026-11-28. Rev 25 (K36 matrix columns), 2026-11-28. Rev 26 (K37 binding
+parameters), 2026-12-11. Plan §3 D2, D3, D7, D9 and §4
 govern this block. The pipeline declaration, the layout classes,
 and the binding wrappers are `pipeline.md` (PI-rules). Schemas are
 `schema.md`.
@@ -611,6 +612,61 @@ and the binding wrappers are `pipeline.md` (PI-rules). Schemas are
   `n.c0.x = 9.0;` and `m.c0.x + n.c1.y` emitted `n.c0.x = 9.0f;`
   and `m.c0.x + n.c1.y`, the generator exited 0, and `naga` gave
   `invalid field accessor`.
+
+- **K37 — A binding as a helper argument.** Rev 0, 2026-12-11.
+  Source: a request of 2026-12-11 from a downstream renderer. Its
+  portable pass and its tiled pass have different layout classes and
+  must compute the same pixels from one light loop. K5 rejects a
+  `Storage<T>` helper parameter as a reference class, and K2 rejects
+  a layout class parameter (measured by the requester at `ee0a467`).
+  1. A parameter of a module-level helper function can have the type
+     `Storage<T>` or `Uniform<T>` (PI5). This rule calls it a binding
+     parameter. A generic helper (K33) can have a binding parameter.
+     K2 and K5 keep every other reference class, layout class, and
+     invocation class out of a helper.
+  2. The argument of a binding parameter is `res.<field>`, where
+     `res` is the layout parameter of the entry and the field has the
+     type of the parameter. In a helper, the argument can also be a
+     binding parameter of that helper. Any other argument is a K37
+     diagnostic that names the helper and the parameter.
+  3. The body uses a binding parameter only in the PI6 forms: an
+     index read, `length()`, the read accessor `$`, and a K37
+     argument. Any other use is a K37 diagnostic, for example a local
+     initializer, a return, or a comparison.
+  4. The emitter specializes the helper for each set of bindings that
+     the calls of one module pass. The specialized WGSL function has
+     no parameter for a binding parameter. Its body reads the module
+     variable of the binding, with the PI6 Rev 1 name.
+  5. The WGSL name of a specialized helper is the K33 name, then
+     `_<binding>` for each binding parameter in parameter order.
+     `<binding>` is the WGSL name of the module variable. A module
+     emits one function for each name. A name equal to another
+     declaration, or one name for two binding sets, is a K14
+     diagnostic that names the specialized helper.
+  6. A `MutStorage<T>` helper parameter is a K37 diagnostic, so a
+     helper never writes through a binding. A method of a
+     `@ValueType` class and a local function with a binding parameter
+     are K37 diagnostics. A default value on a binding parameter is a
+     K34 diagnostic.
+  7. The layout classes, the binding indices, and the support module
+     do not change. On the host lane (CL2), the helper takes the
+     wrapper object and runs its source body.
+  Tests: `programs/b45-binding-helper.ts` holds the render pair of the
+  request: a portable pipeline over `Texture2d<f32>` and a tiled
+  pipeline over `InputAttachment<f32>`. Both fragment entries call one
+  helper that loops over a `Storage<T>` with a count from a
+  `Uniform<T>`. The program also holds two compute pipelines with
+  different layout classes and different field names. They call one
+  helper, and that helper passes its binding parameter to a second
+  helper. The WGSL goldens show one specialized function for each
+  binding set, and the binding indices of the layout classes. Each
+  rejection of rules 2, 3, and 6 has a fixture in
+  `crates/typegpu-gen/tests/fixtures/reject`. A write through a
+  `Storage<T>` parameter has a fixture that asserts the checker
+  diagnostic. `programs/x41-live-binding-helper.ts` renders the
+  portable pass and the tiled pass on Metal with the same lights and
+  prints whether the read-back pixels are equal. It runs under dev
+  and ship. Red: b45 fails with the K5 diagnostic before K37.
 
 ## Diagnostics
 
