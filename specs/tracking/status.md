@@ -425,3 +425,18 @@ use the same features as above.
   1 passed, 435 s. `x42-live-depth-compare` passed on Vulkan.
 
 The findings and the open items above are unchanged.
+
+### Re-run at `040213a` (2026-12-13)
+
+subscript-typegpu at `040213a`, yawgpu at `e542064`. The libraries
+use the same features as above.
+
+- `tools/gate.sh --require-backend` on Noop: green, 534 passed,
+  1 ignored, 793 s. The harness ran one test in a separate executable
+  run (18.75 s) and 82 tests in the main run (522.46 s). The `audit`
+  step printed commit `6f2f9f0c` and `age-days 4`, and read 324 crate
+  dependencies.
+- `tools/live.sh` with `SUBSCRIPT_TYPEGPU_BACKEND=vulkan`: green,
+  1 passed, 446 s. `x43-live-depth-only` passed on Vulkan.
+
+The findings and the open items above are unchanged.
