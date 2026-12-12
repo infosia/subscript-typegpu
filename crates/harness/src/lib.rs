@@ -17,6 +17,9 @@
 #[rustfmt::skip]
 pub mod native_symbols_generated;
 
+mod ship_session;
+pub use ship_session::{load_ship_program_with_exports_in, ExportSession, ShipSession};
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ffi::OsStr;
 use std::fs::{File, OpenOptions, TryLockError};
@@ -713,10 +716,10 @@ fn load_program_with_exports_and_library(
     let files = prepare_program(program, modules)?;
     let module = subscript_compiler::check_program(&files)
         .map_err(|diagnostics| ProgramLoadError::rejected(&files, diagnostics))?;
-    // The result lists the entries in export order, which is their source order.
-    let mut entries = module.host_entries.iter().collect::<Vec<_>>();
-    entries.sort_by_key(|entry| (entry.pos.line, entry.pos.col));
-    let exports = entries.iter().map(|entry| entry.name.clone()).collect();
+    let exports = host_entries_in_source_order(&module)
+        .into_iter()
+        .map(|entry| entry.name.clone())
+        .collect();
     match ReloadSession::new_with_native_libraries(&files, &[library]) {
         Ok(session) => Ok((session, exports)),
         Err(RunError::Rejected(diagnostics)) => {
@@ -724,6 +727,14 @@ fn load_program_with_exports_and_library(
         }
         Err(error) => Err(ProgramLoadError::message(format!("compile: {error}"))),
     }
+}
+
+fn host_entries_in_source_order(
+    module: &subscript_compiler::hir::Module,
+) -> Vec<&subscript_compiler::hir::HostEntry> {
+    let mut entries = module.host_entries.iter().collect::<Vec<_>>();
+    entries.sort_by_key(|entry| (entry.pos.line, entry.pos.col));
+    entries
 }
 
 /// Generates, checks, and compiles one program into a development session.

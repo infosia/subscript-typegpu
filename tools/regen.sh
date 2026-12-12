@@ -10,7 +10,8 @@ archives=crates/ship-archives
 cp Cargo.lock "$archives/Cargo.lock"
 cargo tree --offline --manifest-path "$archives/Cargo.toml" >/dev/null
 
-cargo run --offline -p subscript-typegpu-webgpu-gen -- "$(pwd)"
+# The WebGPU generator writes the facade, native symbol table, C forwarder, and WebGPU API.
+cargo run --offline -p subscript-typegpu-webgpu-gen -- "$repo_root"
 
 scratch_dir=$(mktemp -d "${TMPDIR:-/tmp}/subscript-typegpu-regen.XXXXXX")
 trap 'rm -rf -- "$scratch_dir"' EXIT HUP INT TERM

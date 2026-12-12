@@ -35,7 +35,7 @@ fn without_cenum_directives(header: &str) -> String {
         .collect()
 }
 
-/// Runs the first pass and writes the four outputs that need no libclang.
+/// Runs the first pass and writes the outputs that need no libclang.
 ///
 /// The pass returns the generated artifacts, because the second pass needs the header text and
 /// the CEnum alias list.
@@ -61,6 +61,10 @@ fn write_libclang_free_outputs(
     write(
         &root.join("crates/harness/src/native_symbols.generated.rs"),
         &generated.native_symbols,
+    )?;
+    write(
+        &root.join("crates/harness/c/subscript_typegpu_forward.c"),
+        &generated.forward,
     )?;
     Ok(generated)
 }

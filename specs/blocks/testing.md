@@ -8,7 +8,7 @@ ship build directory), 2026-12-04. Rev 6 (T27: the runtime archive of
 `run_ship`), 2026-12-04. Rev 7 (T28: the archive workspace), 2026-12-04. Rev 8 (T29: the generated WGSL
 files), 2026-12-05. Rev 9 (T30: ship sources and link inputs for an
 embedding app), 2026-12-09. Rev 10 (T31: the stdout of a failed run),
-2026-12-10. CLAUDE.md "Build time" and "Core
+2026-12-10. Rev 11 (T32: a ship session), 2026-12-12. CLAUDE.md "Build time" and "Core
 principles" govern this block.
 
 ## Programs
@@ -620,3 +620,70 @@ principles" govern this block.
   `Ok` with the bytes of `run_dev_in` or `run_ship_in`. Red: the tests
   do not compile against the P42 harness. A second red: with `stdout`
   forced empty, the first fixture fails on each tier.
+
+- **T32 — A ship session that a host calls export by export.** Rev 0,
+  2026-12-12. Source: a request of 2026-12-12 from the downstream
+  project of T26. Its window host calls `init`, `frame`, and
+  `shutdown` through `load_program_with_exports_in`, so the window
+  runs only on the dev tier. The requester measured a median frame of
+  8.63 ms on ship and 17.17 ms on dev (Apple M2, Metal). The ship tier
+  runs `main` in a child process and has no session.
+  1. `load_ship_program_with_exports_in(program, modules)` returns
+     `Result<(ShipSession, Vec<String>), String>`. The names are the
+     host-callable exports in source order, as for
+     `load_program_with_exports_in`.
+  2. The function checks the program with the registered modules,
+     emits the ship C with no `main`, and builds a shared library with
+     the compiler flags of `run_ship_in`. The library links the
+     runtime archive and no facade archive. Each load builds into its
+     own directory, so two sessions never share a library. The
+     process never unloads a loaded library. The runtime archive is
+     the archive of `run_ship_in` (T27): the session reads
+     `SUBSCRIPT_RUNTIME_STATICLIB`, treats an empty value as unset,
+     and builds the archive with `ensure_runtime_staticlib` if it is
+     unset.
+  2a. The build directory has a fixed name prefix in the temporary
+     directory of the system. After a load, the session deletes its
+     own directory. Windows keeps a loaded library file, so that
+     deletion can fail there. Each load first deletes every directory
+     with the prefix that it can delete, and skips a directory that a
+     loaded library holds. A failed deletion is not an error.
+  3. The program reaches the facade of the host process through a
+     forwarder. For each facade export, a committed C file defines the
+     function by its name and calls a function pointer. One bind
+     function fills every pointer from the facade symbol table of the
+     harness. `subscript-typegpu-webgpu-gen` generates the file, and a
+     regeneration test checks it byte for byte. Thus a handle that
+     the host creates with `harness::native` is valid in the program,
+     and the facade state of the host (futures, handle instances,
+     device events) serves the program.
+  4. The harness generates one adapter for each export from its
+     signature, with the argument kinds of `EntryArg`. `ShipSession`
+     has `call_export_with(name, &[EntryArg])`, `async_pending()`,
+     `async_step()`, and `take_output()`. Each export call and each
+     async step runs between `subscript_rt_ctx_enter_script` and
+     `subscript_rt_ctx_exit_script`. An unknown name, a wrong argument
+     count, a wrong argument kind, or a parameter type that
+     `ReloadSession` rejects is an error, as for `ReloadSession`.
+  5. A trap in an export or an async step returns a `RunFailure` (T31).
+     `message` holds the trap message, and `stdout` holds the bytes
+     that the program wrote before the trap. The session clears the
+     trap, and `take_output` does not return those bytes again.
+  6. The public trait `ExportSession` has the four methods of rule 4,
+     with `RunFailure` as the error type. `ReloadSession` and
+     `ShipSession` implement it, so one host loop serves both tiers.
+  Tests: a fixture program in `crates/harness/tests/fixtures/ship-session/`
+  exports `init(device)`, `frame(index: u32)`, `shutdown()`, an async
+  export with no parameter, and an export that traps after a print.
+  `frame` creates a buffer on the host device and writes it. The test
+  creates a Noop device with `harness::native` and makes the same
+  calls on a dev session and a ship session. The outputs are equal
+  byte for byte. The trap test checks `message` and `stdout` on both
+  sessions. The async export completes through `async_pending` and
+  `async_step`. The test records the wall time of the library build
+  and of one `run_ship_in` of the same program. A direct run on Apple
+  M2 with Metal makes the same calls. The owner runs the test on
+  Windows. Red: the test does not compile against the P46 harness. A
+  second red: a link of the library with `-Wl,-undefined,error` and
+  no forwarder fails with the facade symbols undefined, so the
+  library carries no facade of its own.

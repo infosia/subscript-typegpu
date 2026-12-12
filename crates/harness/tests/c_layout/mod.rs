@@ -160,6 +160,31 @@ impl Drop for TempDir {
     }
 }
 
+#[test]
+fn facade_forwarder_compiles_as_c11() {
+    let root = repository_root();
+    let directory = TempDir::new();
+    let compiler = host_c_compiler().expect("resolve host C compiler");
+    let style = compiler.style();
+    let mut command = compiler.command();
+    if style.is_msvc() {
+        command.args(["/nologo", "/std:c11", "/c"]);
+        add_object_directory(&mut command, &directory.0, style);
+    } else {
+        command.args(["-std=c11", "-c", "-Wall", "-Wextra", "-Werror"]);
+        command.arg("-o").arg(directory.0.join("forward.o"));
+    }
+    command
+        .arg(include_directory_arg(style, &root.join("crates/facade")))
+        .arg(root.join("crates/harness/c/subscript_typegpu_forward.c"));
+    let output = command.output().expect("run host C compiler");
+    assert!(
+        output.status.success(),
+        "{command:?} failed:\n{}",
+        tool_output_report(&output)
+    );
+}
+
 /// Projects managed mirror fields to their C aggregate forms.
 ///
 /// The projection is the mirror's own contract, not a measurement: a

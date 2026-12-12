@@ -16,6 +16,7 @@
 
 mod api;
 mod api_model;
+mod emit_forward;
 mod emit_header;
 mod emit_rust;
 mod idl;
@@ -51,6 +52,8 @@ pub struct Generated {
     pub surface: String,
     /// Harness facade symbol table content.
     pub native_symbols: String,
+    /// Harness C facade forwarder content.
+    pub forward: String,
     /// Facade export names in declaration order.
     pub export_names: Vec<String>,
     /// CEnum aliases derived directly from policy and yml.
@@ -225,7 +228,7 @@ fn filter_rust_exports(mut rust: String, excluded: &BTreeSet<String>) -> Result<
     Ok(rust)
 }
 
-/// Generates both artifacts from yml + policy text, byte-stably.
+/// Generates the facade artifacts from yml + policy text, byte-stably.
 pub fn generate(yml_text: &str, policy_text: &str) -> Result<Generated, Error> {
     let yml: model::Yml = serde_yaml::from_str(yml_text).map_err(Error::Yaml)?;
     let policy: policy::Policy = toml::from_str(policy_text).map_err(Error::Toml)?;
@@ -277,14 +280,17 @@ pub fn generate(yml_text: &str, policy_text: &str) -> Result<Generated, Error> {
         &excluded_exports,
     )?;
     let symbols = native_symbols::render(&plan, &rust, &excluded_exports)?;
+    let header = filter_header_exports(
+        emit_header::render(&plan, &cenum_aliases)?,
+        &excluded_exports,
+    );
+    let forward = emit_forward::render(&header, &symbols.names)?;
     Ok(Generated {
-        header: filter_header_exports(
-            emit_header::render(&plan, &cenum_aliases)?,
-            &excluded_exports,
-        ),
+        header,
         rust,
         surface,
         native_symbols: symbols.source,
+        forward,
         export_names: symbols.names,
         cenum_aliases,
     })

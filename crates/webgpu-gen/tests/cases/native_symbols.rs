@@ -113,4 +113,7 @@ fn export_exclusion_removes_every_public_and_backend_symbol() {
     assert!(!generated
         .native_symbols
         .contains("subscript_typegpu_gizmo_get_tag"));
+    assert!(!generated
+        .forward
+        .contains("subscript_typegpu_gizmo_get_tag"));
 }

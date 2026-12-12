@@ -1242,6 +1242,18 @@ Exit:
 - a recorded red: the rejection test against the P34 API layer;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P47 — a ship session (after P46)
+
+A downstream window host calls a program export by export and runs
+only on the dev tier (request of 2026-12-12). `testing.md` T32 adds a
+ship session that loads the program as a shared library and reaches
+the facade of the host through a forwarder. Record:
+`specs/tracking/p47-ship-session.md`.
+
+P47 exit: gate-green with the T32 tests, each golden unchanged, the
+two recorded reds, a direct Metal run, and a phase review with no open
+CRITICAL or MAJOR. The Windows run is the owner's.
+
 ### P46 — a binding as a helper argument (after P45)
 
 A downstream renderer shares one light loop between a portable pass

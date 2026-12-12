@@ -80,8 +80,9 @@ is the scarce resource.
    explicit `dispose()` and `using`. No finalizers, no reference
    tracking on behalf of scripts.
 7. **The implementation language is Rust.** The only C in the tree is
-   generated: `subscript-typegpu.h`, and subscript's ship-tier output. Panics
-   never unwind across the C ABI.
+   generated: `subscript-typegpu.h`, its forwarder
+   `crates/harness/c/subscript_typegpu_forward.c`, and subscript's
+   ship-tier output. Panics never unwind across the C ABI.
 8. **The public API is JS-shaped and TypeGPU-shaped; the substrate is
    not public.** The WebGPU API layer follows the WebGPU JS API
    (gpuweb IDL) in naming and shape. The TypeGPU layer follows

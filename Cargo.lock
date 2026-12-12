@@ -2199,6 +2199,7 @@ name = "subscript-typegpu-harness"
 version = "0.0.0"
 dependencies = [
  "libc",
+ "libloading",
  "naga",
  "subscript-codegen",
  "subscript-compiler",

@@ -213,6 +213,11 @@ fn native_symbols_are_current() {
 }
 
 #[test]
+fn facade_forwarder_is_current() {
+    compare("crates/harness/c/subscript_typegpu_forward.c");
+}
+
+#[test]
 fn surface_table_is_current() {
     compare("crates/facade/src/surface.rs");
 }

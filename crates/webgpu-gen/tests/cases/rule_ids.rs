@@ -39,6 +39,7 @@ fn cited_ids(line: &str) -> Vec<&str> {
             || start
                 .checked_sub(1)
                 .is_some_and(|index| is_word(bytes[index]))
+            || (start >= 2 && &bytes[start - 2..start] == b"::")
         {
             start += 1;
             continue;
@@ -71,6 +72,12 @@ fn cited_ids(line: &str) -> Vec<&str> {
         start = cursor;
     }
     ids
+}
+
+#[test]
+fn cited_ids_skips_rust_path_segments() {
+    assert!(cited_ids("EntryArg::I16").is_empty());
+    assert_eq!(cited_ids("see K14"), ["K14"]);
 }
 
 #[test]
