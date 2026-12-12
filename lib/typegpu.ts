@@ -15,6 +15,7 @@ import {
   GPUComputePipelineDescriptor,
   GPUDepthStencilState,
   GPUDevice,
+  GPUFragmentState,
   GPUPipelineLayout,
   GPUQuerySet,
   GPUQueue,
@@ -1362,8 +1363,9 @@ export class ColorTargetSpec {
 
 /**
  * The descriptor of a render pipeline declaration.
- * The generator reads `format`, the target formats, and `indexFormat`.
+ * The generator reads `indexFormat` and reads `format` and the target formats for declarations with a fragment kernel.
  * The runtime passes `topology`, `cullMode`, `frontFace`, `blend`, and `depthStencil` to the pipeline descriptor.
+ * The runtime omits the fragment state when `depthOnly` is true.
  */
 @Descriptor
 export class RenderPipelineSpec {
@@ -1376,6 +1378,7 @@ export class RenderPipelineSpec {
   indexFormat?: GPUIndexFormat = "undefined";
   blend?: GPUBlendState | null = null;
   depthStencil?: GPUDepthStencilState | null = null;
+  depthOnly?: boolean = false;
 }
 
 function hostBlendComponent(
@@ -1471,6 +1474,7 @@ export function renderPipeline<V, O, F>(
     indexFormat: spec.indexFormat,
     blend: spec.blend,
     depthStencil: spec.depthStencil,
+    depthOnly: spec.depthOnly,
     targets: spec.targets,
     location: spec.location,
   };
@@ -1494,6 +1498,7 @@ export function renderPipelineL<L, V, O, F>(
     indexFormat: spec.indexFormat,
     blend: spec.blend,
     depthStencil: spec.depthStencil,
+    depthOnly: spec.depthOnly,
     targets: spec.targets,
     location: spec.location,
   };
@@ -1517,9 +1522,45 @@ export function renderPipelineInstanced<V, I, O, F>(
     indexFormat: spec.indexFormat,
     blend: spec.blend,
     depthStencil: spec.depthStencil,
+    depthOnly: spec.depthOnly,
     targets: spec.targets,
     location: spec.location,
   };
+}
+
+function depthOnlySpec(spec: RenderPipelineSpec): RenderPipelineSpec {
+  return {
+    format: spec.format,
+    topology: spec.topology,
+    cullMode: spec.cullMode,
+    frontFace: spec.frontFace,
+    indexFormat: spec.indexFormat,
+    blend: spec.blend,
+    depthStencil: spec.depthStencil,
+    depthOnly: true,
+    targets: spec.targets,
+    location: spec.location,
+  };
+}
+
+/**
+ * Declares a depth-only render pipeline with one vertex kernel, as a module-level `const`.
+ */
+export function renderPipelineDepth<V, O>(
+  vertex: (value: V, ctx: VertexInvocation) => O,
+  spec: RenderPipelineSpec,
+): RenderPipelineSpec {
+  return depthOnlySpec(spec);
+}
+
+/**
+ * Declares a depth-only render pipeline whose vertex kernel reads one layout class in group 0.
+ */
+export function renderPipelineDepthL<L, V, O>(
+  vertex: (res: L, value: V, ctx: VertexInvocation) => O,
+  spec: RenderPipelineSpec,
+): RenderPipelineSpec {
+  return depthOnlySpec(spec);
 }
 
 /**
@@ -2042,12 +2083,16 @@ function renderPipelineDescriptor(
   vertexLayouts: GPUVertexBufferLayout[],
   spec: RenderPipelineSpec,
 ): GPURenderPipelineDescriptor {
-  const targets: GPUColorTargetState[] = [];
-  for (const target of spec.targets) {
-    targets.push({ format: target.format, blend: target.blend });
-  }
-  if (targets.length == 0) {
-    targets.push({ format: spec.format, blend: spec.blend });
+  let fragment: GPUFragmentState | null = null;
+  if (!spec.depthOnly) {
+    const targets: GPUColorTargetState[] = [];
+    for (const target of spec.targets) {
+      targets.push({ format: target.format, blend: target.blend });
+    }
+    if (targets.length == 0) {
+      targets.push({ format: spec.format, blend: spec.blend });
+    }
+    fragment = { module: shader, entryPoint: fragmentEntry, targets };
   }
   return {
     layout,
@@ -2058,11 +2103,7 @@ function renderPipelineDescriptor(
       frontFace: spec.frontFace,
     },
     depthStencil: spec.depthStencil,
-    fragment: {
-      module: shader,
-      entryPoint: fragmentEntry,
-      targets,
-    },
+    fragment,
   };
 }
 
@@ -2155,6 +2196,7 @@ export function createComputePipeline(
 
 /**
  * Creates a `RenderPipeline` from the generated WGSL, entry names, layouts, and vertex layouts.
+ * A depth-only spec requires an empty fragment entry and a depth stencil state (RN27).
  * If `spec.location` is nonzero, the call traps with RN24.
  * The call runs inside the caller's validation error scope and does not await.
  * The caller disposes the result.
@@ -2168,6 +2210,14 @@ export function createRenderPipeline(
   vertexLayouts: VertexBufferLayoutSpec[],
   spec: RenderPipelineSpec,
 ): RenderPipeline {
+  if (spec.depthOnly) {
+    if (fragmentEntry != "") {
+      authorTrap("RN27", "createRenderPipeline", "depth-only pipeline requires an empty fragment entry");
+    }
+    if (spec.depthStencil == null) {
+      authorTrap("RN27", "createRenderPipeline", "depth-only pipeline requires a depthStencil state");
+    }
+  }
   if (spec.location != 0) {
     authorTrap("RN24", "createRenderPipeline", `location=${spec.location}`);
   }
@@ -2176,6 +2226,7 @@ export function createRenderPipeline(
 
 /**
  * Creates the pipeline for one subpass.
+ * A depth-only spec traps with RN27.
  * The call runs inside the caller's validation error scope and does not await.
  */
 export function createSubpassRenderPipeline(
@@ -2189,6 +2240,9 @@ export function createSubpassRenderPipeline(
   vertexLayouts: VertexBufferLayoutSpec[],
   spec: RenderPipelineSpec,
 ): RenderPipeline {
+  if (spec.depthOnly) {
+    authorTrap("RN27", "createSubpassRenderPipeline", "depth-only pipeline is unavailable for subpasses");
+  }
   return buildRenderPipeline(device, passLayout, subpassIndex, wgsl, vertexEntry, fragmentEntry, layouts, vertexLayouts, spec);
 }
 

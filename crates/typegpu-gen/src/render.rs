@@ -62,8 +62,8 @@ pub(crate) struct RenderPipeline {
     pub(crate) declaration: String,
     /// The vertex kernel's declaration symbol. Its source name is the `@vertex` entry point.
     pub(crate) vertex_entry: Symbol,
-    /// The fragment kernel's declaration symbol. Its source name is the `@fragment` entry point.
-    pub(crate) fragment_entry: Symbol,
+    /// The fragment kernel's declaration symbol, absent on a depth-only pipeline.
+    pub(crate) fragment_entry: Option<Symbol>,
     /// The layout classes, in group order from 0.
     pub(crate) layouts: Vec<Layout>,
     /// The vertex buffer slots, in slot order.
@@ -87,6 +87,10 @@ pub(crate) struct RenderPipeline {
 }
 
 impl RenderPipeline {
+    pub(crate) fn entries(&self) -> impl Iterator<Item = &Symbol> {
+        std::iter::once(&self.vertex_entry).chain(self.fragment_entry.iter())
+    }
+
     pub(crate) fn interface_classes(&self) -> impl Iterator<Item = (&str, &Symbol)> {
         self.vertex_buffers
             .iter()
@@ -124,24 +128,32 @@ fn generator_diagnostic(message: impl Into<String>, pos: Pos) -> Diagnostic {
     )
 }
 
-/// Returns the vertex kernel's parameter shape of a render declaration function (RN1, RN2).
+pub(crate) struct RenderShape {
+    pub(crate) layout_count: usize,
+    instance_index: Option<usize>,
+    depth_only: bool,
+}
+
+/// Returns the parameter shape of a render declaration function (RN1, RN2, RN27).
 ///
-/// The tuple is the layout count, the vertex schema's parameter index after the layouts, and the
-/// instance schema's index after the layouts when the form takes one. Every other call gives
-/// `None`. The declaring file identifies the library function, never the name alone.
-pub(crate) fn render_shape(
-    module: &Module,
-    name: &Symbol,
-) -> Option<(usize, usize, Option<usize>)> {
+/// The declaring file and name together identify the library function.
+pub(crate) fn render_shape(module: &Module, name: &Symbol) -> Option<RenderShape> {
     let declaration = pipeline::function(module, name)?;
     if registered_library(module, &declaration.params.first()?.pos.file) != Some("typegpu.ts") {
         return None;
     }
-    Some(match crate::base_name(name).as_str() {
-        "renderPipeline" => (0, 0, None),
-        "renderPipelineL" => (1, 0, None),
-        "renderPipelineInstanced" => (0, 0, Some(1)),
+    let (layout_count, instance_index, depth_only) = match crate::base_name(name).as_str() {
+        "renderPipeline" => (0, None, false),
+        "renderPipelineL" => (1, None, false),
+        "renderPipelineInstanced" => (0, Some(1), false),
+        "renderPipelineDepth" => (0, None, true),
+        "renderPipelineDepthL" => (1, None, true),
         _ => return None,
+    };
+    Some(RenderShape {
+        layout_count,
+        instance_index,
+        depth_only,
     })
 }
 
@@ -589,6 +601,34 @@ fn target_formats(
     Ok(formats)
 }
 
+fn validate_depth_options(module: &Module, options: &Expr) -> Result<(), Diagnostic> {
+    if !matches!(&options.kind, ExprKind::DescriptorLit { .. }) {
+        return Err(diagnostic(
+            "RN1",
+            "render options must be a descriptor literal",
+            options.pos.clone(),
+        ));
+    }
+    let depth = crate::descriptor_field(module, options, "depthStencil")?.flatten();
+    if depth.is_none_or(|value| matches!(&value.kind, ExprKind::Null)) {
+        return Err(diagnostic(
+            "RN27",
+            "depth-only pipeline requires a non-null depthStencil member",
+            depth.map_or(&options.pos, |value| &value.pos).clone(),
+        ));
+    }
+    if let Some(targets) = crate::descriptor_field(module, options, "targets")?.flatten() {
+        if !matches!(&targets.kind, ExprKind::ArrayLit(entries) if entries.is_empty()) {
+            return Err(diagnostic(
+                "RN27",
+                "depth-only pipeline requires an empty targets array",
+                targets.pos.clone(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Reads the `indexFormat` member of a `RenderPipelineSpec` literal (RN18).
 ///
 /// The member defaults to `undefined`, which gives `None`, and the generator then emits no
@@ -823,7 +863,11 @@ pub(crate) fn discover(module: &Module) -> Result<Vec<RenderPipeline>, Vec<Diagn
         else {
             continue;
         };
-        let Some((layout_count, vertex_index, instance_index)) = render_shape(module, callee)
+        let Some(RenderShape {
+            layout_count,
+            instance_index,
+            depth_only,
+        }) = render_shape(module, callee)
         else {
             continue;
         };
@@ -835,12 +879,17 @@ pub(crate) fn discover(module: &Module) -> Result<Vec<RenderPipeline>, Vec<Diagn
             ));
             continue;
         }
-        let (Some(vertex_name), Some(fragment_name)) = (
-            args.first()
-                .and_then(|expr| pipeline::named_entry(module, expr)),
+        let vertex_name = args
+            .first()
+            .and_then(|expr| pipeline::named_entry(module, expr));
+        let fragment_name = if depth_only {
+            None
+        } else {
             args.get(1)
-                .and_then(|expr| pipeline::named_entry(module, expr)),
-        ) else {
+                .and_then(|expr| pipeline::named_entry(module, expr))
+        };
+        let Some(vertex_name) = vertex_name.filter(|_| depth_only || fragment_name.is_some())
+        else {
             diagnostics.push(diagnostic(
                 "RN1",
                 "render kernels must be named functions",
@@ -848,10 +897,7 @@ pub(crate) fn discover(module: &Module) -> Result<Vec<RenderPipeline>, Vec<Diagn
             ));
             continue;
         };
-        let (Some(vertex), Some(fragment)) = (
-            pipeline::function(module, vertex_name),
-            pipeline::function(module, fragment_name),
-        ) else {
+        let Some(vertex) = pipeline::function(module, vertex_name) else {
             diagnostics.push(generator_diagnostic(
                 "a render kernel disappeared from typed HIR",
                 global.init.pos.clone(),
@@ -873,15 +919,12 @@ pub(crate) fn discover(module: &Module) -> Result<Vec<RenderPipeline>, Vec<Diagn
                 Err(error) => diagnostics.push(error),
             }
         }
-        let vertex_ty = callback
-            .params
-            .get(layout_count + vertex_index)
-            .ok_or_else(|| {
-                vec![generator_diagnostic(
-                    "missing declared vertex type",
-                    global.pos.clone(),
-                )]
-            })?;
+        let vertex_ty = callback.params.get(layout_count).ok_or_else(|| {
+            vec![generator_diagnostic(
+                "missing declared vertex type",
+                global.pos.clone(),
+            )]
+        })?;
         let first = match vertex_buffer(module, vertex_ty, 0, 0, "vertex", &global.pos) {
             Ok(value) => value,
             Err(error) => {
@@ -938,19 +981,34 @@ pub(crate) fn discover(module: &Module) -> Result<Vec<RenderPipeline>, Vec<Diagn
             ));
             continue;
         }
-        let Some(options) = args.get(2) else {
+        let Some(options) = args.get(if depth_only { 1 } else { 2 }) else {
             diagnostics.push(generator_diagnostic(
                 "render declaration lost its options argument",
                 global.pos.clone(),
             ));
             continue;
         };
-        let fragment_output = match fragment_output(module, &fragment.ret, &fragment.pos) {
-            Ok(value) => value,
-            Err(error) => {
+        let fragment_output = if let Some(name) = fragment_name {
+            let Some(fragment) = pipeline::function(module, name) else {
+                diagnostics.push(generator_diagnostic(
+                    "a render kernel disappeared from typed HIR",
+                    global.init.pos.clone(),
+                ));
+                continue;
+            };
+            match fragment_output(module, &fragment.ret, &fragment.pos) {
+                Ok(value) => value,
+                Err(error) => {
+                    diagnostics.push(error);
+                    continue;
+                }
+            }
+        } else {
+            if let Err(error) = validate_depth_options(module, options) {
                 diagnostics.push(error);
                 continue;
             }
+            None
         };
         let location = match crate::descriptor_field(module, options, "location")
             .map_err(|e| vec![e])?
@@ -969,11 +1027,15 @@ pub(crate) fn discover(module: &Module) -> Result<Vec<RenderPipeline>, Vec<Diagn
                 }
             },
         };
-        let target_formats = match target_formats(module, options, fragment_output.as_ref()) {
-            Ok(value) => value,
-            Err(error) => {
-                diagnostics.push(error);
-                continue;
+        let target_formats = if depth_only {
+            Vec::new()
+        } else {
+            match target_formats(module, options, fragment_output.as_ref()) {
+                Ok(value) => value,
+                Err(error) => {
+                    diagnostics.push(error);
+                    continue;
+                }
             }
         };
         let index_format = match index_format(module, options) {
@@ -997,7 +1059,7 @@ pub(crate) fn discover(module: &Module) -> Result<Vec<RenderPipeline>, Vec<Diagn
         let pipeline = RenderPipeline {
             declaration: global.name.clone(),
             vertex_entry: vertex_name.clone(),
-            fragment_entry: fragment_name.clone(),
+            fragment_entry: fragment_name.cloned(),
             layouts,
             vertex_buffers,
             varyings_name,
@@ -1196,7 +1258,8 @@ fn binding_reads_stmt(
 /// An entry point the module does not declare gives an empty set, and emission then reports the
 /// missing kernel.
 ///
-/// An omitted layout retains its stage visibility (K1). An input attachment needs a fragment read.
+/// Color pipelines retain an omitted layout's stage visibility (K1). An input attachment needs
+/// a fragment read.
 fn stage_bindings(
     module: &Module,
     pipeline: &RenderPipeline,
@@ -1212,20 +1275,23 @@ fn stage_bindings(
         .enumerate()
         .map(|(group, param)| (param.name.clone(), group))
         .collect();
-    // An omitted layout retains its entries and the visibility of this stage (K1).
-    let mut out = pipeline
-        .layouts
-        .iter()
-        .enumerate()
-        .skip(kernel.params.len())
-        .flat_map(|(group, layout)| {
-            layout
-                .bindings
+    let mut out = BTreeSet::new();
+    if pipeline.fragment_entry.is_some() {
+        out.extend(
+            pipeline
+                .layouts
                 .iter()
-                .filter(|binding| !matches!(binding.kind, BindingKind::InputAttachment(_)))
-                .map(move |binding| (group, binding.name.clone()))
-        })
-        .collect();
+                .enumerate()
+                .skip(kernel.params.len())
+                .flat_map(|(group, layout)| {
+                    layout
+                        .bindings
+                        .iter()
+                        .filter(|binding| !matches!(binding.kind, BindingKind::InputAttachment(_)))
+                        .map(move |binding| (group, binding.name.clone()))
+                }),
+        );
+    }
     for stmt in &kernel.body {
         binding_reads_stmt(stmt, &layout_params, &mut out);
     }
@@ -1247,7 +1313,10 @@ pub(crate) fn binding_visibility(
 
     Ok((
         stage_bindings(module, pipeline, &pipeline.vertex_entry).contains(&key),
-        stage_bindings(module, pipeline, &pipeline.fragment_entry).contains(&key),
+        pipeline
+            .fragment_entry
+            .as_ref()
+            .is_some_and(|entry| stage_bindings(module, pipeline, entry).contains(&key)),
     ))
 }
 
@@ -1272,12 +1341,14 @@ fn unreached_binding(
                 )));
             }
             if !vertex && !fragment {
+                let kernels = if pipeline.fragment_entry.is_some() {
+                    "either render kernel"
+                } else {
+                    "the vertex kernel"
+                };
                 return Ok(Some(diagnostic(
                     "RN9",
-                    format!(
-                        "binding `{}` is not reached by either render kernel",
-                        binding.name
-                    ),
+                    format!("binding `{}` is not reached by {kernels}", binding.name),
                     binding.pos.clone(),
                 )));
             }

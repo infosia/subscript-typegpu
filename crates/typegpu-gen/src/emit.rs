@@ -472,32 +472,37 @@ pub(crate) fn support_module(
         out.push('\n');
     }
     for &(pipeline, text) in render_pipelines {
-        let format = pipeline.target_formats.first().ok_or_else(|| {
-            crate::internal(
-                "emit",
-                "render pipeline has no target format",
-                &pipeline.pos,
-            )
-        })?;
-        let formats = pipeline
-            .target_formats
-            .iter()
-            .map(|format| format!("\"{format}\""))
-            .collect::<Vec<_>>()
-            .join(", ");
+        let name = &pipeline.declaration;
+        let location = pipeline.location;
+        let fragment = pipeline
+            .fragment_entry
+            .as_ref()
+            .map(|entry| crate::mapping::ident(&crate::base_name(entry)))
+            .unwrap_or_default();
         out.push_str(&format!(
             "export const {name}_WGSL: string = \"{wgsl}\";\n\
              export const {name}_VERTEX_ENTRY: string = \"{vertex}\";\n\
-             export const {name}_FRAGMENT_ENTRY: string = \"{fragment}\";\n\
-             export const {name}_TARGET_FORMAT: GPUTextureFormat = \"{format}\";\n\
-             export const {name}_LOCATION: u32 = {location};\n\
-             export const {name}_TARGET_FORMATS: GPUTextureFormat[] = [{formats}];\n",
-            name = pipeline.declaration,
+             export const {name}_FRAGMENT_ENTRY: string = \"{fragment}\";\n",
             wgsl = escape_string(text),
-            location = pipeline.location,
             vertex = crate::mapping::ident(&crate::base_name(&pipeline.vertex_entry)),
-            fragment = crate::mapping::ident(&crate::base_name(&pipeline.fragment_entry)),
         ));
+        if let Some(format) = pipeline.target_formats.first() {
+            let formats = pipeline
+                .target_formats
+                .iter()
+                .map(|format| format!("\"{format}\""))
+                .collect::<Vec<_>>()
+                .join(", ");
+            out.push_str(&format!(
+                "export const {name}_TARGET_FORMAT: GPUTextureFormat = \"{format}\";\n\
+                 export const {name}_LOCATION: u32 = {location};\n\
+                 export const {name}_TARGET_FORMATS: GPUTextureFormat[] = [{formats}];\n",
+            ));
+        } else {
+            out.push_str(&format!(
+                "export const {name}_LOCATION: u32 = {location};\n"
+            ));
+        }
         if let Some(index_format) = &pipeline.index_format {
             out.push_str(&format!(
                 "export const {name}_INDEX_FORMAT: GPUIndexFormat = \"{index_format}\";\n",

@@ -895,17 +895,33 @@ fn globals_for_symbols(
     Ok(globals)
 }
 
-/// Returns the declarations that both render entry points read, with no repeat (RN9).
+fn render_kernels<'a>(
+    module: &'a Module,
+    pipeline: &RenderPipeline,
+) -> Result<Vec<&'a Function>, Diagnostic> {
+    pipeline
+        .entries()
+        .map(|entry| {
+            function(module, entry).ok_or_else(|| {
+                generator_diagnostic(
+                    "a render kernel disappeared from typed HIR",
+                    pipeline.pos.clone(),
+                )
+            })
+        })
+        .collect()
+}
+
+/// Returns the declarations that the render entry points read, with no repeat (RN9).
 ///
-/// One module carries both entry points, so the union reaches it once, in the module's declaration
-/// order (K14).
+/// Shared declarations appear once, in the module's declaration order (K14).
 ///
 /// # Errors
 ///
 /// Returns the diagnostics of `kernel_globals`.
 fn render_kernel_globals(
     module: &Module,
-    kernels: [&Function; 2],
+    kernels: &[&Function],
     shells: &crate::shell::ShellProgram,
 ) -> Result<Vec<KernelGlobal>, Diagnostic> {
     let mut reached = BTreeMap::new();
@@ -940,7 +956,7 @@ pub(crate) fn reached_global_names(
         .collect())
 }
 
-/// Returns the module constants and variables that both render entry points read (K19, K20).
+/// Returns the module constants and variables that the render entry points read (K19, K20).
 ///
 /// # Errors
 ///
@@ -951,13 +967,8 @@ pub(crate) fn reached_render_global_names(
     pipeline: &RenderPipeline,
     shells: &crate::shell::ShellProgram,
 ) -> Result<BTreeSet<String>, Diagnostic> {
-    let vertex = function(module, &pipeline.vertex_entry).ok_or_else(|| {
-        generator_diagnostic("vertex kernel disappeared from HIR", pipeline.pos.clone())
-    })?;
-    let fragment = function(module, &pipeline.fragment_entry).ok_or_else(|| {
-        generator_diagnostic("fragment kernel disappeared from HIR", pipeline.pos.clone())
-    })?;
-    Ok(render_kernel_globals(module, [vertex, fragment], shells)?
+    let kernels = render_kernels(module, pipeline)?;
+    Ok(render_kernel_globals(module, &kernels, shells)?
         .into_iter()
         .map(|global| global.name)
         .collect())
@@ -6760,13 +6771,8 @@ pub(crate) fn referenced_render_schema_classes(
             collect_schema_type(module, &binding.item_ty, &mut seen, &mut out, &binding.pos)?;
         }
     }
-    for entry in [&pipeline.vertex_entry, &pipeline.fragment_entry] {
-        let kernel = function(module, entry).ok_or_else(|| {
-            generator_diagnostic(
-                "a render kernel disappeared from typed HIR",
-                pipeline.pos.clone(),
-            )
-        })?;
+    let kernels = render_kernels(module, pipeline)?;
+    for &kernel in &kernels {
         for name in dependencies(module, kernel, shells)? {
             let helper = function(module, &name).ok_or_else(|| {
                 generator_diagnostic(
@@ -6788,19 +6794,7 @@ pub(crate) fn referenced_render_schema_classes(
             collect_schema_stmt(module, stmt, &mut seen, &mut out)?;
         }
     }
-    let vertex = function(module, &pipeline.vertex_entry).ok_or_else(|| {
-        generator_diagnostic(
-            "the vertex kernel disappeared from typed HIR",
-            pipeline.pos.clone(),
-        )
-    })?;
-    let fragment = function(module, &pipeline.fragment_entry).ok_or_else(|| {
-        generator_diagnostic(
-            "the fragment kernel disappeared from typed HIR",
-            pipeline.pos.clone(),
-        )
-    })?;
-    for global in render_kernel_globals(module, [vertex, fragment], shells)? {
+    for global in render_kernel_globals(module, &kernels, shells)? {
         collect_schema_type(module, &global.ty, &mut seen, &mut out, &global.pos)?;
     }
     // A vertex schema and the varyings class reach the module as attributed structs, which
@@ -6914,10 +6908,51 @@ fn render_interface_structs(
     Ok(out)
 }
 
-/// Emits the complete WGSL module of one render pipeline, with both entry points (RN9).
+fn emit_fragment_entry(
+    module: &Module,
+    pipeline: &RenderPipeline,
+    fragment: &Function,
+    globals: &[KernelGlobal],
+    module_names: &ModuleNames,
+) -> Result<String, Diagnostic> {
+    let layout_count = pipeline.layouts.len();
+    let mut emitter = Emitter::entry(
+        module,
+        &pipeline.layouts,
+        fragment,
+        layout_count + 1,
+        InvocationKind::Fragment,
+        globals,
+        module_names,
+    );
+    let result = if let Some(output) = &pipeline.fragment_output {
+        let name = color_result_name(pipeline, output);
+        if name == COLOR_RESULT {
+            emitter.color_result_fields = Some(&output.fields);
+        }
+        name
+    } else {
+        format!(
+            "@location({}) vec4<f32>",
+            crate::wgsl_u32_literal(pipeline.location)
+        )
+    };
+    let (mut parameters, body) =
+        emitter.parameters_and_body(fragment, fragment.params.get(layout_count).into_iter())?;
+    if emitter.used_builtins.contains("frontFacing") {
+        parameters.push(builtin_parameter("frontFacing").to_owned());
+    }
+    Ok(format!(
+        "\n@fragment\nfn {}({}) -> {result} {{\n{body}}}\n",
+        mapping::ident(&crate::base_name(&fragment.symbol)),
+        parameters.join(", "),
+    ))
+}
+
+/// Emits the complete WGSL module of one render pipeline (RN9, RN27).
 ///
 /// `structs` determines the schema contribution to `enable f16;` and lists the schemas in
-/// first-use order. The vertex entry precedes the fragment entry, which K14 fixes.
+/// first-use order. K14 puts the vertex entry first.
 ///
 /// # Errors
 ///
@@ -6931,16 +6966,17 @@ pub(crate) fn emit_render(
     kernel_symbols: &BTreeSet<&Symbol>,
 ) -> Result<EmittedWgsl, Diagnostic> {
     crate::render::reject_vertex_storage_writes(module, pipeline)?;
-    let vertex = function(module, &pipeline.vertex_entry).ok_or_else(|| {
-        generator_diagnostic("vertex kernel disappeared from HIR", pipeline.pos.clone())
-    })?;
-    let fragment = function(module, &pipeline.fragment_entry).ok_or_else(|| {
-        generator_diagnostic("fragment kernel disappeared from HIR", pipeline.pos.clone())
-    })?;
-    let globals = render_kernel_globals(module, [vertex, fragment], shells)?;
+    let kernels = render_kernels(module, pipeline)?;
+    let Some((&vertex, fragments)) = kernels.split_first() else {
+        return Err(generator_diagnostic(
+            "vertex kernel disappeared from HIR",
+            pipeline.pos.clone(),
+        ));
+    };
+    let globals = render_kernel_globals(module, &kernels, shells)?;
     let mut helper_names = Vec::new();
     let mut seen_helpers = BTreeSet::new();
-    for kernel in [vertex, fragment] {
+    for &kernel in &kernels {
         for name in dependencies(module, kernel, shells)? {
             if seen_helpers.insert(name.clone()) {
                 helper_names.push(name);
@@ -6953,7 +6989,7 @@ pub(crate) fn emit_render(
         module_function_names(
             module,
             &helper_names,
-            &[&pipeline.vertex_entry, &pipeline.fragment_entry],
+            &pipeline.entries().collect::<Vec<_>>(),
             shells,
             kernel_symbols,
             &globals,
@@ -6973,7 +7009,7 @@ pub(crate) fn emit_render(
     )?;
     specialize_helpers(
         module,
-        &[vertex, fragment],
+        &kernels,
         &helpers,
         &pipeline.layouts,
         &mut module_names,
@@ -6989,29 +7025,7 @@ pub(crate) fn emit_render(
         &globals,
         &module_names,
     );
-    let mut fragment_emitter = Emitter::entry(
-        module,
-        &pipeline.layouts,
-        fragment,
-        layout_count + 1,
-        InvocationKind::Fragment,
-        &globals,
-        &module_names,
-    );
-    let fragment_result = if let Some(output) = &pipeline.fragment_output {
-        let name = color_result_name(pipeline, output);
-        if name == COLOR_RESULT {
-            fragment_emitter.color_result_fields = Some(&output.fields);
-        }
-        name
-    } else {
-        format!(
-            "@location({}) vec4<f32>",
-            crate::wgsl_u32_literal(pipeline.location)
-        )
-    };
-    // Both bodies are emitted before the module text, because each walk records the builtins its
-    // entry point declares (RN3).
+    // Walking the bodies records the builtins each entry point declares (RN3).
     let (mut vertex_parameters, vertex_body) = vertex_emitter.parameters_and_body(
         vertex,
         vertex
@@ -7020,8 +7034,10 @@ pub(crate) fn emit_render(
             .skip(layout_count)
             .take(vertex_value_count),
     )?;
-    let (mut fragment_parameters, fragment_body) = fragment_emitter
-        .parameters_and_body(fragment, fragment.params.get(layout_count).into_iter())?;
+    let fragment_source = fragments
+        .first()
+        .map(|fragment| emit_fragment_entry(module, pipeline, fragment, &globals, &module_names))
+        .transpose()?;
 
     // `enable f16;` depends on every type this module names: a schema struct, a binding item, a
     // vertex attribute, and a varying (RN9, LY15).
@@ -7117,22 +7133,9 @@ pub(crate) fn emit_render(
         mapping::ident(&pipeline.varyings_name)
     ));
     out.push_str(&vertex_body);
-    out.push_str("}\n\n");
-
-    fragment_parameters.extend(
-        ["frontFacing"]
-            .into_iter()
-            .filter(|name| fragment_emitter.used_builtins.contains(*name))
-            .map(builtin_parameter)
-            .map(str::to_owned),
-    );
-    out.push_str("@fragment\n");
-    out.push_str(&format!(
-        "fn {}({}) -> {fragment_result} {{\n",
-        mapping::ident(&crate::base_name(&pipeline.fragment_entry)),
-        fragment_parameters.join(", ")
-    ));
-    out.push_str(&fragment_body);
     out.push_str("}\n");
+    if let Some(fragment_source) = fragment_source {
+        out.push_str(&fragment_source);
+    }
     Ok(EmittedWgsl { text: out, spans })
 }

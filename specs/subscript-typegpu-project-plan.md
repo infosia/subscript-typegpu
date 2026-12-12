@@ -1242,6 +1242,18 @@ Exit:
 - a recorded red: the rejection test against the P34 API layer;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P49 — a depth-only render pipeline (after P48)
+
+A downstream renderer draws a shadow map with no color attachment
+(request of 2026-12-12). `render.md` RN27 adds `renderPipelineDepth`
+and `renderPipelineDepthL`, and RN28 adds the programs. Record:
+`specs/tracking/p49-depth-only-pipeline.md`.
+
+P49 exit: gate-green with b47 and the RN27 reject and trap fixtures,
+each other golden unchanged, a recorded red, `tools/live.sh` green
+with x43 on Metal, and a phase review with no open CRITICAL or MAJOR.
+The Vulkan run is the owner's.
+
 ### P48 — depth comparison in kernels (after P47)
 
 A downstream renderer adds a directional shadow with

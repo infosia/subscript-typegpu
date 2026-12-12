@@ -68,6 +68,30 @@ fn comparison_sampler_descriptor_requires_compare() {
 }
 
 #[test]
+fn depth_only_pipeline_traps_are_named() {
+    if !super::differential::backend_is_available() {
+        return;
+    }
+    let directory = repository_root().join("crates/harness/tests/fixtures/trap");
+    for (name, expected) in [
+        (
+            "depth-only-fragment-entry.ts",
+            "RN27 createRenderPipeline depth-only pipeline requires an empty fragment entry (author)",
+        ),
+        (
+            "depth-only-null-depth-stencil.ts",
+            "RN27 createRenderPipeline depth-only pipeline requires a depthStencil state (author)",
+        ),
+        (
+            "depth-only-subpass.ts",
+            "RN27 createSubpassRenderPipeline depth-only pipeline is unavailable for subpasses (author)",
+        ),
+    ] {
+        assert_trap(&directory.join(name), expected);
+    }
+}
+
+#[test]
 fn runtime_traps_are_named_and_numbered() {
     if !super::differential::backend_is_available() {
         return;

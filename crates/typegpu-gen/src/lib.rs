@@ -313,7 +313,7 @@ fn layout_symbols(module: &Module) -> impl Iterator<Item = &Symbol> {
                 return None;
             };
             let count = pipeline::compute_arity(module, callee)
-                .or_else(|| render::render_shape(module, callee).map(|shape| shape.0))?;
+                .or_else(|| render::render_shape(module, callee).map(|shape| shape.layout_count))?;
             let callback = pipeline::callback_type(module, callee, 0, &global.init.pos).ok()?;
             Some(callback.params.iter().take(count))
         })
@@ -611,7 +611,7 @@ fn generate_checked(entry: &str, module: Module) -> Result<Generated, Vec<Diagno
         .chain(
             render_definitions
                 .iter()
-                .flat_map(|pipeline| [&pipeline.vertex_entry, &pipeline.fragment_entry]),
+                .flat_map(|pipeline| pipeline.entries()),
         )
         .collect::<BTreeSet<_>>();
     // A shell keeps its subscript body for the host lane and never reaches the walker. A kernel is
@@ -719,12 +719,12 @@ fn generate_checked(entry: &str, module: Module) -> Result<Generated, Vec<Diagno
             .iter()
             .map(|pipeline| base_name(&pipeline.entry)),
     );
-    generated_names.extend(render_definitions.iter().flat_map(|pipeline| {
-        [
-            base_name(&pipeline.vertex_entry),
-            base_name(&pipeline.fragment_entry),
-        ]
-    }));
+    generated_names.extend(
+        render_definitions
+            .iter()
+            .flat_map(|pipeline| pipeline.entries())
+            .map(base_name),
+    );
     for layouts in pipeline_definitions
         .iter()
         .map(|pipeline| &pipeline.layouts)

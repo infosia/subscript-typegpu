@@ -1,0 +1,12 @@
+pipeline:created
+plain.depthOnly=true
+shifted.depthOnly=true
+plain_FRAGMENT_ENTRY.length=0
+shifted_FRAGMENT_ENTRY.length=0
+shifted_LAYOUT0.offset.visibility=1
+plain_VERTEX_LAYOUT0.arrayStride=16
+shifted_VERTEX_LAYOUT0.arrayStride=16
+plain_WGSL_LINES=13
+shifted_WGSL_LINES=19
+render:submitted
+PASS

@@ -1,7 +1,7 @@
 # Block: render (RN-rules)
 
 P3 contract. Rev 0, 2026-08-22. Rev 3 (RN18–RN19 index format,
-cull), 2026-08-23. Rev 4 (RN20 strip), 2026-08-24. Rev 5 (RN21 blending), 2026-08-24. Rev 6 (RN1, RN2 inferred type arguments), 2026-10-27. Rev 7 (RN22 depth state), 2026-11-23. Plan §8 P3 governs this block.
+cull), 2026-08-23. Rev 4 (RN20 strip), 2026-08-24. Rev 5 (RN21 blending), 2026-08-24. Rev 6 (RN1, RN2 inferred type arguments), 2026-10-27. Rev 7 (RN22 depth state), 2026-11-23. Rev 8 (RN27, RN28 depth-only pipeline), 2026-12-12. Plan §8 P3 governs this block.
 Kernels are `kernel.md` (K-rules) and apply to vertex and fragment
 kernels. Pipelines are `pipeline.md` (PI-rules) where this block
 does not say otherwise. Schemas are `schema.md`.
@@ -372,6 +372,71 @@ does not say otherwise. Schemas are `schema.md`.
   - A red fixture for each diagnostic of RN24 rule 4 and RN25 rule 7,
     and a trap fixture for RN24 rule 3.
   Red: b41 fails the checker before RN26.
+
+- **RN27 — The depth-only pipeline.** Rev 0, 2026-12-12. A shadow
+  pass writes one depth attachment and no color attachment (request
+  of 2026-12-12).
+  1. `renderPipelineDepth<V, O>(vertex: (value: V, ctx:
+     VertexInvocation) => O, spec)` and `renderPipelineDepthL<L, V,
+     O>(vertex: (res: L, value: V, ctx: VertexInvocation) => O,
+     spec)` declare a pipeline with a vertex kernel and no fragment
+     kernel. Each returns a `RenderPipelineSpec` with `depthOnly:
+     true`. RN1 applies: a module-level `const`, found by declaring
+     file and name.
+  2. `RenderPipelineSpec` gains `depthOnly?: boolean = false`. The
+     other declaration functions copy it. The generator does not read
+     it. A `depthOnly: true` literal in another declaration reaches the
+     rule 7 trap, because its fragment entry is not `""`.
+  3. `O` follows RN7: it needs `position: Vec4f`. RN2 applies to the
+     vertex kernel.
+  4. The module holds `@vertex fn <vert>` and no `@fragment` entry.
+     RN9 applies otherwise. Each binding the vertex kernel reaches has
+     the vertex visibility. A binding that the kernel does not reach
+     is the RN9 diagnostic.
+  5. The support module exports `<name>_FRAGMENT_ENTRY` as `""`, so
+     the `createRenderPipeline` call keeps its RN11 form.
+     `<name>_TARGET_FORMAT` and `<name>_TARGET_FORMATS` are not
+     exported. `<name>_LOCATION` is exported as for RN24.
+  6. The spec literal must have a `depthStencil` member that is not
+     `null`. An absent member or the literal `null` is an RN27
+     diagnostic. `format` stays a required member and the generator
+     and the runtime do not use it. A `targets` member that is not
+     empty is an RN27 diagnostic.
+  7. `createRenderPipeline` with `spec.depthOnly` true gives a
+     descriptor with `fragment` null. It traps with RN27 if
+     `fragmentEntry` is not `""` or `spec.depthStencil` is null.
+     `createSubpassRenderPipeline` with `spec.depthOnly` true traps
+     with RN27.
+  8. `depthBias`, `depthBiasSlopeScale`, and `depthBiasClamp` of
+     `spec.depthStencil` reach the native pipeline unchanged (RN22).
+  9. The draw calls of RN11 do not change. The render pass of a
+     depth-only pipeline has an empty `colorAttachments` list and one
+     depth attachment (API layer).
+- **RN28 — The depth-only programs.** Rev 0, 2026-12-12.
+  1. `b47-depth-only` declares a `renderPipelineDepthL` pipeline that
+     reads a uniform in the vertex kernel and a `renderPipelineDepth`
+     pipeline. It creates both on the gate backend, records one pass
+     with no color attachment, and prints the RN13 markers,
+     `depthOnly`, the fragment entry length, and the layout entry
+     visibility by name. Its WGSL goldens have one `@vertex` entry and
+     no `@fragment` entry.
+  2. `x43-live-depth-only` draws a depth ramp into a `depth32float`
+     texture with a depth-only pipeline and no color attachment. A
+     second depth-only pipeline with a non-zero `depthBias` draws a
+     flat quad into a second region. A compute kernel reads the
+     texture through `TextureDepth2d.load` (TX16) into a storage
+     buffer. The program compares the ramp with the host values
+     exactly. It checks that the biased depth is greater than the
+     same quad without bias, and that the difference is below a
+     bound that the program states. The program has one PI14 scope
+     around all creation calls and the passes, and prints
+     `validation=null`.
+  3. Rejections, each red: a depth-only declaration with no
+     `depthStencil`, with `depthStencil: null`, and with a non-empty
+     `targets` (RN27 rule 6), and a `renderPipelineDepthL` vertex
+     kernel that reaches no binding (RN9). A trap fixture for each
+     RN27 rule 7 trap: a non-empty `fragmentEntry`, a null
+     `depthStencil`, and `createSubpassRenderPipeline`.
 
 ## Rejections
 
