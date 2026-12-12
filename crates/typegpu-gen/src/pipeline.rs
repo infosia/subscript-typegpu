@@ -24,13 +24,15 @@ pub(crate) enum BindingKind {
         TextureViewDimension,
     ),
     Sampler,
+    ComparisonSampler,
     Guard,
 }
 
-/// The sampled type of a texture binding (TX1).
+/// The sampled type of a texture binding (TX1, TX15).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TextureSampleType {
     Float,
+    Depth,
 }
 
 /// The view dimension of a texture binding (TX1).
@@ -59,10 +61,11 @@ impl TextureViewDimension {
 }
 
 impl TextureSampleType {
-    /// Returns the sampled type argument of the emitted WGSL `texture_2d` type.
-    pub(crate) fn wgsl(self) -> &'static str {
+    /// Returns the WGSL type of the sampled texture.
+    pub(crate) fn wgsl(self, dimension: TextureViewDimension) -> String {
         match self {
-            Self::Float => "f32",
+            Self::Float => format!("texture_{}<f32>", dimension.wgsl()),
+            Self::Depth => "texture_depth_2d".to_owned(),
         }
     }
 
@@ -70,6 +73,7 @@ impl TextureSampleType {
     pub(crate) fn webgpu(self) -> &'static str {
         match self {
             Self::Float => "float",
+            Self::Depth => "depth",
         }
     }
 }
@@ -151,7 +155,8 @@ impl BindingKind {
             Self::InputAttachment(_)
             | Self::Texture(_, _)
             | Self::StorageTexture(_, _, _)
-            | Self::Sampler => "",
+            | Self::Sampler
+            | Self::ComparisonSampler => "",
         }
     }
 
@@ -165,6 +170,7 @@ impl BindingKind {
             Self::Texture(_, _) => "texture",
             Self::StorageTexture(_, _, _) => "storageTexture",
             Self::Sampler => "sampler",
+            Self::ComparisonSampler => "comparisonSampler",
             Self::Guard => "guard",
         }
     }
@@ -338,24 +344,14 @@ pub(crate) fn library_class<'a>(
 ///
 /// # Errors
 ///
-/// Returns a TX1 diagnostic for a comparison sampler, a texture sample type outside `f32`, and a
-/// storage texture format outside the marker set. A library wrapper that lost a marker field gives
-/// a generator diagnostic.
+/// Returns a TX1 diagnostic for a sampled color texture type outside `f32` or a storage texture
+/// format outside the marker set. A missing library marker field gives a generator diagnostic.
 fn wrapper(
     module: &Module,
     input_index: u32,
     ty: &Type,
     pos: &Pos,
 ) -> Result<Option<(BindingKind, Type)>, Diagnostic> {
-    // A comparison sampler needs a typed comparison operation set that this revision does not
-    // define, so the check precedes the wrapper match (TX1).
-    if class_name(module, ty).is_some_and(|name| name == "ComparisonSampler") {
-        return Err(diagnostic(
-            "TX1",
-            "comparison samplers are not supported in this revision",
-            pos.clone(),
-        ));
-    }
     let Some(class) = library_class(module, ty) else {
         return Ok(None);
     };
@@ -407,6 +403,11 @@ fn wrapper(
                     TextureViewDimension::TwoD
                 },
             ),
+            Type::F32,
+        )));
+    } else if class.name == "TextureDepth2d" {
+        return Ok(Some((
+            BindingKind::Texture(TextureSampleType::Depth, TextureViewDimension::TwoD),
             Type::F32,
         )));
     } else if class.name.starts_with("StorageTexture2d<")
@@ -464,6 +465,8 @@ fn wrapper(
         )));
     } else if class.name == "Sampler" {
         return Ok(Some((BindingKind::Sampler, ty.clone())));
+    } else if class.name == "ComparisonSampler" {
+        return Ok(Some((BindingKind::ComparisonSampler, ty.clone())));
     } else {
         return Ok(None);
     };

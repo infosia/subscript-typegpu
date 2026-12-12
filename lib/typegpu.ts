@@ -220,6 +220,72 @@ export class Texture2d<T> {
   }
 }
 
+/** A `texture_depth_2d` binding backed by a row-major depth image on the host. */
+export class TextureDepth2d {
+  constructor(private depths: f32[], private width: u32, private height: u32) {}
+
+  dimensions(): Vec2u {
+    return new Vec2u(this.width, this.height);
+  }
+
+  load(coords: Vec2i, level: u32): f32 {
+    if (level != 0) {
+      authorTrap("TX16", "TextureDepth2d.load", `level=${level} is not supported`);
+    }
+    if (coords.x < 0 || coords.y < 0
+      || (coords.x as u32) >= this.width || (coords.y as u32) >= this.height) {
+      return 0.0;
+    }
+    const index: u32 = (coords.y as u32) * this.width + (coords.x as u32);
+    return this.depths[index as i32];
+  }
+
+  /** Compares level-zero depths and filters the resulting zeros and ones. */
+  sampleCompareLevel(sampler: ComparisonSampler, uv: Vec2f, reference: f32): f32 {
+    if (this.width == 0 || this.height == 0) return 0.0;
+    const u: f32 = uv.x * (this.width as f32);
+    const v: f32 = uv.y * (this.height as f32);
+    if (sampler.filter == "nearest") {
+      return this.compareTexel(Math.floor(u as f64) as i32, Math.floor(v as f64) as i32, sampler, reference);
+    }
+
+    const texelX: f32 = u - 0.5;
+    const texelY: f32 = v - 0.5;
+    const x: i32 = Math.floor(texelX as f64) as i32;
+    const y: i32 = Math.floor(texelY as f64) as i32;
+    const wx: f32 = texelX - (x as f32);
+    const wy: f32 = texelY - (y as f32);
+    const topLeft = this.compareTexel(x, y, sampler, reference);
+    const topRight = this.compareTexel(x + 1, y, sampler, reference);
+    const bottomLeft = this.compareTexel(x, y + 1, sampler, reference);
+    const bottomRight = this.compareTexel(x + 1, y + 1, sampler, reference);
+    const top: f32 = topLeft * (1.0 - wx) + topRight * wx;
+    const bottom: f32 = bottomLeft * (1.0 - wx) + bottomRight * wx;
+    return top * (1.0 - wy) + bottom * wy;
+  }
+
+  /** Uses the same level-zero comparison as `sampleCompareLevel` on the host. */
+  sampleCompare(sampler: ComparisonSampler, uv: Vec2f, reference: f32): f32 {
+    return this.sampleCompareLevel(sampler, uv, reference);
+  }
+
+  private compareTexel(x: i32, y: i32, sampler: ComparisonSampler, reference: f32): f32 {
+    const coords = new Vec2i(
+      addressTexel(x, this.width as i32, sampler.addressModeU),
+      addressTexel(y, this.height as i32, sampler.addressModeV),
+    );
+    const depth = this.load(coords, 0);
+    const compare = sampler.compare;
+    if (compare == "less") return reference < depth ? 1.0 : 0.0;
+    if (compare == "equal") return reference == depth ? 1.0 : 0.0;
+    if (compare == "less-equal") return reference <= depth ? 1.0 : 0.0;
+    if (compare == "greater") return reference > depth ? 1.0 : 0.0;
+    if (compare == "not-equal") return reference != depth ? 1.0 : 0.0;
+    if (compare == "greater-equal") return reference >= depth ? 1.0 : 0.0;
+    return compare == "always" ? 1.0 : 0.0;
+  }
+}
+
 /** Applies an address mode to an integer texel coordinate. */
 function addressTexel(t: i32, extent: i32, mode: GPUAddressMode): i32 {
   if (mode == "repeat") return ((t % extent) + extent) % extent;
@@ -249,6 +315,16 @@ export class Sampler {
   }
 }
 
+/** A `sampler_comparison` binding with a compare function, filter, and U and V address modes. */
+export class ComparisonSampler {
+  constructor(
+    public compare: GPUCompareFunction,
+    public filter: GPUFilterMode,
+    public addressModeU: GPUAddressMode = "clamp-to-edge",
+    public addressModeV: GPUAddressMode = "clamp-to-edge",
+  ) {}
+}
+
 /**
  * Creates a host sampler with the descriptor's U and V address modes.
  * Nearest minification and magnification filters permit level-zero samples.
@@ -259,6 +335,16 @@ export function samplerFromDescriptor(descriptor: GPUSamplerDescriptor): Sampler
     return new Sampler("nearest", descriptor.addressModeU, descriptor.addressModeV);
   }
   return new Sampler("non-nearest", descriptor.addressModeU, descriptor.addressModeV);
+}
+
+/** Creates a host comparison sampler from the descriptor's compare, magnification, and U and V modes. */
+export function comparisonSamplerFromDescriptor(descriptor: GPUSamplerDescriptor): ComparisonSampler {
+  if (descriptor.compare != undefined) {
+    const filter: GPUFilterMode = descriptor.magFilter == "linear" ? "linear" : "nearest";
+    return new ComparisonSampler(descriptor.compare, filter, descriptor.addressModeU, descriptor.addressModeV);
+  }
+  authorTrap("TX17", "comparisonSamplerFromDescriptor", "descriptor is missing compare");
+  return new ComparisonSampler("never", "nearest");
 }
 
 /**

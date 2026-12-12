@@ -36,7 +36,9 @@ fn resources(layout: &crate::pipeline::Layout) -> impl Iterator<Item = (&str, &s
             BindingKind::Texture(_, _) | BindingKind::StorageTexture(_, _, _) => {
                 ("GPUTextureView", "textureResource")
             }
-            BindingKind::Sampler => ("GPUSampler", "samplerResource"),
+            BindingKind::Sampler | BindingKind::ComparisonSampler => {
+                ("GPUSampler", "samplerResource")
+            }
         };
         Some((binding.name.as_str(), ty, factory))
     })
@@ -345,6 +347,9 @@ fn emit_binding_entry(
             )
         }
         BindingKind::Sampler => "minBindingSize: 0, samplerType: \"filtering\"".to_owned(),
+        BindingKind::ComparisonSampler => {
+            "minBindingSize: 0, samplerType: \"comparison\"".to_owned()
+        }
     };
     out.push_str(&format!(
         "  {{ binding: {}, visibility: {visibility}, kind: \"{}\", {tail} }},\n",

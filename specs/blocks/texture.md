@@ -3,22 +3,23 @@
 P5 contract. Rev 0, 2026-08-23. Rev 1 (TX1, TX2, TX3, TX8),
 Rev 2 (TX9, TX10 upload), 2026-08-24. Rev 3 (TX11, TX12 read
 access), 2026-08-24. Rev 4 (TX13, TX14 array textures),
-2026-09-01.
+2026-09-01. Rev 5 (TX1 Rev 2, TX15 to TX18 depth comparison),
+2026-12-12.
 2026-08-23. Plan §8 P5 governs this block.
 Kernels are `kernel.md`, pipelines `pipeline.md`, render `render.md`.
 
 ## Binding wrappers
 
-- **TX1 — The texture wrappers.** Rev 1. `Texture2d<f32>` emits
+- **TX1 — The texture wrappers.** Rev 2, 2026-12-12. `Texture2d<f32>` emits
   `var name: texture_2d<f32>`. `Sampler` emits `var name: sampler`.
   `StorageTexture2d<F>` emits `var name: texture_storage_2d<F,
   write>` where `F` is a library format marker class with float
   channels (`Rgba8unorm`, `Rgba16float`, `R32float`, `Rgba32float`)
   and the access is `write`. `Texture2d<i32>`, `Texture2d<u32>`,
-  an integer format, and a comparison sampler are diagnostics in
-  this revision: each needs a typed `Vec4i`/`Vec4u` operation set
-  that a later revision adds. A layout class field of any of these
-  kinds is a binding like a buffer wrapper (PI3, PI5). The wrappers
+  and an integer format are diagnostics in this revision: each
+  needs a typed `Vec4i`/`Vec4u` operation set that a later revision
+  adds. Rev 2 moves the comparison sampler to TX15. A layout class
+  field of any of these kinds is a binding like a buffer wrapper (PI3, PI5). The wrappers
   have real host bodies over a `Vec4f[]` image of known width and
   height, so a kernel runs on the host. An operation the generator
   rejects has a host body that traps with its rule id (RC-9).
@@ -148,3 +149,81 @@ Kernels are `kernel.md`, pipelines `pipeline.md`, render `render.md`.
   one single-layer `2d` view of the result back, and compares
   against the host lane. The backend probe precedes the
   implementation, the P11 slice 3 procedure.
+
+## Depth comparison (P48)
+
+- **TX15 — The depth wrappers.** Rev 0, 2026-12-12. A shadow pass
+  reads a depth texture through a comparison sampler (request of
+  2026-12-12).
+  1. `TextureDepth2d` emits `var name: texture_depth_2d`. Its layout
+     entry has the kind `texture`, the sample type `"depth"`, and the
+     view dimension `"2d"`.
+  2. `ComparisonSampler` emits `var name: sampler_comparison`. Its
+     layout entry has the kind `comparisonSampler` and the sampler
+     type `"comparison"`.
+  3. A layout class field of either wrapper is a binding like the TX1
+     wrappers (PI3, PI5). `textureResource` binds a view of a
+     `depth32float` or `depth24plus` texture to a `TextureDepth2d`
+     entry. `samplerResource` binds a sampler that has `compare` to a
+     `ComparisonSampler` entry. TX4 applies unchanged.
+  4. The host `TextureDepth2d` holds an `f32[]` image of known width
+     and height. Its constructor is `(depths: f32[], width: u32,
+     height: u32)`.
+  5. The host `ComparisonSampler` holds a `GPUCompareFunction`, a
+     filter (`nearest` or `linear`), and the U and V address modes.
+     Its constructor is `(compare, filter, addressModeU =
+     "clamp-to-edge", addressModeV = "clamp-to-edge")`.
+  6. A helper parameter of either wrapper is not in K37. K2 and K5
+     keep the rejection.
+- **TX16 — The depth calls.** Rev 0, 2026-12-12. Methods on
+  `TextureDepth2d` map to WGSL:
+  1. `dimensions(): Vec2u` → `textureDimensions(t)`.
+  2. `load(coords: Vec2i, level: u32): f32` → `textureLoad(t, coords,
+     level)`.
+  3. `sampleCompare(sampler: ComparisonSampler, uv: Vec2f, reference:
+     f32): f32` → `textureSampleCompare(t, s, uv, reference)`. It is
+     legal in a fragment kernel only. In a compute or vertex kernel,
+     it is a TX16 diagnostic.
+  4. `sampleCompareLevel(sampler: ComparisonSampler, uv: Vec2f,
+     reference: f32): f32` → `textureSampleCompareLevel(t, s, uv,
+     reference)`. It is legal in each stage.
+  5. The host bodies read level 0. A `load` with a level other than 0
+     traps with TX16. A `load` outside the image returns 0.
+  6. The host compare of one texel applies the sampler's compare
+     function as `reference OP depth`, where `OP` is the WebGPU
+     function: `never`, `less`, `equal`, `less-equal`, `greater`,
+     `not-equal`, `greater-equal`, `always`. A pass is 1 and a fail
+     is 0. The host does not clamp the reference.
+  7. The host `nearest` filter compares the texel at `floor(uv *
+     size)` after the address modes. The host `linear` filter
+     compares the four texels around `uv * size - 0.5` after the
+     address modes and blends the four results with the bilinear
+     weights. `sampleCompare` and `sampleCompareLevel` have the same
+     host body.
+  8. A GPU applies its own filter weights. A live program compares an
+     exact result (0 or 1) exactly, and a blended result within a
+     tolerance that the program states.
+- **TX17 — The host comparison sampler from a descriptor.** Rev 0,
+  2026-12-12. `comparisonSamplerFromDescriptor(descriptor:
+  GPUSamplerDescriptor): ComparisonSampler` copies `compare`, the U
+  and V address modes, and the filter. The filter is `linear` if
+  `magFilter` is `"linear"`, else `nearest`. A descriptor without
+  `compare` traps with TX17. `samplerFromDescriptor` does not change.
+- **TX18 — The depth programs.** Rev 0, 2026-12-12.
+  1. `b46-depth-compare` declares one layout class with both
+     wrappers. A compute kernel calls `dimensions`, `load`, and
+     `sampleCompareLevel`. A fragment kernel calls `sampleCompare`.
+     The program prints the layout entries' kind, sample type, and
+     sampler type by name. It runs the host bodies for each compare
+     function with the `nearest` and the `linear` filter and prints
+     the results.
+  2. `x42-live-depth-compare` renders a known depth ramp into a
+     `depth32float` texture. A second pass reads it in a fragment
+     kernel with `less-equal` comparison samplers at fixed points
+     and references. It writes the results to a color target and
+     compares the readback with the host bodies. A point between two
+     texels with a `linear` sampler gives a value strictly between 0
+     and 1.
+  3. Rejections, each red: `sampleCompare` in a compute kernel and in
+     a vertex kernel (TX16), and a descriptor without `compare` (a
+     TX17 trap fixture).

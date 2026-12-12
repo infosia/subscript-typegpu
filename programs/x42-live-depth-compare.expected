@@ -1,0 +1,6 @@
+inputs:written
+passes:validated
+draw:submitted
+readback:complete
+depth comparisons matched (border tolerance=0.05)
+PASS

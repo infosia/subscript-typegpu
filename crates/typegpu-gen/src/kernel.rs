@@ -12,7 +12,8 @@ use subscript_compiler::{Diagnostic, Pos, RuleCode, Type};
 
 use crate::mapping::{self, MethodEmission};
 use crate::pipeline::{
-    library_class, BindingKind, Pipeline, StorageTextureAccess, TextureViewDimension,
+    library_class, BindingKind, Pipeline, StorageTextureAccess, TextureSampleType,
+    TextureViewDimension,
 };
 use crate::render::RenderPipeline;
 use crate::schema::Schema;
@@ -1287,11 +1288,7 @@ fn binding_declaration(
             wgsl_type(module, &binding.item_ty, &binding.pos)?,
         ),
         BindingKind::Texture(sample, dimension) => {
-            format!(
-                "var {name}: texture_{}<{}>;",
-                dimension.wgsl(),
-                sample.wgsl()
-            )
+            format!("var {name}: {};", sample.wgsl(dimension))
         }
         BindingKind::StorageTexture(format, access, dimension) => {
             format!(
@@ -1306,6 +1303,7 @@ fn binding_declaration(
             crate::wgsl_u32_literal(index)
         ),
         BindingKind::Sampler => format!("var {name}: sampler;"),
+        BindingKind::ComparisonSampler => format!("var {name}: sampler_comparison;"),
     };
     Ok(format!(
         "@group({}) @binding({}) {declaration}\n",
@@ -3882,6 +3880,33 @@ impl<'a> Emitter<'a> {
                             format!("textureLoad({}, {coords}, {layer}, {level})", binding.name)
                         }
                         (
+                            BindingKind::Texture(TextureSampleType::Depth, _),
+                            "sampleCompareLevel",
+                            [sampler, uv, reference],
+                        ) => {
+                            format!(
+                                "textureSampleCompareLevel({}, {sampler}, {uv}, {reference})",
+                                binding.name
+                            )
+                        }
+                        (
+                            BindingKind::Texture(TextureSampleType::Depth, _),
+                            "sampleCompare",
+                            [sampler, uv, reference],
+                        ) => {
+                            if self.invocation_kind != InvocationKind::Fragment {
+                                return Err(diagnostic(
+                                    "TX16",
+                                    "TextureDepth2d.sampleCompare is legal only in a fragment kernel",
+                                    expr.pos.clone(),
+                                ));
+                            }
+                            format!(
+                                "textureSampleCompare({}, {sampler}, {uv}, {reference})",
+                                binding.name
+                            )
+                        }
+                        (
                             BindingKind::Texture(_, TextureViewDimension::TwoD),
                             "sampleLevel",
                             [sampler, uv, level],
@@ -4001,7 +4026,7 @@ impl<'a> Emitter<'a> {
                                 expr.pos.clone(),
                             ));
                         }
-                        (BindingKind::Sampler, _, _) => {
+                        (BindingKind::Sampler | BindingKind::ComparisonSampler, _, _) => {
                             return Err(diagnostic(
                                 "K10",
                                 format!("binding method `{name}` is outside K10"),

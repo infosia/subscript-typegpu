@@ -58,6 +58,16 @@ fn assert_accept_export(fixture: &Path, export: &str) {
 }
 
 #[test]
+fn comparison_sampler_descriptor_requires_compare() {
+    let fixture = repository_root()
+        .join("crates/harness/tests/fixtures/trap/comparison-sampler-missing-compare.ts");
+    assert_trap(
+        &fixture,
+        "TX17 comparisonSamplerFromDescriptor descriptor is missing compare (author)",
+    );
+}
+
+#[test]
 fn runtime_traps_are_named_and_numbered() {
     if !super::differential::backend_is_available() {
         return;

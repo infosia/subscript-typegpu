@@ -1,0 +1,60 @@
+depthCompare.source kind=texture sampleType=depth viewDimension=2d
+depthCompare.comparison kind=comparisonSampler samplerType=comparison
+depthRender.source kind=texture sampleType=depth viewDimension=2d
+depthRender.comparison kind=comparisonSampler samplerType=comparison
+host:depthCompare=1,0.5
+compare:dimensions=2,2
+compare:load=0.75
+compare:load-outside=0
+compare:never nearest reference=-0.25 result=0
+compare:never nearest reference=0.25 result=0
+compare:never nearest reference=1.25 result=0
+compare:never linear reference=-0.25 result=0
+compare:never linear reference=0.25 result=0
+compare:never linear reference=1.25 result=0
+compare:less nearest reference=-0.25 result=1
+compare:less nearest reference=0.25 result=0
+compare:less nearest reference=1.25 result=0
+compare:less linear reference=-0.25 result=1
+compare:less linear reference=0.25 result=0
+compare:less linear reference=1.25 result=0
+compare:equal nearest reference=-0.25 result=0
+compare:equal nearest reference=0.25 result=1
+compare:equal nearest reference=1.25 result=0
+compare:equal linear reference=-0.25 result=0
+compare:equal linear reference=0.25 result=1
+compare:equal linear reference=1.25 result=0
+compare:less-equal nearest reference=-0.25 result=1
+compare:less-equal nearest reference=0.25 result=1
+compare:less-equal nearest reference=1.25 result=0
+compare:less-equal linear reference=-0.25 result=1
+compare:less-equal linear reference=0.25 result=1
+compare:less-equal linear reference=1.25 result=0
+compare:greater nearest reference=-0.25 result=0
+compare:greater nearest reference=0.25 result=0
+compare:greater nearest reference=1.25 result=1
+compare:greater linear reference=-0.25 result=0
+compare:greater linear reference=0.25 result=0
+compare:greater linear reference=1.25 result=1
+compare:not-equal nearest reference=-0.25 result=1
+compare:not-equal nearest reference=0.25 result=0
+compare:not-equal nearest reference=1.25 result=1
+compare:not-equal linear reference=-0.25 result=1
+compare:not-equal linear reference=0.25 result=0
+compare:not-equal linear reference=1.25 result=1
+compare:greater-equal nearest reference=-0.25 result=0
+compare:greater-equal nearest reference=0.25 result=1
+compare:greater-equal nearest reference=1.25 result=1
+compare:greater-equal linear reference=-0.25 result=0
+compare:greater-equal linear reference=0.25 result=1
+compare:greater-equal linear reference=1.25 result=1
+compare:always nearest reference=-0.25 result=1
+compare:always nearest reference=0.25 result=1
+compare:always nearest reference=1.25 result=1
+compare:always linear reference=-0.25 result=1
+compare:always linear reference=0.25 result=1
+compare:always linear reference=1.25 result=1
+compare:less-equal linear border=0.5
+compare:less-equal linear wx=0.25 result=0.25
+compare:less-equal linear wy=0.25 result=0.25
+PASS

@@ -1242,6 +1242,19 @@ Exit:
 - a recorded red: the rejection test against the P34 API layer;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P48 — depth comparison in kernels (after P47)
+
+A downstream renderer adds a directional shadow with
+percentage-closer filtering (request of 2026-12-12). `texture.md`
+TX15 to TX18 add `TextureDepth2d`, `ComparisonSampler`, and the
+compare calls. TX1 Rev 2 drops the comparison sampler diagnostic.
+Record: `specs/tracking/p48-depth-compare.md`.
+
+P48 exit: gate-green with b46 and the TX16 and TX17 reject fixtures,
+each other golden unchanged, a recorded red, `tools/live.sh` green
+with x42 on Metal, and a phase review with no open CRITICAL or MAJOR.
+The Vulkan run is the owner's.
+
 ### P47 — a ship session (after P46)
 
 A downstream window host calls a program export by export and runs
