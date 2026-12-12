@@ -394,3 +394,19 @@ use the same features as above.
   `x` program. `x40-live-backend-type` passed on Vulkan.
 
 The findings and the open items above are unchanged.
+
+### Re-run at `6a24d6c` (2026-12-12)
+
+subscript-typegpu at `6a24d6c`, yawgpu at `e542064`. The libraries
+use the same features as above.
+
+- `tools/gate.sh --require-backend` on Noop: green, 532 passed,
+  1 ignored, 731 s. The harness ran one test in a separate executable
+  run (16.73 s) and 80 tests in the main run (452.58 s). The C
+  forwarder `crates/harness/c/subscript_typegpu_forward.c` compiled
+  on this host. The `audit` step printed commit `6f2f9f0c` and
+  `age-days 3`, and read 324 crate dependencies.
+- `tools/live.sh` with `SUBSCRIPT_TYPEGPU_BACKEND=vulkan`: green,
+  1 passed, 389 s.
+
+The findings and the open items above are unchanged.
