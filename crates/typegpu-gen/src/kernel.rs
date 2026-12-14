@@ -3893,19 +3893,26 @@ impl<'a> Emitter<'a> {
                         (
                             BindingKind::Texture(TextureSampleType::Depth, _),
                             "sampleCompareLevel",
-                            [sampler, uv, reference],
+                            [sampler, coords, reference],
                         ) => {
                             format!(
-                                "textureSampleCompareLevel({}, {sampler}, {uv}, {reference})",
+                                "textureSampleCompareLevel({}, {sampler}, {coords}, {reference})",
                                 binding.name
                             )
                         }
                         (
-                            BindingKind::Texture(TextureSampleType::Depth, _),
+                            BindingKind::Texture(TextureSampleType::Depth, dimension),
                             "sampleCompare",
-                            [sampler, uv, reference],
+                            [sampler, coords, reference],
                         ) => {
                             if self.invocation_kind != InvocationKind::Fragment {
+                                if dimension == TextureViewDimension::Cube {
+                                    return Err(diagnostic(
+                                        "TX19",
+                                        "TextureDepthCube.sampleCompare is legal only in a fragment kernel",
+                                        expr.pos.clone(),
+                                    ));
+                                }
                                 return Err(diagnostic(
                                     "TX16",
                                     "TextureDepth2d.sampleCompare is legal only in a fragment kernel",
@@ -3913,7 +3920,7 @@ impl<'a> Emitter<'a> {
                                 ));
                             }
                             format!(
-                                "textureSampleCompare({}, {sampler}, {uv}, {reference})",
+                                "textureSampleCompare({}, {sampler}, {coords}, {reference})",
                                 binding.name
                             )
                         }

@@ -1242,6 +1242,19 @@ Exit:
 - a recorded red: the rejection test against the P34 API layer;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P50 — a cube depth texture binding (after P49)
+
+A downstream renderer adds a point-light shadow with six depth faces
+(request of 2026-12-14). `texture.md` TX19 to TX21 add
+`TextureDepthCube`, its compare calls, and the host face selection.
+Record: `specs/tracking/p50-depth-cube.md`.
+
+P50 exit: gate-green with b48 and the TX19 reject and TX20 trap
+fixtures, each other golden unchanged, a recorded red, `tools/live.sh`
+green with x44 on Metal, a recorded red of x44 with two swapped
+layers, and a phase review with no open CRITICAL or MAJOR. The Vulkan
+run is the owner's.
+
 ### P49 — a depth-only render pipeline (after P48)
 
 A downstream renderer draws a shadow map with no color attachment

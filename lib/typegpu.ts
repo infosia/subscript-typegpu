@@ -1,6 +1,6 @@
 /** Runtime bindings shared by generated TypeGPU support modules and programs. */
 
-import { Vec2f, Vec2i, Vec2u, Vec3u, Vec4f } from "./typegpu-types";
+import { Vec2f, Vec2i, Vec2u, Vec3f, Vec3u, Vec4f } from "./typegpu-types";
 import {
   GPUBindGroup,
   GPUBindGroupEntry,
@@ -275,16 +275,78 @@ export class TextureDepth2d {
       addressTexel(x, this.width as i32, sampler.addressModeU),
       addressTexel(y, this.height as i32, sampler.addressModeV),
     );
-    const depth = this.load(coords, 0);
-    const compare = sampler.compare;
-    if (compare == "less") return reference < depth ? 1.0 : 0.0;
-    if (compare == "equal") return reference == depth ? 1.0 : 0.0;
-    if (compare == "less-equal") return reference <= depth ? 1.0 : 0.0;
-    if (compare == "greater") return reference > depth ? 1.0 : 0.0;
-    if (compare == "not-equal") return reference != depth ? 1.0 : 0.0;
-    if (compare == "greater-equal") return reference >= depth ? 1.0 : 0.0;
-    return compare == "always" ? 1.0 : 0.0;
+    return compareDepth(sampler.compare, reference, this.load(coords, 0));
   }
+}
+
+/** A `texture_depth_cube` binding backed by six row-major depth faces on the host. */
+export class TextureDepthCube {
+  constructor(private depths: f32[], private size: u32) {}
+
+  dimensions(): Vec2u {
+    return new Vec2u(this.size, this.size);
+  }
+
+  /** Compares the nearest level-zero texel on the face selected by the direction. */
+  sampleCompareLevel(sampler: ComparisonSampler, direction: Vec3f, reference: f32): f32 {
+    if (sampler.filter == "linear") {
+      authorTrap("TX20", "TextureDepthCube.sampleCompareLevel", "filter=linear is not supported");
+    }
+    const x = direction.x;
+    const y = direction.y;
+    const z = direction.z;
+    if (this.size == 0 || (x == 0.0 && y == 0.0 && z == 0.0)) return 0.0;
+
+    const ax: f32 = Math.abs(x as f64) as f32;
+    const ay: f32 = Math.abs(y as f64) as f32;
+    const az: f32 = Math.abs(z as f64) as f32;
+    let face: u32;
+    let sc: f32;
+    let tc: f32;
+    let major: f32;
+    if (ax >= ay && ax >= az) {
+      face = x > 0.0 ? 0 : 1;
+      sc = x > 0.0 ? -z : z;
+      tc = -y;
+      major = ax;
+    } else if (ay >= az) {
+      face = y > 0.0 ? 2 : 3;
+      sc = x;
+      tc = y > 0.0 ? z : -z;
+      major = ay;
+    } else {
+      face = z > 0.0 ? 4 : 5;
+      sc = z > 0.0 ? x : -x;
+      tc = -y;
+      major = az;
+    }
+
+    const u: f32 = (sc / major + 1.0) * 0.5;
+    const v: f32 = (tc / major + 1.0) * 0.5;
+    const size = this.size;
+    const px: i32 = addressTexel(Math.floor((u * (size as f32)) as f64) as i32, size as i32, "clamp-to-edge");
+    const py: i32 = addressTexel(Math.floor((v * (size as f32)) as f64) as i32, size as i32, "clamp-to-edge");
+    const index: u32 = (face * size + (py as u32)) * size + (px as u32);
+    return compareDepth(sampler.compare, reference, this.depths[index as i32]);
+  }
+
+  /** Uses the same level-zero comparison as `sampleCompareLevel` on the host. */
+  sampleCompare(sampler: ComparisonSampler, direction: Vec3f, reference: f32): f32 {
+    if (sampler.filter == "linear") {
+      authorTrap("TX20", "TextureDepthCube.sampleCompare", "filter=linear is not supported");
+    }
+    return this.sampleCompareLevel(sampler, direction, reference);
+  }
+}
+
+function compareDepth(compare: GPUCompareFunction, reference: f32, depth: f32): f32 {
+  if (compare == "less") return reference < depth ? 1.0 : 0.0;
+  if (compare == "equal") return reference == depth ? 1.0 : 0.0;
+  if (compare == "less-equal") return reference <= depth ? 1.0 : 0.0;
+  if (compare == "greater") return reference > depth ? 1.0 : 0.0;
+  if (compare == "not-equal") return reference != depth ? 1.0 : 0.0;
+  if (compare == "greater-equal") return reference >= depth ? 1.0 : 0.0;
+  return compare == "always" ? 1.0 : 0.0;
 }
 
 /** Applies an address mode to an integer texel coordinate. */

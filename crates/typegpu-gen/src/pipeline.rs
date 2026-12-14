@@ -40,6 +40,7 @@ pub(crate) enum TextureSampleType {
 pub(crate) enum TextureViewDimension {
     TwoD,
     TwoDArray,
+    Cube,
 }
 
 impl TextureViewDimension {
@@ -48,6 +49,7 @@ impl TextureViewDimension {
         match self {
             Self::TwoD => "2d",
             Self::TwoDArray => "2d_array",
+            Self::Cube => "cube",
         }
     }
 
@@ -56,6 +58,7 @@ impl TextureViewDimension {
         match self {
             Self::TwoD => "2d",
             Self::TwoDArray => "2d-array",
+            Self::Cube => "cube",
         }
     }
 }
@@ -65,7 +68,7 @@ impl TextureSampleType {
     pub(crate) fn wgsl(self, dimension: TextureViewDimension) -> String {
         match self {
             Self::Float => format!("texture_{}<f32>", dimension.wgsl()),
-            Self::Depth => "texture_depth_2d".to_owned(),
+            Self::Depth => format!("texture_depth_{}", dimension.wgsl()),
         }
     }
 
@@ -408,6 +411,11 @@ fn wrapper(
     } else if class.name == "TextureDepth2d" {
         return Ok(Some((
             BindingKind::Texture(TextureSampleType::Depth, TextureViewDimension::TwoD),
+            Type::F32,
+        )));
+    } else if class.name == "TextureDepthCube" {
+        return Ok(Some((
+            BindingKind::Texture(TextureSampleType::Depth, TextureViewDimension::Cube),
             Type::F32,
         )));
     } else if class.name.starts_with("StorageTexture2d<")

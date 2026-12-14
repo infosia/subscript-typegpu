@@ -68,6 +68,16 @@ fn comparison_sampler_descriptor_requires_compare() {
 }
 
 #[test]
+fn depth_cube_comparison_requires_nearest() {
+    let fixture =
+        repository_root().join("crates/harness/tests/fixtures/trap/depth-cube-linear-sampler.ts");
+    assert_trap(
+        &fixture,
+        "TX20 TextureDepthCube.sampleCompareLevel filter=linear is not supported (author)",
+    );
+}
+
+#[test]
 fn depth_only_pipeline_traps_are_named() {
     if !super::differential::backend_is_available() {
         return;

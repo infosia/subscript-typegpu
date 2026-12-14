@@ -1,0 +1,16 @@
+cube:cubeCompare.source kind=texture sampleType=depth viewDimension=cube
+cube:cubeCompare.comparison kind=comparisonSampler samplerType=comparison
+cube:cubeRender.source kind=texture sampleType=depth viewDimension=cube
+cube:cubeRender.comparison kind=comparisonSampler samplerType=comparison
+cube:dimensions=4,4
+cube:texels +x (0,1)=1,0 (3,2)=1,0
+cube:texels -x (0,1)=1,0 (3,2)=1,0
+cube:texels +y (0,1)=1,0 (3,2)=1,0
+cube:texels -y (0,1)=1,0 (3,2)=1,0
+cube:texels +z (0,1)=1,0 (3,2)=1,0
+cube:texels -z (0,1)=1,0 (3,2)=1,0
+cube:faces (+x,-x,+y,-y,+z,-z)=1,2,3,4,5,6
+cube:ties (x/y,y/z)=0,0
+cube:zero=0
+host:cubeCompare faces=1,2,3,4,5,6 orientation=12/12
+PASS

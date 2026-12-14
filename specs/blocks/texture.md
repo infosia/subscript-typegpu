@@ -4,7 +4,7 @@ P5 contract. Rev 0, 2026-08-23. Rev 1 (TX1, TX2, TX3, TX8),
 Rev 2 (TX9, TX10 upload), 2026-08-24. Rev 3 (TX11, TX12 read
 access), 2026-08-24. Rev 4 (TX13, TX14 array textures),
 2026-09-01. Rev 5 (TX1 Rev 2, TX15 to TX18 depth comparison),
-2026-12-12.
+2026-12-12. Rev 6 (TX19 to TX21 cube depth comparison), 2026-12-14.
 2026-08-23. Plan §8 P5 governs this block.
 Kernels are `kernel.md`, pipelines `pipeline.md`, render `render.md`.
 
@@ -227,3 +227,103 @@ Kernels are `kernel.md`, pipelines `pipeline.md`, render `render.md`.
   3. Rejections, each red: `sampleCompare` in a compute kernel and in
      a vertex kernel (TX16), and a descriptor without `compare` (a
      TX17 trap fixture).
+
+## Cube depth comparison (P50)
+
+- **TX19 — The cube depth wrapper.** Rev 0, 2026-12-14. A point-light
+  shadow reads six depth faces through one cube binding (request of
+  2026-12-14).
+  1. `TextureDepthCube` emits `var name: texture_depth_cube`. Its
+     layout entry has the kind `texture`, the sample type `"depth"`,
+     and the view dimension `"cube"`.
+  2. A layout class field of `TextureDepthCube` is a binding like the
+     TX15 wrappers. `textureResource` binds a view with the dimension
+     `"cube"` of a `depth32float` or `depth24plus` texture with six
+     array layers. TX4 applies unchanged.
+  3. The host `TextureDepthCube` holds six square `f32[]` faces in one
+     array, face after face, each face row-major. Its constructor is
+     `(depths: f32[], size: u32)`. Face `k` is array layer `k`, in the
+     order `+x`, `-x`, `+y`, `-y`, `+z`, `-z`.
+  4. A helper parameter of `TextureDepthCube` is not in K37. K2 and K5
+     keep the rejection.
+  5. Methods map to WGSL:
+     - `dimensions(): Vec2u` → `textureDimensions(t)`.
+     - `sampleCompare(sampler: ComparisonSampler, direction: Vec3f,
+       reference: f32): f32` → `textureSampleCompare(t, s, direction,
+       reference)`. It is legal in a fragment kernel only. In a compute
+       or vertex kernel, it is a TX19 diagnostic.
+     - `sampleCompareLevel(sampler: ComparisonSampler, direction:
+       Vec3f, reference: f32): f32` → `textureSampleCompareLevel(t, s,
+       direction, reference)`. It is legal in each stage.
+     WGSL has no `textureLoad` for a cube texture, so the wrapper has
+     no `load`.
+  6. A view with the dimension `"2d"`, `baseArrayLayer` k, and
+     `arrayLayerCount` 1 of the six-layer texture is the depth
+     attachment that writes face k. A `renderPipelineDepth` or
+     `renderPipelineDepthL` pass (RN27) writes it. No new type exists
+     for the writer.
+- **TX20 — The host cube compare.** Rev 0, 2026-12-14.
+  1. The host selects the face from the major axis of the direction
+     `(x, y, z)`. The x axis wins if `|x| >= |y|` and `|x| >= |z|`.
+     Else the y axis wins if `|y| >= |z|`. Else the z axis wins. The
+     sign of the winning component selects the positive or the
+     negative face. A GPU result for a tie between two axes is not
+     defined by this block.
+  2. The face gives `sc`, `tc`, and `ma`. This is the WebGPU cube
+     selection table, the same as Vulkan's. x44 checks it on a GPU:
+
+     | face | layer | `sc` | `tc` | `ma` |
+     |------|-------|------|------|------|
+     | `+x` | 0 | `-z` | `-y` | `x` |
+     | `-x` | 1 | `+z` | `-y` | `x` |
+     | `+y` | 2 | `+x` | `+z` | `y` |
+     | `-y` | 3 | `+x` | `-z` | `y` |
+     | `+z` | 4 | `+x` | `-y` | `z` |
+     | `-z` | 5 | `-x` | `-y` | `z` |
+
+     Then `u = (sc / |ma| + 1) / 2` and `v = (tc / |ma| + 1) / 2`.
+  3. The host `nearest` filter compares the texel at `floor(u * size)`
+     and `floor(v * size)`, each clamped to `[0, size - 1]`. The
+     sampler address modes have no effect on a cube texture. The
+     compare is the TX16 rule 6 compare.
+  4. The host `linear` filter is not supported. A host compare with a
+     `linear` sampler traps with TX20. A GPU filters across the face
+     edges, and the host does not model it.
+  5. A zero direction returns 0 on the host. A GPU result for a zero
+     direction is not defined.
+  6. `sampleCompare` and `sampleCompareLevel` have the same host body.
+     `dimensions` returns `(size, size)`.
+- **TX21 — The cube depth programs.** Rev 0, 2026-12-14.
+  1. `b48-depth-cube` declares one layout class with a
+     `TextureDepthCube` and a `ComparisonSampler`. A compute kernel
+     calls `dimensions` and `sampleCompareLevel`. A fragment kernel
+     calls `sampleCompare`. The program prints the layout entries'
+     kind, sample type, view dimension, and sampler type by name. It
+     runs the host body on a 4x4 cube with the rule 2 planes. It
+     prints the rule 3 face sums, the rule 4 texel results, the
+     results for a tie between two axes, and the result for a zero
+     direction. The headless gate thus holds the face table, the u
+     and v signs, and the layer order.
+  2. `x44-live-depth-cube` creates a `depth32float` texture with six
+     array layers of size 4x4. For each layer k, a
+     `renderPipelineDepthL` pass through a `"2d"` view of layer k
+     writes the plane `depth = c_k + 0.004 * px + 0.008 * py` at texel
+     `(px, py)`, where `c_k = 0.125 * (k + 1)`. A compute kernel
+     reads a `"cube"` view through a `less-equal` `nearest` comparison
+     sampler.
+  3. x44 compares one direction for each face (`+x`, `-x`, `+y`,
+     `-y`, `+z`, `-z`) against the seven references `0.125 * j +
+     0.0625` for j in 0 to 6. The face depths lie in `[c_k, c_k +
+     0.036]`, so the sum of the passes for face k is `k + 1`, and each
+     direction shows its own layer.
+  4. x44 compares, for two texels of each face, a direction at the
+     texel center against the host depth minus 0.002 and plus 0.002.
+     With `less-equal`, the results are 1 and 0. A flipped u, a
+     flipped v, or a swap of u and v gives another texel of the face,
+     whose depth differs by at least 0.004, and fails.
+  5. x44 compares each GPU result with the host body on the same
+     image.
+  6. Rejections, each red: `sampleCompare` in a compute kernel and in
+     a vertex kernel (TX19), a `TextureDepthCube` helper parameter
+     (K5), and a host compare with a `linear` sampler (a TX20 trap
+     fixture).
