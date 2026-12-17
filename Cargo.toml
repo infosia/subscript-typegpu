@@ -19,6 +19,7 @@ repository = "https://github.com/infosia/subscript-typegpu"
 subscript-bindgen = { git = "https://github.com/infosia/subscript.git", rev = "48ec01ea" }
 subscript-compiler = { git = "https://github.com/infosia/subscript.git", rev = "48ec01ea" }
 subscript-codegen = { git = "https://github.com/infosia/subscript.git", rev = "48ec01ea" }
+subscript-runtime = { git = "https://github.com/infosia/subscript.git", rev = "48ec01ea" }
 libloading = "0.8"
 serde = { version = "1", features = ["derive"] }
 winit = "=0.30.13"

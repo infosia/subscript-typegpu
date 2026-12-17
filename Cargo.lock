@@ -2203,6 +2203,7 @@ dependencies = [
  "naga",
  "subscript-codegen",
  "subscript-compiler",
+ "subscript-runtime",
  "subscript-typegpu-facade",
  "subscript-typegpu-gen",
 ]

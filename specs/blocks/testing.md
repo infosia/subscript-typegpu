@@ -8,7 +8,8 @@ ship build directory), 2026-12-04. Rev 6 (T27: the runtime archive of
 `run_ship`), 2026-12-04. Rev 7 (T28: the archive workspace), 2026-12-04. Rev 8 (T29: the generated WGSL
 files), 2026-12-05. Rev 9 (T30: ship sources and link inputs for an
 embedding app), 2026-12-09. Rev 10 (T31: the stdout of a failed run),
-2026-12-10. Rev 11 (T32: a ship session), 2026-12-12. CLAUDE.md "Build time" and "Core
+2026-12-10. Rev 11 (T32: a ship session), 2026-12-12. Rev 12 (T33: enabled
+standard modules and a file provider), 2026-12-18. CLAUDE.md "Build time" and "Core
 principles" govern this block.
 
 ## Programs
@@ -687,3 +688,90 @@ principles" govern this block.
   second red: a link of the library with `-Wl,-undefined,error` and
   no forwarder fails with the facade symbols undefined, so the
   library carries no facade of its own.
+
+- **T33 — Enabled standard modules and a file provider.** Rev 0,
+  2026-12-18. Source: a request of 2026-12-18 from the downstream
+  project of T26. A program that imports `node:fs/promises` gets
+  ``error[S100]: enable this module with --enable-module
+  node:fs/promises`` from `run_dev_in`, `run_ship_in`,
+  `generated_wgsl_in`, and `emit_ship_sources_in`. Each path starts
+  from the default `CheckOptions`. subscript at the pin has the
+  options: `RunConfig::with_enabled_modules`, the dev-tier
+  `RunConfig::with_file_provider`, the ship-tier `pre_init_hook`, and
+  `emit_c_files_with_options`. The downstream project measured one
+  texture map of 5,592,404 bytes. As a Base64 source, it gives 39.5 MB
+  of ship C and a ship build of 3,328 ms. As a file, it gives 19.5 kB
+  and 321 ms.
+  1. `subscript-typegpu-gen` gains `generate_with_modules(files,
+     enabled)`, `program_support_with_modules(files, enabled)`, and
+     `generate_files_with_modules_in(library, program, modules,
+     enabled)`. `enabled` is `&[&str]`. Each check of these functions,
+     the discovery check and the complete check, enables the named
+     standard modules. `generate`, `program_support`, and
+     `generate_files_in` call them with an empty list, so their
+     results do not change.
+  2. The harness has a public `ProgramConfig<'a>`, `Clone`, `Copy`,
+     `Default`, and `#[non_exhaustive]`. It has three public members:
+     `enabled_modules: &'a [&'a str]`, `native_libraries: &'a
+     [NativeLibrary]`, and `pre_init_hook: Option<&'a str>`. A private
+     member holds an optional dev-tier `FileProvider`. The builder
+     methods are `with_enabled_modules`, `with_native_libraries`,
+     `with_pre_init_hook`, and the `unsafe` `with_file_provider`, with
+     the safety contract of `RunConfig::with_file_provider`. The
+     harness re-exports `FileProvider`, `FileReadCallback`, and
+     `FileWriteCallback` of `subscript_runtime::ffi`.
+  3. The configured functions are `program_files_configured_in`,
+     `generated_wgsl_configured_in`, `load_program_configured_in`,
+     `load_program_with_exports_configured_in`,
+     `run_dev_configured_in`, `run_dev_capture_configured_in`,
+     `run_ship_configured_in`, `run_ship_capture_configured_in`, and
+     `emit_ship_sources_configured_in`. Each takes the arguments of
+     its default function and then a `ProgramConfig`. Each default
+     function calls its configured function with
+     `ProgramConfig::default()`, so its results do not change.
+  4. Every configured function enables `enabled_modules` in the
+     generator and in each compiler check. The program files and
+     the WGSL functions use only that member.
+  5. The dev functions pass the modules, the file provider, and the
+     facade library followed by `native_libraries` to
+     `ReloadSession::new_configured`. If `pre_init_hook` is set, a dev
+     function returns an error before the load.
+  6. The ship run functions pass the modules, `pre_init_hook`, and the
+     ship facade library followed by `native_libraries` to
+     `run_c_aot_configured`. If a file provider is set, a ship
+     function returns an error before the load.
+  7. `emit_ship_sources_configured_in` emits with
+     `emit_c_files_with_options`. If a file provider is set, it
+     returns an error before the load. If `pre_init_hook` is set, the
+     entry file declares `extern void <hook>(subscript_rt_context
+     *ctx);` after the declaration of
+     `subscript_kick_async_exports`. The entry calls `<hook>(ctx);` one
+     time, on the line before `call_script_entry(ctx,
+     subscript_init);`. This applies to `ShipEntry::Main` and to
+     `ShipEntry::Function`. Each anchor line must occur one time,
+     else the function returns an error. The hook name follows the
+     rules of a `ShipEntry::Function` name and must differ from that
+     name. The function writes no native library input. The caller
+     compiles and links each library, the hook included.
+  8. A ship function with an invalid hook name returns an error
+     before the load. A name that occurs as an identifier in the
+     entry source is invalid, because the hook call cannot compile.
+  Tests: the fixture `crates/harness/tests/fixtures/file-module/`
+  holds `probe.ts` (the downstream reproducer, with one compute
+  pipeline declaration, and with the read started in the module
+  initializer, so the provider must exist before `subscript_init`), `tiny.txt` (the seven bytes `forest\n`), and
+  `catch.ts`, which catches the rejection of `readFile` and prints its
+  message. Each default function rejects `probe.ts` with the S100
+  text. A dev provider in Rust and a C hook read `<fixture>/<path>`
+  from the disk. The test writes the hook source into a temporary
+  directory, with the fixture path as a C string. Under the configured
+  functions, the dev run, the dev session with exports, the ship run,
+  and the emitted sources with each `ShipEntry` print `7`. The WGSL
+  function returns one file. The emitted program runs with a host
+  `main` and the hook. The hook writes one line on stderr, and the
+  test counts exactly one line. With the module and no provider,
+  `catch.ts` prints `missing file provider` on each tier. Each
+  configuration error of rules 5 to 8 has a test. Red: the tests do
+  not compile against the P51 harness. A second red: without the hook
+  call in the emitted entry, the emitted program prints `missing file
+  provider`.

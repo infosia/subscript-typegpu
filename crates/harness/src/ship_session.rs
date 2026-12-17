@@ -315,7 +315,7 @@ fn emit_session(
     modules: &Path,
     directory: &Path,
 ) -> Result<Vec<ExportSignature>, String> {
-    let files = prepare_program(program, modules).map_err(|error| error.to_string())?;
+    let files = prepare_program(program, modules, &[]).map_err(|error| error.to_string())?;
     let module = subscript_compiler::check_program(&files)
         .map_err(|diagnostics| ProgramLoadError::rejected(&files, diagnostics).to_string())?;
     let signatures = host_entries_in_source_order(&module)

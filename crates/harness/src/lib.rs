@@ -31,17 +31,78 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use subscript_codegen::{
-    emit_c_files, run_c_aot_with_native_libraries, NativeLibrary, RunError, AOT_ENTRY_C,
-    RUNTIME_STATICLIB_ENV,
+    emit_c_files_with_options, run_c_aot_configured, NativeLibrary, RunConfig, RunError,
+    AOT_ENTRY_C, RUNTIME_STATICLIB_ENV,
 };
-use subscript_compiler::SourceFile;
+use subscript_compiler::{CheckOptions, SourceFile};
 
 /// Entry argument accepted by a live development session.
 pub use subscript_codegen::EntryArg;
 /// In-process development session used by the window host.
 pub use subscript_codegen::ReloadSession;
+/// File provider and callbacks used by development hosts.
+pub use subscript_runtime::ffi::{FileProvider, FileReadCallback, FileWriteCallback};
 /// Native facade types and functions used by non-script hosts.
 pub use subscript_typegpu_facade as native;
+
+/// Standard modules and host inputs for the configured harness functions.
+#[derive(Clone, Copy, Default)]
+#[non_exhaustive]
+pub struct ProgramConfig<'a> {
+    /// Standard modules enabled during checking and execution.
+    pub enabled_modules: &'a [&'a str],
+    /// Native libraries supplied after the facade library.
+    pub native_libraries: &'a [NativeLibrary],
+    /// C hook that ship calls before script initialization.
+    pub pre_init_hook: Option<&'a str>,
+    file_provider: Option<FileProvider>,
+}
+
+impl<'a> ProgramConfig<'a> {
+    /// Enables the named standard modules.
+    #[must_use]
+    pub fn with_enabled_modules(mut self, modules: &'a [&'a str]) -> Self {
+        self.enabled_modules = modules;
+        self
+    }
+
+    /// Supplies native libraries for foreign calls.
+    #[must_use]
+    pub fn with_native_libraries(mut self, libraries: &'a [NativeLibrary]) -> Self {
+        self.native_libraries = libraries;
+        self
+    }
+
+    /// Names the C hook that ship calls before script initialization.
+    #[must_use]
+    pub fn with_pre_init_hook(mut self, hook: &'a str) -> Self {
+        self.pre_init_hook = Some(hook);
+        self
+    }
+
+    /// Installs the development-tier file provider before script initialization.
+    ///
+    /// # Safety
+    ///
+    /// Keep the userdata and callbacks valid while each run or session that uses this config is
+    /// alive. Each callback must accept the supplied userdata. Use the provider on the context
+    /// owner thread.
+    #[must_use]
+    pub unsafe fn with_file_provider(mut self, provider: FileProvider) -> Self {
+        self.file_provider = Some(provider);
+        self
+    }
+
+    fn check_options(self) -> CheckOptions {
+        let mut options = CheckOptions::default();
+        options.enabled_modules = self
+            .enabled_modules
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect();
+        options
+    }
+}
 
 fn repository_root() -> PathBuf {
     let mut root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -638,7 +699,11 @@ fn ship_facade_library() -> Result<NativeLibrary, String> {
 ///
 /// Returns a rejection that carries the rendered diagnostics when a check or the generation
 /// fails.
-fn prepare_program(program: &Path, modules: &Path) -> Result<Vec<SourceFile>, ProgramLoadError> {
+fn prepare_program(
+    program: &Path,
+    modules: &Path,
+    enabled_modules: &[&str],
+) -> Result<Vec<SourceFile>, ProgramLoadError> {
     let mut files = subscript_typegpu_gen::load_program_files_in(
         &repository_root().join("lib"),
         program,
@@ -652,7 +717,7 @@ fn prepare_program(program: &Path, modules: &Path) -> Result<Vec<SourceFile>, Pr
             ProgramLoadError::rejected(&[file], diagnostics)
         }
     })?;
-    let support = subscript_typegpu_gen::program_support(&files)
+    let support = subscript_typegpu_gen::program_support_with_modules(&files, enabled_modules)
         .map_err(|diagnostics| ProgramLoadError::rejected(&files, diagnostics))?;
     files.extend(support);
     Ok(files)
@@ -669,7 +734,20 @@ pub fn program_files(program: &Path) -> Result<Vec<SourceFile>, String> {
 ///
 /// Returns a load error or rendered diagnostics if the program or its dependencies are rejected.
 pub fn program_files_in(program: &Path, modules: &Path) -> Result<Vec<SourceFile>, String> {
-    prepare_program(program, modules).map_err(|error| error.to_string())
+    program_files_configured_in(program, modules, ProgramConfig::default())
+}
+
+/// Returns the sources and generated support with the configured standard modules enabled.
+///
+/// # Errors
+///
+/// Returns a load error or rendered diagnostics if the program or its dependencies are rejected.
+pub fn program_files_configured_in(
+    program: &Path,
+    modules: &Path,
+    config: ProgramConfig<'_>,
+) -> Result<Vec<SourceFile>, String> {
+    prepare_program(program, modules, config.enabled_modules).map_err(|error| error.to_string())
 }
 
 /// Returns the WGSL files of [`subscript_typegpu_gen::generate_files`] for one program.
@@ -689,19 +767,27 @@ pub fn generated_wgsl(program: &Path) -> Result<Vec<(PathBuf, String)>, String> 
 ///
 /// Returns an error if loading, checking, or shader generation fails.
 pub fn generated_wgsl_in(program: &Path, modules: &Path) -> Result<Vec<(PathBuf, String)>, String> {
-    Ok(
-        subscript_typegpu_gen::generate_files_in(&repository_root().join("lib"), program, modules)?
-            .wgsl,
-    )
+    generated_wgsl_configured_in(program, modules, ProgramConfig::default())
 }
 
-/// Compiles one program into a development session against `library`.
-fn load_program_with_library(
+/// Returns relative WGSL paths and sources with the configured standard modules enabled.
+/// Call on the compiler stack.
+///
+/// # Errors
+///
+/// Returns an error if loading, checking, or shader generation fails.
+pub fn generated_wgsl_configured_in(
     program: &Path,
     modules: &Path,
-    library: NativeLibrary,
-) -> Result<ReloadSession, ProgramLoadError> {
-    load_program_with_exports_and_library(program, modules, library).map(|(session, _)| session)
+    config: ProgramConfig<'_>,
+) -> Result<Vec<(PathBuf, String)>, String> {
+    Ok(subscript_typegpu_gen::generate_files_with_modules_in(
+        &repository_root().join("lib"),
+        program,
+        modules,
+        config.enabled_modules,
+    )?
+    .wgsl)
 }
 
 /// Compiles one program and returns the session with the host entry names of the program.
@@ -712,15 +798,30 @@ fn load_program_with_exports_and_library(
     program: &Path,
     modules: &Path,
     library: NativeLibrary,
+    config: ProgramConfig<'_>,
 ) -> Result<(ReloadSession, Vec<String>), ProgramLoadError> {
-    let files = prepare_program(program, modules)?;
-    let module = subscript_compiler::check_program(&files)
+    if config.pre_init_hook.is_some() {
+        return Err(ProgramLoadError::message(
+            "pre_init_hook requires the ship tier",
+        ));
+    }
+    let files = prepare_program(program, modules, config.enabled_modules)?;
+    let module = subscript_compiler::check_program_with(&files, &config.check_options())
         .map_err(|diagnostics| ProgramLoadError::rejected(&files, diagnostics))?;
     let exports = host_entries_in_source_order(&module)
         .into_iter()
         .map(|entry| entry.name.clone())
         .collect();
-    match ReloadSession::new_with_native_libraries(&files, &[library]) {
+    let mut libraries = vec![library];
+    libraries.extend_from_slice(config.native_libraries);
+    let mut run = RunConfig::default()
+        .with_enabled_modules(config.enabled_modules)
+        .with_native_libraries(&libraries);
+    if let Some(provider) = config.file_provider {
+        // SAFETY: ProgramConfig requires the same callback and userdata lifetime as RunConfig.
+        run = unsafe { run.with_file_provider(provider) };
+    }
+    match ReloadSession::new_configured(&files, run) {
         Ok(session) => Ok((session, exports)),
         Err(RunError::Rejected(diagnostics)) => {
             Err(ProgramLoadError::rejected(&files, diagnostics))
@@ -748,7 +849,20 @@ pub fn load_program(program: &Path) -> Result<ReloadSession, ProgramLoadError> {
 ///
 /// Reports source-loading, generator, checker, and JIT errors.
 pub fn load_program_in(program: &Path, modules: &Path) -> Result<ReloadSession, ProgramLoadError> {
-    load_program_with_library(program, modules, facade_library())
+    load_program_configured_in(program, modules, ProgramConfig::default())
+}
+
+/// Compiles a development session with the configured modules, libraries, and file provider.
+///
+/// # Errors
+///
+/// Reports an unsupported hook or a source-loading, generator, checker, or JIT error.
+pub fn load_program_configured_in(
+    program: &Path,
+    modules: &Path,
+    config: ProgramConfig<'_>,
+) -> Result<ReloadSession, ProgramLoadError> {
+    load_program_with_exports_configured_in(program, modules, config).map(|(session, _)| session)
 }
 
 /// Loads a development session and returns its checked entry function names.
@@ -767,7 +881,20 @@ pub fn load_program_with_exports_in(
     program: &Path,
     modules: &Path,
 ) -> Result<(ReloadSession, Vec<String>), ProgramLoadError> {
-    load_program_with_exports_and_library(program, modules, facade_library())
+    load_program_with_exports_configured_in(program, modules, ProgramConfig::default())
+}
+
+/// Compiles a configured development session and returns its host export names.
+///
+/// # Errors
+///
+/// Reports an unsupported hook or a source-loading, generator, checker, or JIT error.
+pub fn load_program_with_exports_configured_in(
+    program: &Path,
+    modules: &Path,
+    config: ProgramConfig<'_>,
+) -> Result<(ReloadSession, Vec<String>), ProgramLoadError> {
+    load_program_with_exports_and_library(program, modules, facade_library(), config)
 }
 
 /// Calls `main` and steps the session until no async work is pending or the program fails.
@@ -933,7 +1060,20 @@ pub fn run_dev(program: &Path) -> Result<Vec<u8>, String> {
 ///
 /// Returns a load, compilation, or execution error if the program cannot finish.
 pub fn run_dev_in(program: &Path, modules: &Path) -> Result<Vec<u8>, String> {
-    run_dev_capture_in(program, modules).map_err(|failure| failure.message)
+    run_dev_configured_in(program, modules, ProgramConfig::default())
+}
+
+/// Runs a configured development program and returns stdout.
+///
+/// # Errors
+///
+/// Returns a configuration, load, compilation, or execution error.
+pub fn run_dev_configured_in(
+    program: &Path,
+    modules: &Path,
+    config: ProgramConfig<'_>,
+) -> Result<Vec<u8>, String> {
+    run_dev_capture_configured_in(program, modules, config).map_err(|failure| failure.message)
 }
 
 /// Runs `program` on the development tier with registered modules at `modules` and captures stdout.
@@ -942,7 +1082,20 @@ pub fn run_dev_in(program: &Path, modules: &Path) -> Result<Vec<u8>, String> {
 ///
 /// Returns the failure message and any stdout written before a trap or abnormal termination.
 pub fn run_dev_capture_in(program: &Path, modules: &Path) -> Result<Vec<u8>, RunFailure> {
-    let session = load_program_in(program, modules)
+    run_dev_capture_configured_in(program, modules, ProgramConfig::default())
+}
+
+/// Runs a configured development program and captures stdout.
+///
+/// # Errors
+///
+/// Returns the failure message and any stdout written before the failure.
+pub fn run_dev_capture_configured_in(
+    program: &Path,
+    modules: &Path,
+    config: ProgramConfig<'_>,
+) -> Result<Vec<u8>, RunFailure> {
+    let session = load_program_configured_in(program, modules, config)
         .map_err(|error| RunFailure::before_start(error.to_string()))?;
     run_session(session)
 }
@@ -962,8 +1115,13 @@ pub fn run_dev_with_coverage_in(
     modules: &Path,
 ) -> Result<(Vec<u8>, Vec<String>), String> {
     coverage_reset()?;
-    let session = load_program_with_library(program, modules, facade_counting_library())
-        .map_err(|error| error.to_string())?;
+    let (session, _) = load_program_with_exports_and_library(
+        program,
+        modules,
+        facade_counting_library(),
+        ProgramConfig::default(),
+    )
+    .map_err(|error| error.to_string())?;
     let bytes = run_session(session).map_err(|failure| failure.message)?;
     Ok((bytes, coverage_reached()?))
 }
@@ -1006,22 +1164,72 @@ pub struct ShipSources {
     pub files: Vec<PathBuf>,
 }
 
-fn ship_function_entry(name: &str) -> Result<String, String> {
+fn is_ship_function_name(name: &str) -> bool {
     const C11_KEYWORDS: &str = "auto break case char const continue default do double else enum \
         extern float for goto if inline int long register restrict return short signed sizeof \
         static struct switch typedef union unsigned void volatile while _Alignas _Alignof \
         _Atomic _Bool _Complex _Generic _Imaginary _Noreturn _Static_assert _Thread_local";
     let mut bytes = name.bytes();
-    if !bytes
+    bytes
         .next()
         .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
-        || !bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-        || matches!(name, "main" | "call_script_entry" | "write_stdout_line")
-        || name.starts_with("subscript_")
-        || C11_KEYWORDS
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        && !matches!(name, "main" | "call_script_entry" | "write_stdout_line")
+        && !name.starts_with("subscript_")
+        && !C11_KEYWORDS
             .split_ascii_whitespace()
             .any(|keyword| name == keyword)
-    {
+}
+
+fn entry_has_identifier(mut source: &str, name: &str) -> bool {
+    loop {
+        let mut chars = source.chars();
+        let Some(first) = chars.next() else {
+            return false;
+        };
+        if let Some(comment) = source.strip_prefix("/*") {
+            source = comment.split_once("*/").map_or("", |(_, tail)| tail);
+        } else if source.starts_with("//") || source.starts_with("#include ") {
+            source = source.split_once('\n').map_or("", |(_, tail)| tail);
+        } else if matches!(first, '\'' | '"') {
+            while let Some(character) = chars.next() {
+                if character == first {
+                    break;
+                }
+                if character == '\\' {
+                    chars.next();
+                }
+            }
+            source = chars.as_str();
+        } else if first.is_ascii_alphanumeric() || first == '_' {
+            let end = source
+                .find(|character: char| !character.is_ascii_alphanumeric() && character != '_')
+                .unwrap_or(source.len());
+            let (token, tail) = source.split_at(end);
+            if token == name {
+                return true;
+            }
+            source = tail;
+        } else {
+            source = chars.as_str();
+        }
+    }
+}
+
+fn validate_ship_config(config: ProgramConfig<'_>) -> Result<(), String> {
+    if config.file_provider.is_some() {
+        return Err("a Rust file provider requires the development tier; use pre_init_hook on the ship tier".to_owned());
+    }
+    if let Some(hook) = config.pre_init_hook {
+        if !is_ship_function_name(hook) || entry_has_identifier(AOT_ENTRY_C, hook) {
+            return Err(format!("invalid pre_init_hook name {hook:?}"));
+        }
+    }
+    Ok(())
+}
+
+fn ship_function_entry(name: &str) -> Result<String, String> {
+    if !is_ship_function_name(name) {
         return Err(format!("invalid ship function name {name:?}"));
     }
     const MAIN_HEADER: &str = "int main(void) {";
@@ -1031,6 +1239,26 @@ fn ship_function_entry(name: &str) -> Result<String, String> {
         return Err("subscript AOT entry must contain exactly one C main header".to_owned());
     }
     Ok(AOT_ENTRY_C.replacen(MAIN_HEADER, &format!("int {name}(void) {{"), 1))
+}
+
+fn ship_entry_with_hook(entry: &str, hook: &str) -> Result<String, String> {
+    const DECLARATION: &str =
+        "extern void subscript_kick_async_exports(subscript_rt_context *ctx);";
+    const INIT: &str = "    call_script_entry(ctx, subscript_init);";
+    for anchor in [DECLARATION, INIT] {
+        if entry.matches(anchor).count() != 1 || !entry.lines().any(|line| line == anchor) {
+            return Err(format!(
+                "subscript AOT entry must contain exactly one line {anchor:?}"
+            ));
+        }
+    }
+    Ok(entry
+        .replacen(
+            DECLARATION,
+            &format!("{DECLARATION}\nextern void {hook}(subscript_rt_context *ctx);"),
+            1,
+        )
+        .replacen(INIT, &format!("    {hook}(ctx);\n{INIT}"), 1))
 }
 
 /// Checks `program` with registered modules at `modules` and writes its C inputs to `out_dir`.
@@ -1048,22 +1276,60 @@ pub fn emit_ship_sources_in(
     out_dir: &Path,
     entry: ShipEntry<'_>,
 ) -> Result<ShipSources, String> {
-    let function_entry = match entry {
+    emit_ship_sources_configured_in(program, modules, out_dir, entry, ProgramConfig::default())
+}
+
+/// Writes C sources with the configured standard modules and pre-init hook.
+///
+/// The caller compiles and links the native libraries, including the hook.
+///
+/// # Errors
+///
+/// Reports invalid configuration, source-loading, compilation, or file write errors.
+pub fn emit_ship_sources_configured_in(
+    program: &Path,
+    modules: &Path,
+    out_dir: &Path,
+    entry: ShipEntry<'_>,
+    config: ProgramConfig<'_>,
+) -> Result<ShipSources, String> {
+    validate_ship_config(config)?;
+    let mut entry_source = match entry {
         ShipEntry::Main => None,
-        ShipEntry::Function(name) => Some(ship_function_entry(name)?),
+        ShipEntry::Function(name) => {
+            if config.pre_init_hook == Some(name) {
+                return Err(format!(
+                    "pre_init_hook must differ from the ship entry name {name:?}"
+                ));
+            }
+            Some(ship_function_entry(name)?)
+        }
     };
+    if let Some(hook) = config.pre_init_hook {
+        entry_source = Some(ship_entry_with_hook(
+            entry_source.as_deref().unwrap_or(AOT_ENTRY_C),
+            hook,
+        )?);
+    }
+    let options = config.check_options();
     let program = program.to_path_buf();
     let modules = modules.to_path_buf();
     let out_dir = out_dir.to_path_buf();
     run_on_compiler_stack(move || {
-        let files = program_files_in(&program, &modules)?;
-        let emitted =
-            emit_c_files(&files, &out_dir, "program", true).map_err(|error| error.to_string())?;
+        let enabled = options
+            .enabled_modules
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        let files =
+            prepare_program(&program, &modules, &enabled).map_err(|error| error.to_string())?;
+        let emitted = emit_c_files_with_options(&files, &out_dir, "program", true, &options)
+            .map_err(|error| error.to_string())?;
         let entry = emitted
             .entry
             .ok_or_else(|| "subscript emitted no ship entry".to_owned())?;
-        if let Some(function_entry) = function_entry {
-            std::fs::write(&entry, function_entry)
+        if let Some(entry_source) = entry_source {
+            std::fs::write(&entry, entry_source)
                 .map_err(|error| format!("write {}: {error}", entry.display()))?;
         }
         let header = out_dir.join("subscript-typegpu.h");
@@ -1098,7 +1364,21 @@ pub fn run_ship(program: &Path) -> Result<Vec<u8>, String> {
 ///
 /// Reports missing runtime configuration, source-loading, compilation, linking, or execution errors.
 pub fn run_ship_in(program: &Path, modules: &Path) -> Result<Vec<u8>, String> {
-    run_ship_capture_in(program, modules).map_err(|failure| failure.message)
+    run_ship_configured_in(program, modules, ProgramConfig::default())
+}
+
+/// Compiles and runs a configured ship program and returns stdout.
+/// Set `SUBSCRIPT_RUNTIME_STATICLIB` to the path from [`ensure_runtime_staticlib`].
+///
+/// # Errors
+///
+/// Reports configuration, source-loading, compilation, linking, or execution errors.
+pub fn run_ship_configured_in(
+    program: &Path,
+    modules: &Path,
+    config: ProgramConfig<'_>,
+) -> Result<Vec<u8>, String> {
+    run_ship_capture_configured_in(program, modules, config).map_err(|failure| failure.message)
 }
 
 /// Runs `program` on the ship tier with registered modules at `modules` and captures stdout.
@@ -1108,19 +1388,42 @@ pub fn run_ship_in(program: &Path, modules: &Path) -> Result<Vec<u8>, String> {
 ///
 /// Returns the failure message and any stdout written before a trap or abnormal termination.
 pub fn run_ship_capture_in(program: &Path, modules: &Path) -> Result<Vec<u8>, RunFailure> {
+    run_ship_capture_configured_in(program, modules, ProgramConfig::default())
+}
+
+/// Runs a configured ship program and captures stdout.
+/// Set `SUBSCRIPT_RUNTIME_STATICLIB` to the path from [`ensure_runtime_staticlib`].
+///
+/// # Errors
+///
+/// Returns the failure message and any stdout written before the failure.
+pub fn run_ship_capture_configured_in(
+    program: &Path,
+    modules: &Path,
+    config: ProgramConfig<'_>,
+) -> Result<Vec<u8>, RunFailure> {
+    validate_ship_config(config).map_err(RunFailure::before_start)?;
     check_runtime_staticlib(std::env::var_os(RUNTIME_STATICLIB_ENV).as_deref())
         .map_err(RunFailure::before_start)?;
-    let files = program_files_in(program, modules).map_err(RunFailure::before_start)?;
-    let library = ship_facade_library().map_err(RunFailure::before_start)?;
-    run_c_aot_with_native_libraries(&files, &[library]).map_err(|error| {
-        let message = error.to_string();
-        let stdout = match error {
-            RunError::Trap(report) => report.stdout,
-            RunError::AbnormalTermination(report) => report.stdout,
-            _ => Vec::new(),
-        };
-        RunFailure { message, stdout }
-    })
+    let files =
+        program_files_configured_in(program, modules, config).map_err(RunFailure::before_start)?;
+    let mut libraries = vec![ship_facade_library().map_err(RunFailure::before_start)?];
+    libraries.extend_from_slice(config.native_libraries);
+    let mut run = RunConfig::default()
+        .with_enabled_modules(config.enabled_modules)
+        .with_native_libraries(&libraries);
+    run.pre_init_hook = config.pre_init_hook;
+    run_c_aot_configured(&files, run)
+        .map(|output| output.stdout)
+        .map_err(|error| {
+            let message = error.to_string();
+            let stdout = match error {
+                RunError::Trap(report) => report.stdout,
+                RunError::AbnormalTermination(report) => report.stdout,
+                _ => Vec::new(),
+            };
+            RunFailure { message, stdout }
+        })
 }
 
 /// Returns the existing backend shared library named by the process environment.

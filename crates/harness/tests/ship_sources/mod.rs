@@ -16,10 +16,10 @@ use subscript_typegpu_harness::{
 const FIRST_PROGRAM: &str = "b22-first-program.ts";
 const FUNCTION: &str = "typegpu_ship_fixture";
 
-struct TempDir(PathBuf);
+pub(super) struct TempDir(pub(super) PathBuf);
 
 impl TempDir {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let path = crate::repository_root().join("target").join(format!(
             "ship-sources-{}-{}",
@@ -61,7 +61,11 @@ pub(super) fn host_triple() -> String {
         .to_owned()
 }
 
-fn compile_and_run(sources: &ShipSources, link_inputs: &[String], entry: ShipEntry<'_>) -> Vec<u8> {
+pub(super) fn compile_and_run(
+    sources: &ShipSources,
+    link_inputs: &[String],
+    entry: ShipEntry<'_>,
+) -> Output {
     let directory = &sources.include_dir;
     let exe = directory.join(format!("ship{}", std::env::consts::EXE_SUFFIX));
     let compiler = host_c_compiler().expect("host C compiler");
@@ -85,7 +89,7 @@ fn compile_and_run(sources: &ShipSources, link_inputs: &[String], entry: ShipEnt
     add_executable_output(&mut command, &exe, style);
     command.args(unreferenced_code_removal_arguments(style));
     run(&mut command);
-    run(&mut Command::new(exe)).stdout
+    run(&mut Command::new(exe))
 }
 
 pub(super) fn run_function(program: &Path, modules: &Path, link_inputs: &[String]) -> Vec<u8> {
@@ -93,7 +97,7 @@ pub(super) fn run_function(program: &Path, modules: &Path, link_inputs: &[String
     let entry = ShipEntry::Function(FUNCTION);
     let sources = emit_ship_sources_in(program, modules, &directory.0, entry)
         .unwrap_or_else(|error| panic!("emit {}: {error}", program.display()));
-    compile_and_run(&sources, link_inputs, entry)
+    compile_and_run(&sources, link_inputs, entry).stdout
 }
 
 fn check_written_files(sources: &ShipSources, root: &Path, out_dir: &Path) {
@@ -174,7 +178,7 @@ fn emitted_entries_match_ship_stdout() {
             let sources = emit_ship_sources_in(&program, modules, &directory.0, entry)
                 .unwrap_or_else(|error| panic!("emit {name}: {error}"));
             check_written_files(&sources, &root, &directory.0);
-            let stdout = compile_and_run(&sources, &link_inputs, entry);
+            let stdout = compile_and_run(&sources, &link_inputs, entry).stdout;
             assert_eq!(stdout, expected, "{name}, {entry:?}");
         }
     }

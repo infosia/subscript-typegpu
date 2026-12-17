@@ -1242,6 +1242,17 @@ Exit:
 - a recorded red: the rejection test against the P34 API layer;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P52 — enabled standard modules and a file provider (after P51)
+
+A downstream renderer reads texture files with `readFile` of
+`node:fs/promises` (request of 2026-12-18). `testing.md` T33 passes
+the enabled modules through the generator and the harness, a file
+provider to the dev tier, and a pre-init hook to the ship tier and
+the emitted entry. Record: `specs/tracking/p52-file-module.md`.
+
+P52 exit: gate-green with the T33 tests, each golden unchanged, a
+recorded red, and a phase review with no open CRITICAL or MAJOR.
+
 ### P51 — a fragment `discard` (after P50)
 
 A downstream renderer draws alpha-tested cards for leaves and grass

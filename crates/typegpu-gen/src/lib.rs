@@ -222,16 +222,30 @@ pub fn generate_files_in(
     program: &Path,
     modules: &Path,
 ) -> Result<GeneratedFiles, String> {
+    generate_files_with_modules_in(library, program, modules, &[])
+}
+
+/// Returns the checked support and WGSL files with the named standard modules enabled.
+///
+/// # Errors
+///
+/// Returns a load error or rendered diagnostics if loading, generation, or checking fails.
+pub fn generate_files_with_modules_in(
+    library: &Path,
+    program: &Path,
+    modules: &Path,
+    enabled: &[&str],
+) -> Result<GeneratedFiles, String> {
     let mut files =
         load_program_files_in(library, program, modules).map_err(|error| error.to_string())?;
     let entry = files.last().ok_or("missing program entry")?;
     let stem = module_key(&entry.name);
-    let generated = generate(&files)
+    let generated = generate_with_modules(&files, enabled)
         .map_err(|diagnostics| subscript_compiler::render_diagnostics(&files, &diagnostics))?;
     let support_start = files.len();
     files.extend(generated.support_files(&stem));
     // Discovery permits absent support facts. Check the complete source set before this function returns the files.
-    subscript_compiler::check_program(&files)
+    subscript_compiler::check_program_with(&files, &check_options(enabled))
         .map_err(|diagnostics| subscript_compiler::render_diagnostics(&files, &diagnostics))?;
     Ok(GeneratedFiles {
         support: files
@@ -400,8 +414,17 @@ fn register_support_class<'a>(
     Ok(())
 }
 
+fn check_options(enabled: &[&str]) -> CheckOptions {
+    let mut options = CheckOptions::default();
+    options.enabled_modules = enabled.iter().map(|name| (*name).to_owned()).collect();
+    options
+}
+
 /// Selects the entry and reserves every application support key before discovery.
-fn discovery_options(files: &[SourceFile]) -> Result<(String, CheckOptions), Vec<Diagnostic>> {
+fn discovery_options(
+    files: &[SourceFile],
+    enabled: &[&str],
+) -> Result<(String, CheckOptions), Vec<Diagnostic>> {
     let ordinary = files
         .iter()
         .filter(|file| !file.dts && file.name.ends_with(".ts"))
@@ -421,7 +444,7 @@ fn discovery_options(files: &[SourceFile]) -> Result<(String, CheckOptions), Vec
             .is_none()
         })
     });
-    let mut options = CheckOptions::default();
+    let mut options = check_options(enabled);
     let Some((_, entry)) = entry else {
         return Ok((String::new(), options));
     };
@@ -562,7 +585,19 @@ fn struct_closure<'a>(
 ///
 /// Returns the compiler or generator diagnostics for a rejected program.
 pub fn program_support(files: &[SourceFile]) -> Result<Vec<SourceFile>, Vec<Diagnostic>> {
-    let (entry, options) = discovery_options(files)?;
+    program_support_with_modules(files, &[])
+}
+
+/// Builds in-memory support with the named standard modules enabled.
+///
+/// # Errors
+///
+/// Returns the compiler or generator diagnostics for a rejected program.
+pub fn program_support_with_modules(
+    files: &[SourceFile],
+    enabled: &[&str],
+) -> Result<Vec<SourceFile>, Vec<Diagnostic>> {
+    let (entry, options) = discovery_options(files, enabled)?;
     let module = subscript_compiler::check_program_with(files, &options)?;
     if !module.poisoned_imports.iter().any(|import| {
         subscript_compiler::resolve_module_specifier(&import.pos.file, &import.module)
@@ -581,6 +616,18 @@ pub fn program_support(files: &[SourceFile]) -> Result<Vec<SourceFile>, Vec<Diag
 ///
 /// Returns compiler or schema diagnostics with source positions.
 pub fn generate(files: &[SourceFile]) -> Result<Generated, Vec<Diagnostic>> {
+    generate_with_modules(files, &[])
+}
+
+/// Checks source files and generates schema support with the named standard modules enabled.
+///
+/// # Errors
+///
+/// Returns compiler or schema diagnostics with source positions.
+pub fn generate_with_modules(
+    files: &[SourceFile],
+    enabled: &[&str],
+) -> Result<Generated, Vec<Diagnostic>> {
     // One check runs, over a program that imports a module the generator has yet to write. The
     // poisoned import carries the imported names, and nothing here lowers this HIR (SC1a).
     let sources;
@@ -594,7 +641,7 @@ pub fn generate(files: &[SourceFile]) -> Result<Generated, Vec<Diagnostic>> {
     } else {
         files
     };
-    let (entry, options) = discovery_options(files)?;
+    let (entry, options) = discovery_options(files, enabled)?;
     let module = subscript_compiler::check_program_with(files, &options)?;
     generate_checked(&entry, module)
 }

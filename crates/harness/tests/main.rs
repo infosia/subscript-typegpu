@@ -8,6 +8,7 @@ mod c_layout;
 mod coverage;
 mod differential;
 mod docs;
+mod file_module;
 #[cfg(unix)]
 mod gate;
 mod generated_wgsl;
