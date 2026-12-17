@@ -455,3 +455,24 @@ use the same features as above.
   1 passed, 443 s. `x44-live-depth-cube` passed on Vulkan.
 
 The findings and the open items above are unchanged.
+
+### Re-run at `a238eb8` (2026-12-18)
+
+subscript-typegpu at `a238eb8`, yawgpu at `0001940`. The libraries
+use the same features as above.
+
+- `tools/gate.sh --require-backend` on Noop: green, 540 passed,
+  1 ignored, 968 s. The harness ran one test in a separate executable
+  run (19.21 s) and 88 tests in the main run (605.55 s). The `audit`
+  step printed commit `9af89d8d` and `age-days 6`, and read 324 crate
+  dependencies.
+- `tools/live.sh` with `SUBSCRIPT_TYPEGPU_BACKEND=vulkan`: green,
+  1 passed, 481 s. `x45-live-discard` passed on Vulkan.
+
+The Windows gate wall time at `ecba057`, `040213a`, `0e87238`, and
+`a238eb8` was 788 s, 793 s, 834 s, and 968 s. The harness main run
+rose from 514.22 s to 605.55 s, and the third test executable rose from
+145.00 s to 180.15 s. Windows is not the reference machine, so no
+budget applies.
+
+The findings and the open items above are unchanged.
