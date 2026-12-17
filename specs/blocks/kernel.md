@@ -18,7 +18,8 @@ K11 Rev 1 one argument and the domain, K33 `self_`), 2026-10-30. Rev 22 (K1 Rev 
 parameters), 2026-11-09. Rev 23 (K14 Rev 10 the struct closure,
 K34, K35), 2026-11-28. Rev 24 (K8 Rev 1 written parameters),
 2026-11-28. Rev 25 (K36 matrix columns), 2026-11-28. Rev 26 (K37 binding
-parameters), 2026-12-11. Plan §3 D2, D3, D7, D9 and §4
+parameters), 2026-12-11. Rev 27 (K38, K39 fragment `discard`),
+2026-12-18. Plan §3 D2, D3, D7, D9 and §4
 govern this block. The pipeline declaration, the layout classes,
 and the binding wrappers are `pipeline.md` (PI-rules). Schemas are
 `schema.md`.
@@ -667,6 +668,70 @@ and the binding wrappers are `pipeline.md` (PI-rules). Schemas are
   portable pass and the tiled pass on Metal with the same lights and
   prints whether the read-back pixels are equal. It runs under dev
   and ship. Red: b45 fails with the K5 diagnostic before K37.
+
+- **K38 — `discard()` in a fragment kernel.** Rev 0, 2026-12-18.
+  Source: a request of 2026-12-18 from a downstream renderer. Alpha
+  test cards for leaves, grass, and fences need a fragment that stops.
+  Measured by the requester at `74788c2`: `discard()` in a fragment
+  function gives ``error[S016]: unknown function `discard` ``.
+  1. `discard(): void` is a library free function in `typegpu.ts`.
+     The generator emits the WGSL statement `discard;` at the place of
+     the call.
+  2. The call is legal only as an expression statement. The
+     subscript checker rejects a use as a value before the generator
+     runs: ``S100: a `void` expression is only allowed as an
+     expression statement``. The checker lowers `return discard();` in
+     a `void` function to the call and a bare return, and the
+     generator emits `discard;` and `return;`. WGSL accepts a
+     statement after `discard`. A `discard()` in a `for` initializer
+     or step is a K38 diagnostic: the call is legal only as a
+     statement in a body.
+  3. The call is legal in a fragment kernel body and in a helper that
+     only fragment kernels reach. The generator decides per pipeline
+     module. If the vertex or the compute entry of a module reaches
+     the call, directly or through helpers, the result is a K38
+     diagnostic. The message names the entry function, its stage, and
+     the call position. A WGSL shell body (K29) is WGSL text, and the
+     generator does not inspect it for `discard`. `naga` (K15) rejects
+     `discard` in a shell that a vertex or a compute entry reaches.
+  4. The rule applies to each fragment form: one `Vec4f` result
+     (RN11) and a result class of color outputs (RN23). WGSL treats
+     `discard` as a demote to a helper invocation *(docs)*, so the K22
+     uniformity analysis does not change. A `discard` in a compute
+     kernel never reaches K22, because rule 3 rejects it first.
+  5. The host body of `discard()` traps with K38. A fragment body
+     that reaches the call on the host stops there with a named
+     trap.
+  6. The name `discard` stays in the WGSL reserved names (K14).
+- **K39 — The discard programs.** Rev 0, 2026-12-18.
+  1. `b49-fragment-discard` declares three render pipelines. The
+     first fragment kernel calls `discard()` in an `if` body. The
+     second fragment kernel calls a helper that calls `discard()`. The
+     third fragment kernel returns an RN23 result class with two color
+     outputs and calls `discard()`. The WGSL goldens show `discard;`
+     at each place. `naga` validates each golden. The program prints
+     the entry names and the target formats. It creates the three
+     pipelines in one PI14 validation scope and prints the result.
+  2. `x45-live-discard` draws a quad that covers a 4x2
+     `rgba8unorm` target with a `depth32float` attachment. The clear
+     color is `(0, 0, 1, 1)` and the clear depth is 1. The fragment
+     kernel discards when a varying `side` is below 0.5. `side` runs
+     from 0 at the left edge to 1 at the right edge, so the pixel
+     centers of the left half get 0.125 and 0.375. The quad depth is
+     0.25.
+     The program reads the color target and the depth image. The
+     depth image is read through `TextureDepth2d.load` in a compute
+     kernel. The left half holds the clear color and the depth 1. The
+     right half holds the drawn color and the depth 0.25. The program
+     runs under dev and ship.
+  3. Rejections, each red, in
+     `crates/typegpu-gen/tests/fixtures/reject`: `discard()` in a
+     vertex kernel, in a helper that a compute kernel calls, in a
+     helper that both the vertex and the fragment kernel call, and in a
+     `for` step (K38). A trap fixture shows the K38 host trap.
+  4. `docs/from-typegpu.md` lists `discard()` in its render pipeline
+     section.
+  Red: b49 fails with S016 before K38.
 
 ## Diagnostics
 

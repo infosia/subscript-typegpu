@@ -78,6 +78,15 @@ fn depth_cube_comparison_requires_nearest() {
 }
 
 #[test]
+fn fragment_discard_traps_on_the_host() {
+    let fixture = repository_root().join("crates/harness/tests/fixtures/trap/discard-on-host.ts");
+    assert_trap(
+        &fixture,
+        "K38 discard requires a GPU fragment invocation (author)",
+    );
+}
+
+#[test]
 fn depth_only_pipeline_traps_are_named() {
     if !super::differential::backend_is_available() {
         return;

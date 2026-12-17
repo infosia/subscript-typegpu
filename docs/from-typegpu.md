@@ -669,6 +669,10 @@ Differences:
   The `targets` array supplies each field's format and optional blend
   state in declaration order. Its first format must match `format`.
   With a non-empty `targets` array, specify blending on the individual targets.
+- `discard()` suppresses the current fragment's color and depth writes.
+  Use it as a statement in a fragment kernel or a helper reached only by
+  fragment kernels. It emits WGSL `discard;` and traps if called on the
+  host. TypeGPU spells it `std.discard()`.
 
 ## Running a kernel on the CPU
 

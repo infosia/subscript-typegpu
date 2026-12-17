@@ -1088,6 +1088,15 @@ export function workgroupBarrier(): void {}
 export function storageBarrier(): void {}
 
 /**
+ * Discards the current fragment by emitting WGSL `discard;`.
+ * Call it as a statement in a fragment kernel or a helper reached only by fragment kernels.
+ * Calling it on the host traps.
+ */
+export function discard(): void {
+  authorTrap("K38", "discard", "requires a GPU fragment invocation");
+}
+
+/**
  * The descriptor of a WGSL shell.
  * `body` holds the WGSL statements the generator inserts as the function body, and it must be
  * a string literal.

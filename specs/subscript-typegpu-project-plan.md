@@ -1242,6 +1242,18 @@ Exit:
 - a recorded red: the rejection test against the P34 API layer;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P51 — a fragment `discard` (after P50)
+
+A downstream renderer draws alpha-tested cards for leaves and grass
+(request of 2026-12-18). `kernel.md` K38 adds `discard()` in fragment
+kernels, and K39 adds the programs. Record:
+`specs/tracking/p51-fragment-discard.md`.
+
+P51 exit: gate-green with b49 and the K38 reject and trap fixtures,
+each other golden unchanged, a recorded red, `tools/live.sh` green
+with x45 on Metal, and a phase review with no open CRITICAL or MAJOR.
+The Vulkan run is the owner's.
+
 ### P50 — a cube depth texture binding (after P49)
 
 A downstream renderer adds a point-light shadow with six depth faces

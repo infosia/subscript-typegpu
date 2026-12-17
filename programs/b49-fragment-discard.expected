@@ -1,0 +1,5 @@
+direct: vertex,directFragment rgba8unorm
+helper: vertex,helperFragment rgba8unorm
+pair: vertex,pairFragment rgba8unorm,rgba16float
+validation=null
+PASS

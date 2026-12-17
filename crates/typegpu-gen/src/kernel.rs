@@ -2155,6 +2155,20 @@ fn barrier_call(module: &Module, expr: &Expr) -> Option<String> {
     matches!(base.as_str(), "workgroupBarrier" | "storageBarrier").then_some(base)
 }
 
+/// Recognizes the library `discard()` call by its declaration (K38).
+fn discard_call(module: &Module, expr: &Expr) -> bool {
+    matches!(&expr.kind, ExprKind::Call { callee: Callee::Func(name), .. }
+        if crate::base_name(name) == "discard" && function_declared_in(module, name, "typegpu.ts"))
+}
+
+fn discard_value_error(pos: &Pos) -> Diagnostic {
+    diagnostic(
+        "K38",
+        "`discard()` is legal only as a statement in a body",
+        pos.clone(),
+    )
+}
+
 // K18 permits continue because WGSL targets the enclosing loop through a switch.
 /// Reports whether a switch case body ends with `break`, `continue`, or `return` (K18).
 fn case_terminates(body: &[Stmt]) -> bool {
@@ -3645,10 +3659,11 @@ impl<'a> Emitter<'a> {
     ///
     /// # Errors
     ///
-    /// A `Math` member outside K11 gives a K11 diagnostic. A barrier in an expression gives a K22
-    /// diagnostic. An atomic method outside K21 gives a K21 diagnostic. A variable method that the
-    /// wrapper does not carry gives a K20 diagnostic. A texture method the access forbids gives a
-    /// TX3 or a TX11 diagnostic. A method with no table row gives a K10 diagnostic.
+    /// A `Math` member outside K11 gives a K11 diagnostic. A barrier or discard in an expression
+    /// gives a K22 or K38 diagnostic. An atomic method outside K21 gives a K21 diagnostic. A
+    /// variable method that the wrapper does not carry gives a K20 diagnostic. A texture method the
+    /// access forbids gives a TX3 or a TX11 diagnostic. A method with no table row gives a K10
+    /// diagnostic.
     fn call(&mut self, expr: &Expr, callee: &Callee, args: &[Expr]) -> Result<Snippet, Diagnostic> {
         match callee {
             Callee::Num(
@@ -3691,6 +3706,9 @@ impl<'a> Emitter<'a> {
                 })
             }
             Callee::Func(name) => {
+                if discard_call(self.module, expr) {
+                    return Err(discard_value_error(&expr.pos));
+                }
                 let base = crate::base_name(name);
                 if matches!(base.as_str(), "workgroupBarrier" | "storageBarrier")
                     && function_declared_in(self.module, name, "typegpu.ts")
@@ -4300,6 +4318,10 @@ impl<'a> Emitter<'a> {
                 );
             }
             Stmt::Expr(expr) => {
+                if discard_call(self.module, expr) {
+                    Self::line(out, indent, "discard;");
+                    return Ok(());
+                }
                 if let Some(barrier) = barrier_call(self.module, expr) {
                     if self.in_helper {
                         return Err(diagnostic(
@@ -6556,6 +6578,35 @@ fn emit_shell(
     Ok(())
 }
 
+/// Rejects K38 calls reached by a compute or vertex entry before merging helper lists.
+fn reject_discard_reach(
+    module: &Module,
+    entry: &Function,
+    stage: &str,
+    dependencies: &[Symbol],
+    shells: &crate::shell::ShellProgram,
+) -> Result<(), Diagnostic> {
+    let helpers = dependencies
+        .iter()
+        .filter(|symbol| !crate::shell::function_is_shell(shells, symbol))
+        .filter_map(|symbol| function(module, symbol));
+    for caller in std::iter::once(entry).chain(helpers) {
+        for stmt in &caller.body {
+            visit_call_expressions(module, HirChild::Stmt(stmt), &mut Vec::new(), &mut |expr| {
+                if discard_call(module, expr) {
+                    return Err(diagnostic(
+                        "K38",
+                        format!("{stage} entry `{}` reaches `discard()`", entry.name),
+                        expr.pos.clone(),
+                    ));
+                }
+                Ok(())
+            })?;
+        }
+    }
+    Ok(())
+}
+
 /// Emits the complete WGSL module of one compute pipeline (K14).
 ///
 /// `structs` holds the schema struct texts in first-use order, and `uses_f16` adds the `enable`
@@ -6565,7 +6616,8 @@ fn emit_shell(
 ///
 /// Returns one diagnostic. The cases include a statement outside K7, an expression outside K9,
 /// and a type outside K4. A method outside K10, a non-uniform barrier (K22), and an atomic
-/// outside read-write storage (K21) also give one.
+/// outside read-write storage (K21) also give one. A compute entry that reaches `discard()`
+/// is rejected under K38.
 pub(crate) fn emit(
     module: &Module,
     pipeline: &Pipeline,
@@ -6577,6 +6629,7 @@ pub(crate) fn emit(
     let kernel = function(module, &pipeline.entry)
         .ok_or_else(|| generator_diagnostic("kernel disappeared from HIR", pipeline.pos.clone()))?;
     let dependencies = dependencies(module, kernel, shells)?;
+    reject_discard_reach(module, kernel, "compute", &dependencies, shells)?;
     let reached_shells = dependencies
         .iter()
         .filter_map(|name| crate::shell::shell_for_function(shells, name))
@@ -6963,8 +7016,8 @@ fn emit_fragment_entry(
 ///
 /// # Errors
 ///
-/// Returns one diagnostic. A vertex kernel that writes a storage binding (RN9) and every
-/// compute-side kernel rejection are the cases.
+/// Returns one diagnostic. The cases include a vertex kernel that writes a storage binding (RN9),
+/// a vertex entry that reaches `discard()` (K38), and compute-side kernel rejections.
 pub(crate) fn emit_render(
     module: &Module,
     pipeline: &RenderPipeline,
@@ -6984,7 +7037,11 @@ pub(crate) fn emit_render(
     let mut helper_names = Vec::new();
     let mut seen_helpers = BTreeSet::new();
     for &kernel in &kernels {
-        for name in dependencies(module, kernel, shells)? {
+        let dependencies = dependencies(module, kernel, shells)?;
+        if std::ptr::eq(kernel, vertex) {
+            reject_discard_reach(module, vertex, "vertex", &dependencies, shells)?;
+        }
+        for name in dependencies {
             if seen_helpers.insert(name.clone()) {
                 helper_names.push(name);
             }
