@@ -1097,6 +1097,105 @@ export function discard(): void {
 }
 
 /**
+ * Returns the horizontal derivative of the value by emitting WGSL `dpdx`.
+ * Pass an `f32`, `Vec2f`, `Vec3f`, or `Vec4f` value.
+ * Call it under uniform control flow in a fragment kernel or a helper that only fragment kernels reach.
+ * Calling it on the host traps.
+ */
+export function dpdx<T>(value: T): T {
+  authorTrap("K40", "dpdx", "requires a GPU fragment invocation");
+  return value;
+}
+
+/**
+ * Returns the coarse horizontal derivative of the value by emitting WGSL `dpdxCoarse`.
+ * Pass an `f32`, `Vec2f`, `Vec3f`, or `Vec4f` value.
+ * Call it under uniform control flow in a fragment kernel or a helper that only fragment kernels reach.
+ * Calling it on the host traps.
+ */
+export function dpdxCoarse<T>(value: T): T {
+  authorTrap("K40", "dpdxCoarse", "requires a GPU fragment invocation");
+  return value;
+}
+
+/**
+ * Returns the fine horizontal derivative of the value by emitting WGSL `dpdxFine`.
+ * Pass an `f32`, `Vec2f`, `Vec3f`, or `Vec4f` value.
+ * Call it under uniform control flow in a fragment kernel or a helper that only fragment kernels reach.
+ * Calling it on the host traps.
+ */
+export function dpdxFine<T>(value: T): T {
+  authorTrap("K40", "dpdxFine", "requires a GPU fragment invocation");
+  return value;
+}
+
+/**
+ * Returns the vertical derivative of the value by emitting WGSL `dpdy`.
+ * Pass an `f32`, `Vec2f`, `Vec3f`, or `Vec4f` value.
+ * Call it under uniform control flow in a fragment kernel or a helper that only fragment kernels reach.
+ * Calling it on the host traps.
+ */
+export function dpdy<T>(value: T): T {
+  authorTrap("K40", "dpdy", "requires a GPU fragment invocation");
+  return value;
+}
+
+/**
+ * Returns the coarse vertical derivative of the value by emitting WGSL `dpdyCoarse`.
+ * Pass an `f32`, `Vec2f`, `Vec3f`, or `Vec4f` value.
+ * Call it under uniform control flow in a fragment kernel or a helper that only fragment kernels reach.
+ * Calling it on the host traps.
+ */
+export function dpdyCoarse<T>(value: T): T {
+  authorTrap("K40", "dpdyCoarse", "requires a GPU fragment invocation");
+  return value;
+}
+
+/**
+ * Returns the fine vertical derivative of the value by emitting WGSL `dpdyFine`.
+ * Pass an `f32`, `Vec2f`, `Vec3f`, or `Vec4f` value.
+ * Call it under uniform control flow in a fragment kernel or a helper that only fragment kernels reach.
+ * Calling it on the host traps.
+ */
+export function dpdyFine<T>(value: T): T {
+  authorTrap("K40", "dpdyFine", "requires a GPU fragment invocation");
+  return value;
+}
+
+/**
+ * Returns the sum of the absolute horizontal and vertical derivatives by emitting WGSL `fwidth`.
+ * Pass an `f32`, `Vec2f`, `Vec3f`, or `Vec4f` value.
+ * Call it under uniform control flow in a fragment kernel or a helper that only fragment kernels reach.
+ * Calling it on the host traps.
+ */
+export function fwidth<T>(value: T): T {
+  authorTrap("K40", "fwidth", "requires a GPU fragment invocation");
+  return value;
+}
+
+/**
+ * Returns the sum of the absolute coarse horizontal and vertical derivatives by emitting WGSL `fwidthCoarse`.
+ * Pass an `f32`, `Vec2f`, `Vec3f`, or `Vec4f` value.
+ * Call it under uniform control flow in a fragment kernel or a helper that only fragment kernels reach.
+ * Calling it on the host traps.
+ */
+export function fwidthCoarse<T>(value: T): T {
+  authorTrap("K40", "fwidthCoarse", "requires a GPU fragment invocation");
+  return value;
+}
+
+/**
+ * Returns the sum of the absolute fine horizontal and vertical derivatives by emitting WGSL `fwidthFine`.
+ * Pass an `f32`, `Vec2f`, `Vec3f`, or `Vec4f` value.
+ * Call it under uniform control flow in a fragment kernel or a helper that only fragment kernels reach.
+ * Calling it on the host traps.
+ */
+export function fwidthFine<T>(value: T): T {
+  authorTrap("K40", "fwidthFine", "requires a GPU fragment invocation");
+  return value;
+}
+
+/**
  * The descriptor of a WGSL shell.
  * `body` holds the WGSL statements the generator inserts as the function body, and it must be
  * a string literal.

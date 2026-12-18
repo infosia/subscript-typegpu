@@ -87,6 +87,16 @@ fn fragment_discard_traps_on_the_host() {
 }
 
 #[test]
+fn fragment_derivative_traps_on_the_host() {
+    let fixture =
+        repository_root().join("crates/harness/tests/fixtures/trap/derivative-on-host.ts");
+    assert_trap(
+        &fixture,
+        "K40 dpdx requires a GPU fragment invocation (author)",
+    );
+}
+
+#[test]
 fn depth_only_pipeline_traps_are_named() {
     if !super::differential::backend_is_available() {
         return;

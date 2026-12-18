@@ -682,6 +682,12 @@ Differences:
   Use it as a statement in a fragment kernel or a helper reached only by
   fragment kernels. It emits WGSL `discard;` and traps if called on the
   host. TypeGPU spells it `std.discard()`.
+- Import `dpdx`, `dpdxCoarse`, `dpdxFine`, `dpdy`, `dpdyCoarse`,
+  `dpdyFine`, `fwidth`, `fwidthCoarse`, and `fwidthFine` from `typegpu`.
+  Each takes an `f32`, `Vec2f`, `Vec3f`, or `Vec4f` and returns the
+  same type. Call these functions in uniform control flow in a fragment
+  kernel or a helper reached only by fragment kernels. A derivative can
+  take a varying as its argument. Each function traps on the host.
 
 ## Running a kernel on the CPU
 
@@ -819,8 +825,7 @@ These TypeGPU features have no equivalent.
 - Default workgroup sizes.
 - `buffer.clear`, `buffer.copyFrom`, `common.writeSoA`.
 - Operators on vectors, `std` as a namespace, and `tsover`.
-- The derivative builtins `dpdx`, `dpdy`, `fwidth` and the pack and
-  unpack builtins are not in the library yet.
+- The pack and unpack builtins are missing.
 - Integer and depth textures, texture dimensions other than 2D, sampler
   filters other than `nearest` on the host.
 - The render pipeline library has no multisample options. The host rasterizer

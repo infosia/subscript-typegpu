@@ -1242,6 +1242,19 @@ Exit:
 - a recorded red: the rejection test against the P34 API layer;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P54 — derivative builtins (after P53)
+
+A downstream renderer computes a mip level and a tangent basis from
+screen derivatives (request of 2026-12-18). `kernel.md` K40 adds the
+derivative functions in fragment kernels with a uniformity check, and
+K41 adds the programs. Record:
+`specs/tracking/p54-derivatives.md`.
+
+P54 exit: gate-green with b51 and the K40 rejections, each other
+golden unchanged, a recorded red, `tools/live.sh` green with x47 on
+Metal, and a phase review with no open CRITICAL or MAJOR. The Vulkan
+run is the owner's.
+
 ### P53 — a depth pipeline with a fragment kernel (after P52)
 
 A downstream renderer draws the shadow and the depth of alpha-cut

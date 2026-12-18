@@ -2161,6 +2161,35 @@ fn discard_call(module: &Module, expr: &Expr) -> bool {
         if crate::base_name(name) == "discard" && function_declared_in(module, name, "typegpu.ts"))
 }
 
+/// Recognizes a derivative builtin by its library declaration (K40).
+fn derivative_call(module: &Module, expr: &Expr) -> Option<&'static str> {
+    let ExprKind::Call {
+        callee: Callee::Func(name),
+        ..
+    } = &expr.kind
+    else {
+        return None;
+    };
+    derivative_builtin(module, name)
+}
+
+/// Returns the WGSL builtin name for a derivative declared in the library (K40).
+fn derivative_builtin(module: &Module, symbol: &Symbol) -> Option<&'static str> {
+    let builtin = match crate::base_name(symbol).as_str() {
+        "dpdx" => "dpdx",
+        "dpdxCoarse" => "dpdxCoarse",
+        "dpdxFine" => "dpdxFine",
+        "dpdy" => "dpdy",
+        "dpdyCoarse" => "dpdyCoarse",
+        "dpdyFine" => "dpdyFine",
+        "fwidth" => "fwidth",
+        "fwidthCoarse" => "fwidthCoarse",
+        "fwidthFine" => "fwidthFine",
+        _ => return None,
+    };
+    function_declared_in(module, symbol, "typegpu.ts").then_some(builtin)
+}
+
 fn discard_value_error(pos: &Pos) -> Diagnostic {
     diagnostic(
         "K38",
@@ -3709,6 +3738,32 @@ impl<'a> Emitter<'a> {
                 if discard_call(self.module, expr) {
                     return Err(discard_value_error(&expr.pos));
                 }
+                if let Some(builtin) = derivative_call(self.module, expr) {
+                    let [value] = args else {
+                        return Err(generator_diagnostic(
+                            "derivative call in typed HIR requires one argument",
+                            expr.pos.clone(),
+                        ));
+                    };
+                    let vector = matches!(&value.ty, Type::Class(id)
+                        if self.module.classes.get(id.0).is_some_and(|class|
+                            matches!(class.name.as_str(), "Vec2f" | "Vec3f" | "Vec4f")
+                                && registered_library(self.module, &class.pos.file) == Some("typegpu-types.ts")));
+                    if value.ty != Type::F32 && !vector {
+                        let ty = type_name(self.module, &value.ty, &expr.pos)?;
+                        return Err(diagnostic(
+                            "K40",
+                            format!("`{builtin}` does not accept `{ty}`. Use f32, Vec2f, Vec3f, or Vec4f"),
+                            expr.pos.clone(),
+                        ));
+                    }
+                    let value = self.snippet(value)?;
+                    return Ok(Snippet {
+                        text: format!("{builtin}({})", value.text),
+                        precedence: 10,
+                        eval: value.eval,
+                    });
+                }
                 let base = crate::base_name(name);
                 if matches!(base.as_str(), "workgroupBarrier" | "storageBarrier")
                     && function_declared_in(self.module, name, "typegpu.ts")
@@ -4750,7 +4805,7 @@ impl<'a> Emitter<'a> {
     }
 }
 
-/// Whether a value is uniform across the workgroup, and the reason when it is not (K22).
+/// Whether a value is uniform across invocations, with the reason for a non-uniform value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum UniformityTaint {
     Uniform,
@@ -4788,27 +4843,29 @@ enum UniformityTarget {
     Switch,
 }
 
-/// Checks barrier placement in one kernel body (K22).
+/// Tracks local taint for barrier and derivative checks (K22, K40).
 ///
-/// The analysis is a conservative taint: it rejects some uniform programs and accepts no
-/// non-uniform barrier. `naga` did not reject a barrier after a non-uniform early return, and
-/// both backends refuse such a module at shader-module creation.
-struct BarrierValidator<'emitter, 'module> {
+/// The analysis uses conservative taint tracking. It rejects some uniform programs and
+/// accepts no non-uniform barrier or derivative. `naga` did not reject a barrier after a
+/// non-uniform early return. Both backends refuse such a module at shader-module creation.
+struct UniformityValidator<'emitter, 'module> {
     /// The emitter of the same kernel, which resolves bindings, globals, and the invocation.
     emitter: &'emitter Emitter<'module>,
     /// The taint of each local, merged over every assignment the collect pass found.
     locals: BTreeMap<String, UniformityTaint>,
     /// The line and column of the last barrier in the body, which bounds the `return` check.
     last_barrier: Option<(u32, u32)>,
+    /// Enables fragment taint rules for the entry and its helpers.
+    fragment: bool,
 }
 
-impl<'emitter, 'module> BarrierValidator<'emitter, 'module> {
-    /// Builds the validator of one kernel body.
-    fn new(emitter: &'emitter Emitter<'module>, kernel: &Function) -> Self {
+impl<'emitter, 'module> UniformityValidator<'emitter, 'module> {
+    fn new(emitter: &'emitter Emitter<'module>) -> Self {
         Self {
             emitter,
             locals: BTreeMap::new(),
-            last_barrier: last_barrier_position(emitter.module, &kernel.body),
+            last_barrier: None,
+            fragment: false,
         }
     }
 
@@ -4820,7 +4877,8 @@ impl<'emitter, 'module> BarrierValidator<'emitter, 'module> {
     /// # Errors
     ///
     /// Returns a K22 diagnostic that names the statement and the non-uniform value.
-    fn validate(mut self, kernel: &Function) -> Result<(), Diagnostic> {
+    fn validate_barriers(mut self, kernel: &Function) -> Result<(), Diagnostic> {
+        self.last_barrier = last_barrier_position(self.emitter.module, &kernel.body);
         self.collect_statements(&kernel.body, UniformityTaint::Uniform);
         self.validate_statements(
             &kernel.body,
@@ -4830,7 +4888,197 @@ impl<'emitter, 'module> BarrierValidator<'emitter, 'module> {
         )
     }
 
-    /// Returns the taint of one expression (K22).
+    /// Collects local taints and checks derivative calls in a fragment entry or helper (K40).
+    ///
+    /// # Errors
+    /// Returns the first K40 diagnostic for a call under non-uniform control flow.
+    fn validate_derivatives(
+        mut self,
+        function: &Function,
+        helpers: &DerivativeHelpers<'_>,
+    ) -> Result<(), Diagnostic> {
+        self.fragment = true;
+        self.locals.extend(function.params.iter().map(|param| {
+            (
+                param.name.clone(),
+                UniformityTaint::NonUniform(format!("parameter `{}`", param.name)),
+            )
+        }));
+        self.collect_statements(&function.body, UniformityTaint::Uniform);
+        self.derivative_statements(&function.body, UniformityTaint::Uniform, helpers)?;
+        Ok(())
+    }
+
+    /// Checks expressions where evaluation can split across fragment invocations (K40).
+    fn derivative_expression(
+        &self,
+        expr: &Expr,
+        control: &UniformityTaint,
+        helpers: &DerivativeHelpers<'_>,
+    ) -> Result<(), Diagnostic> {
+        let module = self.emitter.module;
+        if let Some(reason) = control.reason() {
+            let call = if let Some(name) = derivative_call(module, expr) {
+                Some(format!("`{name}()`"))
+            } else {
+                derivative_helper_call(module, expr, helpers).map(|(helper, (name, pos))| {
+                    format!(
+                        "call to helper `{helper}` that reaches `{name}()` at {}:{}:{}",
+                        pos.file, pos.line, pos.col
+                    )
+                })
+            };
+            if let Some(call) = call {
+                return Err(diagnostic(
+                    "K40",
+                    format!("{call} is under non-uniform control from {reason}"),
+                    expr.pos.clone(),
+                ));
+            }
+        }
+        match &expr.kind {
+            ExprKind::Cond { cond, then, els } => {
+                self.derivative_expression(cond, control, helpers)?;
+                let branch = control.clone().merge(self.expression(cond));
+                self.derivative_expression(then, &branch, helpers)?;
+                self.derivative_expression(els, &branch, helpers)?;
+            }
+            ExprKind::Binary {
+                op: BinOp::And | BinOp::Or,
+                left,
+                right,
+            } => {
+                self.derivative_expression(left, control, helpers)?;
+                let branch = control.clone().merge(self.expression(left));
+                self.derivative_expression(right, &branch, helpers)?;
+            }
+            _ => {
+                let expanded = expanded_call(module, expr);
+                for child in expanded.as_ref().unwrap_or(expr).children() {
+                    if let HirChild::Expr(value) = child {
+                        self.derivative_expression(value, control, helpers)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks a loop condition, body, and step under the taint of the whole loop (K40).
+    fn derivative_loop(
+        &self,
+        cond: Option<&Expr>,
+        body: &[Stmt],
+        step: &[Stmt],
+        control: UniformityTaint,
+        helpers: &DerivativeHelpers<'_>,
+    ) -> Result<UniformityTaint, Diagnostic> {
+        let condition = cond.map_or(UniformityTaint::Uniform, |expr| self.expression(expr));
+        let control = control.merge(condition);
+        let exit = self.loop_exit_taint(body, control.clone(), 0, 0);
+        let control = control.merge(exit);
+        if let Some(cond) = cond {
+            self.derivative_expression(cond, &control, helpers)?;
+        }
+        let returns = self.derivative_statements(body, control.clone(), helpers)?;
+        self.derivative_statements(step, control.merge(returns.clone()), helpers)?;
+        Ok(returns)
+    }
+
+    /// Checks derivative placement and carries the taint of returns to later statements (K40).
+    fn derivative_statements(
+        &self,
+        statements: &[Stmt],
+        control: UniformityTaint,
+        helpers: &DerivativeHelpers<'_>,
+    ) -> Result<UniformityTaint, Diagnostic> {
+        let mut returns = UniformityTaint::Uniform;
+        for stmt in statements {
+            let path = control.clone().merge(returns.clone());
+            let exits = match stmt {
+                Stmt::Return { value, .. } => {
+                    if let Some(value) = value {
+                        self.derivative_expression(value, &path, helpers)?;
+                    }
+                    path
+                }
+                Stmt::If {
+                    cond, then, els, ..
+                } => {
+                    self.derivative_expression(cond, &path, helpers)?;
+                    let branch = path.merge(self.expression(cond));
+                    let then = self.derivative_statements(then, branch.clone(), helpers)?;
+                    let els = self.derivative_statements(
+                        els.as_deref().unwrap_or_default(),
+                        branch,
+                        helpers,
+                    )?;
+                    then.merge(els)
+                }
+                Stmt::While { cond, body, .. } | Stmt::DoWhile { cond, body, .. } => {
+                    self.derivative_loop(Some(cond), body, &[], path, helpers)?
+                }
+                Stmt::For {
+                    init,
+                    cond,
+                    body,
+                    step,
+                    ..
+                } => {
+                    if let Some(init) = init {
+                        self.derivative_statements(
+                            std::slice::from_ref(init.as_ref()),
+                            path.clone(),
+                            helpers,
+                        )?;
+                    }
+                    self.derivative_loop(cond.as_ref(), body, step, path, helpers)?
+                }
+                Stmt::ForOf { subject, body, .. } => {
+                    self.derivative_expression(subject, &path, helpers)?;
+                    let path = path.merge(self.expression(subject));
+                    self.derivative_loop(None, body, &[], path, helpers)?
+                }
+                Stmt::Switch { disc, cases, .. } => {
+                    self.derivative_expression(disc, &path, helpers)?;
+                    let branch = path.merge(self.expression(disc));
+                    let mut exits = UniformityTaint::Uniform;
+                    for case in cases {
+                        let exit = self.loop_exit_taint(&case.body, branch.clone(), 0, 0);
+                        exits = exits.merge(self.derivative_statements(
+                            &case.body,
+                            branch.clone().merge(exit),
+                            helpers,
+                        )?);
+                    }
+                    exits
+                }
+                Stmt::Block(body) => self.derivative_statements(body, path, helpers)?,
+                _ => {
+                    let mut exits = UniformityTaint::Uniform;
+                    for child in stmt.children() {
+                        match child {
+                            HirChild::Expr(expr) => {
+                                self.derivative_expression(expr, &path, helpers)?
+                            }
+                            HirChild::Stmt(stmt) => {
+                                exits = exits.merge(self.derivative_statements(
+                                    std::slice::from_ref(stmt),
+                                    path.clone(),
+                                    helpers,
+                                )?);
+                            }
+                        }
+                    }
+                    exits
+                }
+            };
+            returns = returns.merge(exits);
+        }
+        Ok(returns)
+    }
+
+    /// Returns the taint of one expression (K22, K40).
     ///
     /// A literal, a module constant, a `Uniform<T>` read, and `length()` of a binding are uniform.
     /// A builtin, a storage read, a variable read, and a helper result are non-uniform. A local
@@ -4924,6 +5172,11 @@ impl<'emitter, 'module> BarrierValidator<'emitter, 'module> {
                 {
                     UniformityTaint::Uniform
                 }
+                Callee::Method { name, .. }
+                    if self.fragment && declared_call(self.emitter.module, expr).is_some() =>
+                {
+                    UniformityTaint::NonUniform(format!("helper result `{}`", name.source_name()))
+                }
                 Callee::Method { recv, .. } => {
                     if let Some(binding) = self.emitter.binding_root(recv) {
                         UniformityTaint::NonUniform(format!("binding `{}`", binding.name))
@@ -5008,11 +5261,11 @@ impl<'emitter, 'module> BarrierValidator<'emitter, 'module> {
         self.record_assignment(target, taint);
     }
 
-    /// Returns the taint of every early exit from one loop body (K22).
+    /// Returns the taint of early exits from a loop body (K22, K40).
     ///
     /// `nested_loops` and `switches` count the statements between here and the loop, so only a
     /// `break` or a `continue` that targets this loop counts. A `for...of` body carries its own
-    /// non-uniform control. The caller taints every local the loop writes with the result.
+    /// non-uniform control. The fragment check also counts returns from any nested loop.
     fn loop_exit_taint(
         &self,
         statements: &[Stmt],
@@ -5082,6 +5335,7 @@ impl<'emitter, 'module> BarrierValidator<'emitter, 'module> {
                 Stmt::Try { body, handler, .. } => self
                     .loop_exit_taint(body, control.clone(), nested_loops, switches)
                     .merge(self.loop_exit_taint(handler, control.clone(), nested_loops, switches)),
+                Stmt::Return { .. } if self.fragment => control.clone(),
                 Stmt::Break(_) if nested_loops == 0 && switches == 0 => control.clone(),
                 Stmt::Continue(_) if nested_loops == 0 => control.clone(),
                 _ => UniformityTaint::Uniform,
@@ -5187,12 +5441,32 @@ impl<'emitter, 'module> BarrierValidator<'emitter, 'module> {
                 } => {
                     let subject = self.expression(subject).merge(control.clone());
                     self.locals.insert(name.clone(), subject.clone());
-                    self.collect_statements(body, subject);
+                    self.collect_statements(body, subject.clone());
+                    if self.fragment {
+                        loop {
+                            let before = self.locals.clone();
+                            let exit = self.loop_exit_taint(body, subject.clone(), 0, 0);
+                            self.taint_loop_writes(body, &[], exit);
+                            self.collect_statements(body, subject.clone());
+                            if self.locals == before {
+                                break;
+                            }
+                        }
+                    }
                 }
                 Stmt::Switch { disc, cases, .. } => {
                     let branch = control.clone().merge(self.expression(disc));
                     for case in cases {
-                        self.collect_statements(&case.body, branch.clone());
+                        let mut case_control = branch.clone();
+                        if self.fragment {
+                            case_control = case_control.merge(self.loop_exit_taint(
+                                &case.body,
+                                branch.clone(),
+                                0,
+                                0,
+                            ));
+                        }
+                        self.collect_statements(&case.body, case_control);
                     }
                 }
                 Stmt::Block(body) => {
@@ -5498,7 +5772,10 @@ fn written_locals(statements: &[Stmt], out: &mut BTreeSet<String>) {
 /// A plain write replaces the local's value, so the target's own place is uniform. An index
 /// expression still contributes the index's taint, because it decides which element the write
 /// reaches.
-fn assignment_target_taint(validator: &BarrierValidator<'_, '_>, target: &Expr) -> UniformityTaint {
+fn assignment_target_taint(
+    validator: &UniformityValidator<'_, '_>,
+    target: &Expr,
+) -> UniformityTaint {
     match &target.kind {
         ExprKind::Local(_, _, _) => UniformityTaint::Uniform,
         ExprKind::Field { obj, .. } => assignment_target_taint(validator, obj),
@@ -6097,10 +6374,12 @@ fn dependencies(
         let Some(function) = function(module, name) else {
             return Ok(());
         };
+        // Specialized derivatives can have a call-site position. Skip their host trap bodies.
         if matches!(
             registered_library(module, &function.pos.file),
             Some("typegpu-types.ts" | "typegpu.ts")
-        ) {
+        ) || derivative_builtin(module, name).is_some()
+        {
             return Ok(());
         }
         stack.push(name.clone());
@@ -6578,8 +6857,8 @@ fn emit_shell(
     Ok(())
 }
 
-/// Rejects K38 calls reached by a compute or vertex entry before merging helper lists.
-fn reject_discard_reach(
+/// Rejects fragment-only calls reached by a compute or vertex entry (K38, K40).
+fn reject_fragment_only_reach(
     module: &Module,
     entry: &Function,
     stage: &str,
@@ -6600,11 +6879,80 @@ fn reject_discard_reach(
                         expr.pos.clone(),
                     ));
                 }
+                if let Some(builtin) = derivative_call(module, expr) {
+                    return Err(diagnostic(
+                        "K40",
+                        format!("{stage} entry `{}` reaches `{builtin}()`", entry.name),
+                        expr.pos.clone(),
+                    ));
+                }
                 Ok(())
             })?;
         }
     }
     Ok(())
+}
+
+/// The name and source position of a derivative call.
+type DerivativeSite<'a> = (&'static str, &'a Pos);
+
+/// One reachable derivative call for each helper that reaches a derivative.
+type DerivativeHelpers<'a> = BTreeMap<Symbol, DerivativeSite<'a>>;
+
+/// Returns the helper name and a reachable derivative site for a free function or method call.
+fn derivative_helper_call<'a>(
+    module: &Module,
+    expr: &Expr,
+    helpers: &DerivativeHelpers<'a>,
+) -> Option<(String, DerivativeSite<'a>)> {
+    match &expr.kind {
+        ExprKind::Call {
+            callee: Callee::Func(symbol),
+            ..
+        } => Some((crate::base_name(symbol), *helpers.get(symbol)?)),
+        ExprKind::Call {
+            callee: Callee::Method { recv, .. },
+            ..
+        } => {
+            let Type::Class(id) = recv.ty else {
+                return None;
+            };
+            let (method, _) = declared_call(module, expr)?;
+            let symbol = method_symbol(module.classes.get(id.0)?, method);
+            Some((method.name.clone(), *helpers.get(&symbol)?))
+        }
+        _ => None,
+    }
+}
+
+/// Records a reachable derivative for each helper in dependency order (K40).
+fn derivative_helpers<'a>(
+    module: &'a Module,
+    helpers: &[(&Symbol, &'a Function)],
+) -> Result<DerivativeHelpers<'a>, Diagnostic> {
+    let mut sites = BTreeMap::new();
+    for &(symbol, helper) in helpers {
+        let mut site = None;
+        for stmt in &helper.body {
+            visit_call_expressions(module, HirChild::Stmt(stmt), &mut Vec::new(), &mut |expr| {
+                if site.is_none() {
+                    site = derivative_call(module, expr)
+                        .map(|name| (name, &expr.pos))
+                        .or_else(|| {
+                            derivative_helper_call(module, expr, &sites).map(|(_, site)| site)
+                        });
+                }
+                Ok(())
+            })?;
+            if site.is_some() {
+                break;
+            }
+        }
+        if let Some(site) = site {
+            sites.insert(symbol.clone(), site);
+        }
+    }
+    Ok(sites)
 }
 
 /// Emits the complete WGSL module of one compute pipeline (K14).
@@ -6629,7 +6977,7 @@ pub(crate) fn emit(
     let kernel = function(module, &pipeline.entry)
         .ok_or_else(|| generator_diagnostic("kernel disappeared from HIR", pipeline.pos.clone()))?;
     let dependencies = dependencies(module, kernel, shells)?;
-    reject_discard_reach(module, kernel, "compute", &dependencies, shells)?;
+    reject_fragment_only_reach(module, kernel, "compute", &dependencies, shells)?;
     let reached_shells = dependencies
         .iter()
         .filter_map(|name| crate::shell::shell_for_function(shells, name))
@@ -6723,7 +7071,7 @@ pub(crate) fn emit(
     }
     // The check resolves bindings and globals through the emitter, so it reads the same maps the
     // emitted text did (K22).
-    BarrierValidator::new(&emitter, kernel).validate(kernel)?;
+    UniformityValidator::new(&emitter).validate_barriers(kernel)?;
     validate_unique_sources(
         module,
         &module_names,
@@ -6974,6 +7322,7 @@ fn emit_fragment_entry(
     fragment: &Function,
     globals: &[KernelGlobal],
     module_names: &ModuleNames,
+    derivative_helpers: &DerivativeHelpers<'_>,
 ) -> Result<String, Diagnostic> {
     let layout_count = pipeline.layouts.len();
     let mut emitter = Emitter::entry(
@@ -7001,6 +7350,7 @@ fn emit_fragment_entry(
     };
     let (mut parameters, body) =
         emitter.parameters_and_body(fragment, fragment.params.get(layout_count).into_iter())?;
+    UniformityValidator::new(&emitter).validate_derivatives(fragment, derivative_helpers)?;
     if emitter.used_builtins.contains("frontFacing") {
         parameters.push(builtin_parameter("frontFacing").to_owned());
     }
@@ -7041,7 +7391,7 @@ pub(crate) fn emit_render(
     for &kernel in &kernels {
         let dependencies = dependencies(module, kernel, shells)?;
         if std::ptr::eq(kernel, vertex) {
-            reject_discard_reach(module, vertex, "vertex", &dependencies, shells)?;
+            reject_fragment_only_reach(module, vertex, "vertex", &dependencies, shells)?;
         }
         for name in dependencies {
             if seen_helpers.insert(name.clone()) {
@@ -7080,6 +7430,13 @@ pub(crate) fn emit_render(
         &pipeline.layouts,
         &mut module_names,
     )?;
+    let derivative_helpers = derivative_helpers(module, &helpers)?;
+    for &(symbol, helper) in &helpers {
+        if derivative_helpers.contains_key(symbol) {
+            let emitter = Emitter::helper(module, helper, &globals, &module_names, &[]);
+            UniformityValidator::new(&emitter).validate_derivatives(helper, &derivative_helpers)?;
+        }
+    }
     let layout_count = pipeline.layouts.len();
     let vertex_value_count = pipeline.vertex_buffers.len();
     let mut vertex_emitter = Emitter::entry(
@@ -7102,7 +7459,16 @@ pub(crate) fn emit_render(
     )?;
     let fragment_source = fragments
         .first()
-        .map(|fragment| emit_fragment_entry(module, pipeline, fragment, &globals, &module_names))
+        .map(|fragment| {
+            emit_fragment_entry(
+                module,
+                pipeline,
+                fragment,
+                &globals,
+                &module_names,
+                &derivative_helpers,
+            )
+        })
         .transpose()?;
 
     // `enable f16;` depends on every type this module names: a schema struct, a binding item, a

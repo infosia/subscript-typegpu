@@ -19,7 +19,7 @@ parameters), 2026-11-09. Rev 23 (K14 Rev 10 the struct closure,
 K34, K35), 2026-11-28. Rev 24 (K8 Rev 1 written parameters),
 2026-11-28. Rev 25 (K36 matrix columns), 2026-11-28. Rev 26 (K37 binding
 parameters), 2026-12-11. Rev 27 (K38, K39 fragment `discard`),
-2026-12-18. Plan §3 D2, D3, D7, D9 and §4
+2026-12-18. Rev 28 (K40, K41 derivative builtins), 2026-12-18. Plan §3 D2, D3, D7, D9 and §4
 govern this block. The pipeline declaration, the layout classes,
 and the binding wrappers are `pipeline.md` (PI-rules). Schemas are
 `schema.md`.
@@ -732,6 +732,96 @@ and the binding wrappers are `pipeline.md` (PI-rules). Schemas are
   4. `docs/from-typegpu.md` lists `discard()` in its render pipeline
      section.
   Red: b49 fails with S016 before K38.
+- **K40 — Derivative builtins in a fragment kernel.** Rev 0, 2026-12-18.
+  Source: a request of 2026-12-18 from a downstream renderer. A leaf
+  material needs an explicit mip level from the screen footprint of a
+  texture coordinate, and a tangent basis from the derivatives of a
+  position. Measured by the requester at `e141ef3`: `dpdx(uv)` gives
+  `error[S016]: unknown function 'dpdx'`. The requester used WGSL
+  shells (K29) with false host bodies, and Tint rejected a shell call
+  in a branch on a sampled value at pipeline creation: "'dpdx' must
+  only be called from uniform control flow".
+  1. `dpdx`, `dpdxCoarse`, `dpdxFine`, `dpdy`, `dpdyCoarse`,
+     `dpdyFine`, `fwidth`, `fwidthCoarse`, and `fwidthFine` are
+     library free functions in `typegpu.ts` with the signature
+     `<T>(value: T): T`. The generator emits the WGSL builtin of the
+     same name with the emitted argument.
+  2. `T` must be `f32`, `Vec2f`, `Vec3f`, or `Vec4f`. Another type is
+     a K40 diagnostic that names the function and the type.
+  3. The call is legal in a fragment kernel body and in a helper that
+     only fragment kernels reach. The generator decides per pipeline
+     module, with the same reach check as K38 rule 3. If the vertex or
+     the compute entry of a module reaches the call, directly or
+     through helpers, the result is a K40 diagnostic. The message
+     names the entry function, its stage, and the call position.
+  4. The call must be in uniform control flow. The generator applies
+     the K22 analysis to each fragment kernel and to each helper that
+     a fragment kernel reaches. A fragment input, a varying, and a
+     texture result are non-uniform, the same as a builtin and a
+     storage read in K22. A helper parameter is non-uniform. A
+     violation is a K40 diagnostic that names the call position and
+     the non-uniform value. Each of these cases is a violation:
+     a. a derivative call under an `if`, `while`, `for`, `do...while`,
+        or conditional expression with a non-uniform condition;
+     b. a derivative call after a `return` under a non-uniform
+        condition in the same function;
+     c. a derivative call in a loop that a `break` or a `continue`
+        under a non-uniform condition leaves;
+     d. a derivative call in the right operand of `&&` or `||` when
+        the left operand is non-uniform;
+     e. a call to a helper that reaches a derivative call, in one of
+        the places a to d name. The diagnostic names the helper call
+        position and the derivative call position.
+     The analysis is conservative: it rejects some uniform programs
+     and accepts no non-uniform derivative call. The arguments of a
+     derivative call can be non-uniform.
+  5. A WGSL shell body (K29) is WGSL text, and the generator does not
+     inspect it for derivatives. The backend reports a non-uniform
+     derivative in a shell at shader-module creation.
+  6. The host body of each derivative function traps with K40. A
+     derivative needs the neighbour invocations of a quad, which the
+     host does not run.
+  7. The texture call `sample` (TX3) also needs uniform control flow.
+     This rule does not change TX3: a non-uniform `sample` stays a
+     backend error.
+- **K41 — The derivative programs.** Rev 0, 2026-12-18.
+  1. `b51-derivatives` declares render pipelines whose fragment kernels
+     call each of the nine functions of K40 rule 1, with `f32`,
+     `Vec2f`, `Vec3f`, and `Vec4f` arguments. One fragment kernel
+     calls the helper `leafMip(uv: Vec2f, size: f32): f32`, which
+     returns `log2(max(1, size * max(dpdx(uv).length(),
+     dpdy(uv).length())))`. One fragment kernel calls a derivative
+     inside an `if` on a `Uniform<T>` value. The WGSL goldens show
+     each builtin. `naga` validates each golden. The program creates
+     the pipelines in one PI14 validation scope and prints the result.
+  2. `x47-live-derivatives` draws a quad that covers an 8x2
+     `rgba16float` target. A varying `ramp: Vec2f` is `(0, 0)` at the
+     top left corner and `(1, 1)` at the bottom right corner, so the
+     pixel centers get `((x + 0.5) / 8, (y + 0.5) / 2)`. The fragment
+     kernel writes `(dpdx(ramp.x), dpdy(ramp.y), fwidth(ramp.x +
+     ramp.y), leafMip(ramp, 8))`. The program reads the target and
+     checks `0.125`, `0.5`, `0.625`, and `2` at each pixel, within
+     `0.001`. The program runs under dev and ship.
+  3. Rejections, each red, in
+     `crates/typegpu-gen/tests/fixtures/reject`: a derivative in a
+     vertex kernel and in a helper that a compute kernel calls (rule
+     3), an `i32` argument (rule 2), and one fixture for each rule 4
+     case: a derivative under an `if` on a sampled value, under a
+     `while`, a `for`, and a `do...while` with a non-uniform
+     condition, and under a conditional expression with a non-uniform
+     condition (4a); a derivative after a non-uniform `return`, and
+     after a loop that holds a non-uniform `return` (4b); a derivative
+     in a loop that a non-uniform `break` leaves, in a loop that a
+     non-uniform `continue` leaves, and in a `switch` case after a
+     non-uniform `break` (4c); a derivative in the right operand of
+     `&&` and of `||` with a non-uniform left operand (4d); a call
+     under an `if` on a varying to a free helper and to a method of a
+     `@ValueType` class that calls a derivative (4e). A trap fixture
+     shows the K40 host trap.
+  4. `docs/from-typegpu.md` lists the derivative functions in its
+     render pipeline section and removes them from the list of
+     missing features.
+  Red: b51 fails with S016 before K40.
 
 ## Diagnostics
 
