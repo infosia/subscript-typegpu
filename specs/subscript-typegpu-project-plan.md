@@ -1242,6 +1242,17 @@ Exit:
 - a recorded red: the rejection test against the P34 API layer;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P55 — more `Math` members (after P54)
+
+A downstream renderer calls `Math.log2` in a fragment helper (request
+of 2026-12-18). `kernel.md` K11 Rev 2 maps 13 more `Math` members to
+WGSL and names an unmapped member in its diagnostic. Record:
+`specs/tracking/p55-math-members.md`.
+
+P55 exit: gate-green with b52 and the K11 rejection, each other
+golden unchanged, a recorded red, and a phase review with no open
+CRITICAL or MAJOR.
+
 ### P54 — derivative builtins (after P53)
 
 A downstream renderer computes a mip level and a tangent basis from

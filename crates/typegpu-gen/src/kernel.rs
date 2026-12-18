@@ -3257,6 +3257,17 @@ impl<'a> Emitter<'a> {
         reject_non_finite(expr)?;
         if let ExprKind::Cast(value) = &expr.kind {
             reject_non_finite(value)?;
+            if let ExprKind::Call {
+                callee: callee @ Callee::Math(function),
+                args,
+                ..
+            } = &value.kind
+            {
+                // Check unsupported members before K12. Emit supported calls directly for f32.
+                if mapping::math(*function).is_none() || expr.ty == Type::F32 {
+                    return self.call(value, callee, args);
+                }
+            }
             if expr.ty == Type::F32 && value.ty == Type::F64 {
                 if let ExprKind::Cast(operand) = &value.kind {
                     if operand.ty == Type::F32 {
@@ -3271,14 +3282,8 @@ impl<'a> Emitter<'a> {
                     expr.pos.clone(),
                 ));
             }
-            let fround_to_f32 = matches!(
-                &value.kind,
-                ExprKind::Call { callee: Callee::Math(function), args: _, reference_writes: _, box_fill: _ }
-                    if mapping::math(*function).is_some() && expr.ty == Type::F32
-            );
-            if !fround_to_f32
-                && (!matches!(expr.ty, Type::F32 | Type::I32 | Type::U32)
-                    || !matches!(value.ty, Type::F32 | Type::I32 | Type::U32 | Type::Enum(_)))
+            if !matches!(expr.ty, Type::F32 | Type::I32 | Type::U32)
+                || !matches!(value.ty, Type::F32 | Type::I32 | Type::U32 | Type::Enum(_))
             {
                 return Err(diagnostic(
                     "K12",
@@ -3393,17 +3398,6 @@ impl<'a> Emitter<'a> {
                 expr.pos.clone(),
             )),
             ExprKind::Cast(value) => {
-                if let ExprKind::Call {
-                    callee: Callee::Math(function),
-                    args,
-                    reference_writes: _,
-                    box_fill: _,
-                } = &value.kind
-                {
-                    if mapping::math(*function).is_some() && expr.ty == Type::F32 {
-                        return self.call(value, &Callee::Math(*function), args);
-                    }
-                }
                 if let Type::Enum(id) = value.ty {
                     if enum_type(self.module, id, &value.pos)? == ty {
                         return self.snippet(value);
@@ -3706,7 +3700,7 @@ impl<'a> Emitter<'a> {
                 let Some(name) = mapping::math(*function) else {
                     return Err(diagnostic(
                         "K11",
-                        format!("Math.{} is outside K11", function.name()),
+                        format!("`Math.{}` has no WGSL form", function.name()),
                         expr.pos.clone(),
                     ));
                 };

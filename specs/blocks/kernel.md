@@ -19,7 +19,8 @@ parameters), 2026-11-09. Rev 23 (K14 Rev 10 the struct closure,
 K34, K35), 2026-11-28. Rev 24 (K8 Rev 1 written parameters),
 2026-11-28. Rev 25 (K36 matrix columns), 2026-11-28. Rev 26 (K37 binding
 parameters), 2026-12-11. Rev 27 (K38, K39 fragment `discard`),
-2026-12-18. Rev 28 (K40, K41 derivative builtins), 2026-12-18. Plan §3 D2, D3, D7, D9 and §4
+2026-12-18. Rev 28 (K40, K41 derivative builtins), 2026-12-18. Rev 29
+(K11 Rev 2 more `Math` members), 2026-12-18. Plan §3 D2, D3, D7, D9 and §4
 govern this block. The pipeline declaration, the layout classes,
 and the binding wrappers are `pipeline.md` (PI-rules). Schemas are
 `schema.md`.
@@ -194,6 +195,35 @@ and the binding wrappers are `pipeline.md` (PI-rules). Schemas are
   a negative base) WGSL gives an undefined result where the host
   gives the JavaScript value, so the GPU and `simulateCompute` can
   differ *(docs)*.
+  Rev 2, 2026-12-18. Source: a request of 2026-12-18 from a downstream
+  renderer. Measured by the requester at `31d7448`:
+  `Math.log2(scaled as f64) as f32` gives "K12: cast is not among
+  f32, i32, and u32", which names the cast and not the member.
+  1. These `Math` members join the table and map to the WGSL builtin
+     of the same name: `log2`, `trunc`, `sign`, `atan2`, `asin`,
+     `acos`, `atan`, `asinh`, `acosh`, `atanh`, `sinh`, `cosh`, and
+     `tanh`. They take the Rev 1 cast form. `Math.atan2(y, x)` keeps
+     the argument order of WGSL `atan2(y, x)`. `Math.sign(-0)` is
+     `-0` on the host, and WGSL `sign(-0.0)` is `0.0` *(docs)*. The
+     two values compare equal.
+  2. `Math.round` stays outside the table. JavaScript rounds a half
+     toward positive infinity, and WGSL `round` rounds a half to the
+     even value *(docs)*, so `Math.round(2.5)` is 3 on the host and 2
+     on the GPU *(docs)*. JavaScript has no `Math.exp2`. `Math.log10`,
+     `log1p`, `expm1`, `cbrt`, `hypot`, `random`, `clz32`, `imul`,
+     and the bit conversions have no WGSL builtin of the same meaning.
+  3. A `Math` member outside the table is a K11 diagnostic with the
+     message "`Math.<member>` has no WGSL form". The cast form does
+     not hide it: the generator checks the member before the K12 cast
+     check, so `Math.log10(x as f64) as f32` gives the K11 diagnostic.
+  4. `b52-math-builtins` runs one compute kernel that calls each
+     member of rule 1 on fixed `f32` inputs inside the domain of each
+     builtin. The WGSL golden shows each builtin, and `naga`
+     validates it. The program prints one `host:` line from
+     `simulateCompute`. A reject fixture
+     `k11-math-member-cast.ts` holds `Math.log10(x as f64) as f32` and
+     shows the rule 3 diagnostic. Red: before the change, it gives the
+     K12 cast diagnostic.
 - **K12 — Casts.** `x as f32`, `x as i32`, `x as u32` emit `f32(x)`,
   `i32(x)`, `u32(x)`. A cast to or from any other type is a
   diagnostic, except the K11 cast form, the K32 enum cast, and the

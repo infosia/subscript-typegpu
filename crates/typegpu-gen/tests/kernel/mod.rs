@@ -826,7 +826,11 @@ function mappings(res: MappingLayout, ctx: ComputeInvocation): void {
   const mm: Mat4x4f = matrix.mul(other); const mv: Vec4f = matrix.mulVec(vector); const mt: Mat4x4f = matrix.transpose();
   Math.abs(-1.0); Math.min(1.0, 2.0); Math.max(1.0, 2.0); Math.floor(1.5);
   Math.ceil(1.5); Math.sqrt(4.0); Math.pow(2.0, 3.0); Math.exp(1.0);
-  Math.log(1.0); Math.sin(1.0); Math.cos(1.0); Math.tan(1.0); Math.fround(1.25);
+  Math.log(1.0); Math.log2(2.0); Math.trunc(1.5); Math.sign(-1.0);
+  Math.sin(1.0); Math.cos(1.0); Math.tan(1.0); Math.atan2(1.0, 2.0);
+  Math.asin(0.5); Math.acos(0.5); Math.atan(0.5);
+  Math.asinh(0.5); Math.acosh(2.0); Math.atanh(0.5);
+  Math.sinh(1.0); Math.cosh(1.0); Math.tanh(1.0); Math.fround(1.25);
   const scalar: f32 = 0.5;
   const clamped: f32 = clamp(scalar, 0.0, 1.0); const mixed: f32 = mix(scalar, scalar, 0.5);
   const stepped: f32 = step(0.5, scalar); const smoothed: f32 = smoothstep(0.0, 1.0, scalar);
@@ -860,9 +864,22 @@ const mappingPipeline: ComputePipelineSpec = computePipeline<MappingLayout>(mapp
         "pow(2.0f, 3.0f)",
         "exp(1.0f)",
         "log(1.0f)",
+        "log2(2.0f)",
+        "trunc(1.5f)",
+        "sign(-1.0f)",
         "sin(1.0f)",
         "cos(1.0f)",
         "tan(1.0f)",
+        "atan2(1.0f, 2.0f)",
+        "asin(0.5f)",
+        "acos(0.5f)",
+        "atan(0.5f)",
+        "asinh(0.5f)",
+        "acosh(2.0f)",
+        "atanh(0.5f)",
+        "sinh(1.0f)",
+        "cosh(1.0f)",
+        "tanh(1.0f)",
         "1.25f;",
         "clamp(scalar, 0.0f, 1.0f)",
         "mix(scalar, scalar, 0.5f)",

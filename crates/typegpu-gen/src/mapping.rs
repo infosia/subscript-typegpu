@@ -682,9 +682,22 @@ pub(crate) fn math(function: MathFn) -> Option<&'static str> {
         MathFn::Pow => "pow",
         MathFn::Exp => "exp",
         MathFn::Log => "log",
+        MathFn::Log2 => "log2",
+        MathFn::Trunc => "trunc",
+        MathFn::Sign => "sign",
         MathFn::Sin => "sin",
         MathFn::Cos => "cos",
         MathFn::Tan => "tan",
+        MathFn::Atan2 => "atan2",
+        MathFn::Asin => "asin",
+        MathFn::Acos => "acos",
+        MathFn::Atan => "atan",
+        MathFn::Asinh => "asinh",
+        MathFn::Acosh => "acosh",
+        MathFn::Atanh => "atanh",
+        MathFn::Sinh => "sinh",
+        MathFn::Cosh => "cosh",
+        MathFn::Tanh => "tanh",
         MathFn::Fround => "",
         _ => return None,
     })
@@ -755,6 +768,21 @@ mod tests {
             Some(MethodEmission::Binary("*"))
         );
         assert_eq!(math(MathFn::Fround), Some(""));
+        assert_eq!(math(MathFn::Log2), Some("log2"));
+        assert_eq!(math(MathFn::Trunc), Some("trunc"));
+        assert_eq!(math(MathFn::Sign), Some("sign"));
+        assert_eq!(math(MathFn::Atan2), Some("atan2"));
+        assert_eq!(math(MathFn::Asin), Some("asin"));
+        assert_eq!(math(MathFn::Acos), Some("acos"));
+        assert_eq!(math(MathFn::Atan), Some("atan"));
+        assert_eq!(math(MathFn::Asinh), Some("asinh"));
+        assert_eq!(math(MathFn::Acosh), Some("acosh"));
+        assert_eq!(math(MathFn::Atanh), Some("atanh"));
+        assert_eq!(math(MathFn::Sinh), Some("sinh"));
+        assert_eq!(math(MathFn::Cosh), Some("cosh"));
+        assert_eq!(math(MathFn::Tanh), Some("tanh"));
+        assert_eq!(math(MathFn::Round), None);
+        assert_eq!(math(MathFn::Log10), None);
         assert_eq!(free_function("smoothstep"), Some("smoothstep"));
         assert_eq!(
             method("Vec3f", "reflect"),
