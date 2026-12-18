@@ -476,3 +476,19 @@ rose from 514.22 s to 605.55 s, and the third test executable rose from
 budget applies.
 
 The findings and the open items above are unchanged.
+
+### Re-run at `df59416` (2026-12-18)
+
+subscript-typegpu at `df59416`, yawgpu at `0001940`. The libraries
+use the same features as above.
+
+- `tools/gate.sh --require-backend` on Noop: green, 540 passed,
+  1 ignored, 991 s. The harness ran one test in a separate executable
+  run (17.09 s) and 88 tests in the main run (640.22 s). The third
+  test executable took 194.57 s. The `audit` step printed commit
+  `9af89d8d` and `age-days 6`, and read 324 crate dependencies.
+- `tools/live.sh` with `SUBSCRIPT_TYPEGPU_BACKEND=vulkan`: green,
+  1 passed, 534 s. The test took 527.68 s. `x46-live-depth-fragment`
+  passed on Vulkan.
+
+The findings and the open items above are unchanged.
