@@ -511,3 +511,18 @@ The gate took 104 s less than at `df59416`, with one more program.
 The Windows wall time varies between runs by at least this amount.
 
 The findings and the open items above are unchanged.
+
+### Re-run at `68f9bd4` (2026-12-18)
+
+subscript-typegpu at `68f9bd4`, yawgpu at `0001940`. The gate library
+uses the same features as above. The live lane did not run, because
+this change adds no `x` program.
+
+- `tools/gate.sh --require-backend` on Noop: green, 541 passed,
+  1 ignored, 1211 s. The harness ran one test in a separate
+  executable run (20.48 s) and 89 tests in the main run (617.25 s).
+  The third test executable took 448.84 s against 182.90 s at
+  `883f778`. The `audit` step printed commit `9af89d8d` and
+  `age-days 7`, and read 324 crate dependencies.
+
+The findings and the open items above are unchanged.
