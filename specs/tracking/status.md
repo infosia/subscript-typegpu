@@ -492,3 +492,22 @@ use the same features as above.
   passed on Vulkan.
 
 The findings and the open items above are unchanged.
+
+### Re-run at `883f778` (2026-12-18)
+
+subscript-typegpu at `883f778`, yawgpu at `0001940`. The libraries
+use the same features as above.
+
+- `tools/gate.sh --require-backend` on Noop: green, 541 passed,
+  1 ignored, 887 s. The harness ran one test in a separate executable
+  run (17.05 s) and 89 tests in the main run (575.29 s). The third
+  test executable took 182.90 s. The `audit` step printed commit
+  `9af89d8d` and `age-days 7`, and read 324 crate dependencies.
+- `tools/live.sh` with `SUBSCRIPT_TYPEGPU_BACKEND=vulkan`: green,
+  1 passed, 478 s. The test took 472.41 s. `x47-live-derivatives`
+  passed on Vulkan.
+
+The gate took 104 s less than at `df59416`, with one more program.
+The Windows wall time varies between runs by at least this amount.
+
+The findings and the open items above are unchanged.
