@@ -94,10 +94,6 @@ fn depth_only_pipeline_traps_are_named() {
     let directory = repository_root().join("crates/harness/tests/fixtures/trap");
     for (name, expected) in [
         (
-            "depth-only-fragment-entry.ts",
-            "RN27 createRenderPipeline depth-only pipeline requires an empty fragment entry (author)",
-        ),
-        (
             "depth-only-null-depth-stencil.ts",
             "RN27 createRenderPipeline depth-only pipeline requires a depthStencil state (author)",
         ),

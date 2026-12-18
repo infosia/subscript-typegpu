@@ -1,0 +1,13 @@
+pipeline:created
+plain.depthOnly=true
+cut.depthOnly=true
+plain_FRAGMENT_ENTRY=fragment
+cut_FRAGMENT_ENTRY=cutFragment
+cut_LAYOUT0.opacity.visibility=2
+cut_LAYOUT0.nearest.visibility=2
+plain_VERTEX_LAYOUT0.arrayStride=16
+cut_VERTEX_LAYOUT0.arrayStride=16
+plain_WGSL_LINES=17
+cut_WGSL_LINES=23
+render:submitted
+PASS

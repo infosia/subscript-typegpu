@@ -658,6 +658,15 @@ Differences:
   `position` is the clip position.
 - `renderPipelineL` adds a layout class for bindings in both stages.
   `renderPipelineInstanced` adds an instance class.
+- `renderPipelineDepth` and `renderPipelineDepthL` declare vertex-only
+  pipelines. Set `depthStencil` in the spec and use a render pass
+  with one depth attachment and an empty `colorAttachments` list.
+- `renderPipelineDepthFragment` adds a `void` fragment kernel to a
+  depth-only pipeline with no bindings. Use `discard()` to skip the
+  depth write for a fragment.
+- `renderPipelineDepthFragmentL` adds a `void` fragment kernel to a
+  depth-only pipeline with one layout class. Each binding gets the
+  visibility of the stages that use it.
 - `indexFormat` on the spec emits `<name>_INDEX_FORMAT`, and
   `RenderPipeline.setIndexBuffer(pass, buffer)` sets the buffer with
   that format. `cullMode`, `frontFace`, `topology` (the

@@ -62,7 +62,7 @@ pub(crate) struct RenderPipeline {
     pub(crate) declaration: String,
     /// The vertex kernel's declaration symbol. Its source name is the `@vertex` entry point.
     pub(crate) vertex_entry: Symbol,
-    /// The fragment kernel's declaration symbol, absent on a depth-only pipeline.
+    /// The fragment kernel's declaration symbol, when the pipeline has a fragment stage.
     pub(crate) fragment_entry: Option<Symbol>,
     /// The layout classes, in group order from 0.
     pub(crate) layouts: Vec<Layout>,
@@ -132,9 +132,10 @@ pub(crate) struct RenderShape {
     pub(crate) layout_count: usize,
     instance_index: Option<usize>,
     depth_only: bool,
+    has_fragment: bool,
 }
 
-/// Returns the parameter shape of a render declaration function (RN1, RN2, RN27).
+/// Returns the parameter shape of a render declaration function (RN1, RN2, RN27, RN29).
 ///
 /// The declaring file and name together identify the library function.
 pub(crate) fn render_shape(module: &Module, name: &Symbol) -> Option<RenderShape> {
@@ -142,18 +143,22 @@ pub(crate) fn render_shape(module: &Module, name: &Symbol) -> Option<RenderShape
     if registered_library(module, &declaration.params.first()?.pos.file) != Some("typegpu.ts") {
         return None;
     }
-    let (layout_count, instance_index, depth_only) = match crate::base_name(name).as_str() {
-        "renderPipeline" => (0, None, false),
-        "renderPipelineL" => (1, None, false),
-        "renderPipelineInstanced" => (0, Some(1), false),
-        "renderPipelineDepth" => (0, None, true),
-        "renderPipelineDepthL" => (1, None, true),
-        _ => return None,
-    };
+    let (layout_count, instance_index, depth_only, has_fragment) =
+        match crate::base_name(name).as_str() {
+            "renderPipeline" => (0, None, false, true),
+            "renderPipelineL" => (1, None, false, true),
+            "renderPipelineInstanced" => (0, Some(1), false, true),
+            "renderPipelineDepth" => (0, None, true, false),
+            "renderPipelineDepthL" => (1, None, true, false),
+            "renderPipelineDepthFragment" => (0, None, true, true),
+            "renderPipelineDepthFragmentL" => (1, None, true, true),
+            _ => return None,
+        };
     Some(RenderShape {
         layout_count,
         instance_index,
         depth_only,
+        has_fragment,
     })
 }
 
@@ -477,7 +482,26 @@ fn fragment_output(
     module: &Module,
     ty: &Type,
     pos: &Pos,
+    depth_only: bool,
 ) -> Result<Option<FragmentOutput>, Diagnostic> {
+    match (depth_only, ty) {
+        (true, Type::Void) => return Ok(None),
+        (true, _) => {
+            return Err(diagnostic(
+                "RN29",
+                "depth fragment result must be void; use renderPipelineL with a color target for a color result",
+                pos.clone(),
+            ));
+        }
+        (false, Type::Void) => {
+            return Err(diagnostic(
+                "RN23",
+                "use renderPipelineDepthFragment or renderPipelineDepthFragmentL for a void result",
+                pos.clone(),
+            ));
+        }
+        (false, _) => {}
+    }
     if library_named(module, ty, "Vec4f", pos)? {
         return Ok(None);
     }
@@ -867,6 +891,7 @@ pub(crate) fn discover(module: &Module) -> Result<Vec<RenderPipeline>, Vec<Diagn
             layout_count,
             instance_index,
             depth_only,
+            has_fragment,
         }) = render_shape(module, callee)
         else {
             continue;
@@ -882,13 +907,13 @@ pub(crate) fn discover(module: &Module) -> Result<Vec<RenderPipeline>, Vec<Diagn
         let vertex_name = args
             .first()
             .and_then(|expr| pipeline::named_entry(module, expr));
-        let fragment_name = if depth_only {
-            None
-        } else {
+        let fragment_name = if has_fragment {
             args.get(1)
                 .and_then(|expr| pipeline::named_entry(module, expr))
+        } else {
+            None
         };
-        let Some(vertex_name) = vertex_name.filter(|_| depth_only || fragment_name.is_some())
+        let Some(vertex_name) = vertex_name.filter(|_| !has_fragment || fragment_name.is_some())
         else {
             diagnostics.push(diagnostic(
                 "RN1",
@@ -981,13 +1006,24 @@ pub(crate) fn discover(module: &Module) -> Result<Vec<RenderPipeline>, Vec<Diagn
             ));
             continue;
         }
-        let Some(options) = args.get(if depth_only { 1 } else { 2 }) else {
+        let Some(options) = args.get(if has_fragment { 2 } else { 1 }) else {
             diagnostics.push(generator_diagnostic(
                 "render declaration lost its options argument",
                 global.pos.clone(),
             ));
             continue;
         };
+        if let Some(value) = crate::descriptor_field(module, options, "depthOnly")
+            .map_err(|error| vec![error])?
+            .flatten()
+        {
+            diagnostics.push(diagnostic(
+                "RN29",
+                "omit depthOnly from the spec literal because the declaration function sets depthOnly",
+                value.pos.clone(),
+            ));
+            continue;
+        }
         let fragment_output = if let Some(name) = fragment_name {
             let Some(fragment) = pipeline::function(module, name) else {
                 diagnostics.push(generator_diagnostic(
@@ -996,7 +1032,7 @@ pub(crate) fn discover(module: &Module) -> Result<Vec<RenderPipeline>, Vec<Diagn
                 ));
                 continue;
             };
-            match fragment_output(module, &fragment.ret, &fragment.pos) {
+            match fragment_output(module, &fragment.ret, &fragment.pos, depth_only) {
                 Ok(value) => value,
                 Err(error) => {
                     diagnostics.push(error);
@@ -1004,12 +1040,14 @@ pub(crate) fn discover(module: &Module) -> Result<Vec<RenderPipeline>, Vec<Diagn
                 }
             }
         } else {
+            None
+        };
+        if depth_only {
             if let Err(error) = validate_depth_options(module, options) {
                 diagnostics.push(error);
                 continue;
             }
-            None
-        };
+        }
         let location = match crate::descriptor_field(module, options, "location")
             .map_err(|e| vec![e])?
             .flatten()
@@ -1258,8 +1296,9 @@ fn binding_reads_stmt(
 /// An entry point the module does not declare gives an empty set, and emission then reports the
 /// missing kernel.
 ///
-/// Color pipelines retain an omitted layout's stage visibility (K1). An input attachment needs
-/// a fragment read.
+/// Pipelines with a fragment kernel retain an omitted layout's stage visibility (K1).
+/// This includes depth-only pipelines with a fragment kernel.
+/// An input attachment needs a fragment read.
 fn stage_bindings(
     module: &Module,
     pipeline: &RenderPipeline,

@@ -6985,15 +6985,17 @@ fn emit_fragment_entry(
         globals,
         module_names,
     );
-    let result = if let Some(output) = &pipeline.fragment_output {
+    let result = if fragment.ret == Type::Void {
+        String::new()
+    } else if let Some(output) = &pipeline.fragment_output {
         let name = color_result_name(pipeline, output);
         if name == COLOR_RESULT {
             emitter.color_result_fields = Some(&output.fields);
         }
-        name
+        format!(" -> {name}")
     } else {
         format!(
-            "@location({}) vec4<f32>",
+            " -> @location({}) vec4<f32>",
             crate::wgsl_u32_literal(pipeline.location)
         )
     };
@@ -7003,13 +7005,13 @@ fn emit_fragment_entry(
         parameters.push(builtin_parameter("frontFacing").to_owned());
     }
     Ok(format!(
-        "\n@fragment\nfn {}({}) -> {result} {{\n{body}}}\n",
+        "\n@fragment\nfn {}({}){result} {{\n{body}}}\n",
         mapping::ident(&crate::base_name(&fragment.symbol)),
         parameters.join(", "),
     ))
 }
 
-/// Emits the complete WGSL module of one render pipeline (RN9, RN27).
+/// Emits the complete WGSL module of one render pipeline (RN9, RN27, RN29).
 ///
 /// `structs` determines the schema contribution to `enable f16;` and lists the schemas in
 /// first-use order. K14 puts the vertex entry first.

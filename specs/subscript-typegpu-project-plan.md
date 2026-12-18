@@ -1242,6 +1242,19 @@ Exit:
 - a recorded red: the rejection test against the P34 API layer;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P53 — a depth pipeline with a fragment kernel (after P52)
+
+A downstream renderer draws the shadow and the depth of alpha-cut
+leaves (request of 2026-12-18). `render.md` RN29 adds
+`renderPipelineDepthFragment` and `renderPipelineDepthFragmentL` with
+a `void` fragment kernel and no color target, and RN30 adds the
+programs. Record: `specs/tracking/p53-depth-fragment.md`.
+
+P53 exit: gate-green with b50 and the RN29 rejections, each other
+golden unchanged, a recorded red, `tools/live.sh` green with x46 on
+Metal, and a phase review with no open CRITICAL or MAJOR. The Vulkan
+run is the owner's.
+
 ### P52 — enabled standard modules and a file provider (after P51)
 
 A downstream renderer reads texture files with `readFile` of

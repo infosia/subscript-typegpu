@@ -1,7 +1,7 @@
 # Block: render (RN-rules)
 
 P3 contract. Rev 0, 2026-08-22. Rev 3 (RN18–RN19 index format,
-cull), 2026-08-23. Rev 4 (RN20 strip), 2026-08-24. Rev 5 (RN21 blending), 2026-08-24. Rev 6 (RN1, RN2 inferred type arguments), 2026-10-27. Rev 7 (RN22 depth state), 2026-11-23. Rev 8 (RN27, RN28 depth-only pipeline), 2026-12-12. Plan §8 P3 governs this block.
+cull), 2026-08-23. Rev 4 (RN20 strip), 2026-08-24. Rev 5 (RN21 blending), 2026-08-24. Rev 6 (RN1, RN2 inferred type arguments), 2026-10-27. Rev 7 (RN22 depth state), 2026-11-23. Rev 8 (RN27, RN28 depth-only pipeline), 2026-12-12. Rev 9 (RN29, RN30 depth pipeline with a fragment kernel, RN27 Rev 1, RN28 Rev 1), 2026-12-18. Plan §8 P3 governs this block.
 Kernels are `kernel.md` (K-rules) and apply to vertex and fragment
 kernels. Pipelines are `pipeline.md` (PI-rules) where this block
 does not say otherwise. Schemas are `schema.md`.
@@ -384,9 +384,8 @@ does not say otherwise. Schemas are `schema.md`.
      true`. RN1 applies: a module-level `const`, found by declaring
      file and name.
   2. `RenderPipelineSpec` gains `depthOnly?: boolean = false`. The
-     other declaration functions copy it. The generator does not read
-     it. A `depthOnly: true` literal in another declaration reaches the
-     rule 7 trap, because its fragment entry is not `""`.
+     other declaration functions copy it. Rev 1: a `depthOnly` member
+     in a spec literal is an RN29 diagnostic (RN29 rule 7).
   3. `O` follows RN7: it needs `position: Vec4f`. RN2 applies to the
      vertex kernel.
   4. The module holds `@vertex fn <vert>` and no `@fragment` entry.
@@ -402,9 +401,10 @@ does not say otherwise. Schemas are `schema.md`.
      diagnostic. `format` stays a required member and the generator
      and the runtime do not use it. A `targets` member that is not
      empty is an RN27 diagnostic.
-  7. `createRenderPipeline` with `spec.depthOnly` true gives a
-     descriptor with `fragment` null. It traps with RN27 if
-     `fragmentEntry` is not `""` or `spec.depthStencil` is null.
+  7. `createRenderPipeline` with `spec.depthOnly` true and an empty
+     `fragmentEntry` gives a descriptor with `fragment` null. It traps
+     with RN27 if `spec.depthStencil` is null. Rev 1: a non-empty
+     `fragmentEntry` is the RN29 form and no longer traps.
      `createSubpassRenderPipeline` with `spec.depthOnly` true traps
      with RN27.
   8. `depthBias`, `depthBiasSlopeScale`, and `depthBiasClamp` of
@@ -435,8 +435,79 @@ does not say otherwise. Schemas are `schema.md`.
      `depthStencil`, with `depthStencil: null`, and with a non-empty
      `targets` (RN27 rule 6), and a `renderPipelineDepthL` vertex
      kernel that reaches no binding (RN9). A trap fixture for each
-     RN27 rule 7 trap: a non-empty `fragmentEntry`, a null
-     `depthStencil`, and `createSubpassRenderPipeline`.
+     RN27 rule 7 trap: a null `depthStencil` and
+     `createSubpassRenderPipeline`. Rev 1, 2026-12-18: the trap
+     fixture for a non-empty `fragmentEntry` is removed, because RN29
+     makes that call legal.
+
+- **RN29 — The depth pipeline with a fragment kernel.** Rev 0,
+  2026-12-18. A shadow pass and a depth pass of an alpha-cut material
+  sample an opacity texture and call `discard()` (K38) with no color
+  target (request of 2026-12-18). A `renderPipelineL` with zero
+  targets and a fragment kernel that returns `void` is the RN23
+  diagnostic.
+  1. `renderPipelineDepthFragment<V, O>(vertex: (value: V, ctx:
+     VertexInvocation) => O, fragment: (input: O, ctx:
+     FragmentInvocation) => void, spec)` and
+     `renderPipelineDepthFragmentL<L, V, O>(vertex: (res: L, value: V,
+     ctx: VertexInvocation) => O, fragment: (res: L, input: O, ctx:
+     FragmentInvocation) => void, spec)` declare a depth-only pipeline
+     with a fragment kernel. Each returns a `RenderPipelineSpec` with
+     `depthOnly: true`. RN1, RN2, and RN7 apply as for RN27.
+  2. The fragment result type is `void`. Another result type is an
+     RN29 diagnostic. Its message names `renderPipelineL` with a
+     color target as the form for a color result. A fragment kernel
+     with the result type `void` in `renderPipeline`,
+     `renderPipelineL`, or `renderPipelineInstanced` is the RN23
+     diagnostic. Its message names `renderPipelineDepthFragment` and
+     `renderPipelineDepthFragmentL`.
+  3. The module holds `@vertex fn <vert>` and `@fragment fn <frag>`.
+     The fragment function has no result and no `@location`
+     attribute. RN9 applies to both kernels, and each binding has
+     the visibility of the kernels that reach it. A kernel that omits
+     the layout parameter keeps the K1 rule of a color pipeline: its
+     stage is in the visibility of each binding. K38 applies:
+     `discard()` is legal in the fragment kernel and its helpers.
+  4. The support module exports `<name>_FRAGMENT_ENTRY` as the
+     fragment function name. `<name>_TARGET_FORMAT` and
+     `<name>_TARGET_FORMATS` are not exported. `<name>_LOCATION` is
+     exported as for RN24.
+  5. RN27 rule 6 applies: `depthStencil` must be present and not
+     `null`, and `targets` must be empty.
+  6. `createRenderPipeline` with `spec.depthOnly` true and a
+     non-empty `fragmentEntry` gives a descriptor with a fragment
+     state: the shader module, the entry, and an empty `targets`
+     list. The RN27 rule 7 trap for a null `depthStencil` applies.
+     `createSubpassRenderPipeline` with `spec.depthOnly` true traps
+     with RN27, as before.
+  7. A `depthOnly` member in the spec literal of any declaration is an
+     RN29 diagnostic. The declaration function sets the member.
+- **RN30 — The depth pipeline programs with a fragment kernel.** Rev
+  0, 2026-12-18.
+  1. `b50-depth-fragment` declares a `renderPipelineDepthFragmentL`
+     pipeline whose fragment kernel samples a texture with a sampler
+     and calls `discard()` below a limit, and a
+     `renderPipelineDepthFragment` pipeline with no layout. It creates
+     both on the gate backend in one PI14 scope, records one pass
+     with no color attachment, and prints the RN13 markers,
+     `depthOnly`, the fragment entry, and the layout entry visibility
+     by name. Its WGSL goldens have one `@vertex` entry and one
+     `@fragment` entry with no result.
+  2. `x46-live-depth-fragment` draws one quad at depth 0.25 into a
+     `depth32float` texture with no color attachment. The fragment
+     kernel samples an opacity texture with a nearest sampler and
+     discards where the opacity is below 0.5. The opacity is 0 in the
+     left half and 1 in the right half. A compute kernel reads the
+     depth through `TextureDepth2d.load` (TX16). The program checks
+     the clear depth 1 at each cut texel and 0.25 at each opaque
+     texel, prints `validation=null` from one PI14 scope, and prints
+     `PASS`.
+  3. Rejections, each red: a fragment kernel with a `Vec4f` result in
+     `renderPipelineDepthFragmentL` (RN29 rule 2), a fragment kernel
+     with the result `void` in `renderPipelineL` (RN23), a `depthOnly`
+     member in a `renderPipelineL` spec literal (RN29 rule 7), and a
+     `renderPipelineDepthFragment` with no `depthStencil` (RN27 rule
+     6).
 
 ## Rejections
 
