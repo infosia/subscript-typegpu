@@ -526,3 +526,20 @@ this change adds no `x` program.
   `age-days 7`, and read 324 crate dependencies.
 
 The findings and the open items above are unchanged.
+
+### Re-run at `eb7ed8c` (2026-12-20)
+
+subscript-typegpu at `eb7ed8c`, yawgpu at `365f350`. The libraries
+use the same features as above.
+
+- `tools/gate.sh --require-backend` on Noop: green, 541 passed,
+  1 ignored, 1344 s. The harness ran one test in a separate
+  executable run (19.45 s) and 89 tests in the main run (808.39 s).
+  The third test executable took 284.76 s. The `audit` step printed
+  commit `9af89d8d` and `age-days 8`, and read 324 crate
+  dependencies.
+- `tools/live.sh` with `SUBSCRIPT_TYPEGPU_BACKEND=vulkan`: green,
+  1 passed, 881 s wall time, 870.52 s test time. The new
+  `x48-live-texture-helper` passed inside the one live test.
+
+The findings and the open items above are unchanged.
