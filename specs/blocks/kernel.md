@@ -20,7 +20,8 @@ K34, K35), 2026-11-28. Rev 24 (K8 Rev 1 written parameters),
 2026-11-28. Rev 25 (K36 matrix columns), 2026-11-28. Rev 26 (K37 binding
 parameters), 2026-12-11. Rev 27 (K38, K39 fragment `discard`),
 2026-12-18. Rev 28 (K40, K41 derivative builtins), 2026-12-18. Rev 29
-(K11 Rev 2 more `Math` members), 2026-12-18. Plan §3 D2, D3, D7, D9 and §4
+(K11 Rev 2 more `Math` members), 2026-12-18. Rev 30 (K37 Rev 1
+texture and sampler binding parameters), 2026-12-19. Plan §3 D2, D3, D7, D9 and §4
 govern this block. The pipeline declaration, the layout classes,
 and the binding wrappers are `pipeline.md` (PI-rules). Schemas are
 `schema.md`.
@@ -698,6 +699,56 @@ and the binding wrappers are `pipeline.md` (PI-rules). Schemas are
   portable pass and the tiled pass on Metal with the same lights and
   prints whether the read-back pixels are equal. It runs under dev
   and ship. Red: b45 fails with the K5 diagnostic before K37.
+  Rev 1, 2026-12-19. Source: a request of 2026-12-19 from a
+  downstream renderer. Two fragment entries of one occlusion pass,
+  and a portable and a tiled light pass with different layout
+  classes, must share one function that reads a depth image and an
+  occlusion image. Measured by the requester at `e385edd`: a
+  `TextureDepth2d` helper parameter gives "K5: reference class
+  `TextureDepth2d` is not a kernel value type", and a
+  `Texture2d<f32>` parameter gives the same diagnostic.
+  8. A binding parameter can also have a read-only texture or sampler
+     wrapper type: `Texture2d<T>`, `Texture2dArray<T>`,
+     `TextureDepth2d`, `TextureDepthCube` (TX1, TX13, TX15, TX19),
+     `Sampler`, or `ComparisonSampler` (TX2, TX15). Rules 2, 4, 5,
+     6, and 7 apply without change. `StorageTexture2d<F>`, the read
+     and read-write storage texture wrappers, and
+     `InputAttachment<T>` stay K5 diagnostics.
+  9. The body uses a texture parameter only as the receiver of a
+     method of its wrapper (TX3, TX13, TX16, TX19), and a sampler
+     parameter only as the sampler argument of such a method. Both
+     can also be a K37 argument. Any other use is a K37 diagnostic,
+     for example a local initializer, a return, or a comparison. The
+     stage rules of the method do not change: `sample` and
+     `sampleCompare` in a helper that a vertex or compute entry
+     reaches stay diagnostics.
+  10. Tests: `programs/b53-texture-helper.ts` declares two render
+      pipelines with different layout classes and field orders. Both
+      fragment entries call one helper with a `Texture2d<f32>`
+      parameter, a `Sampler` parameter, and a `TextureDepth2d`
+      parameter. The helper passes the depth parameter to a second
+      helper that calls `load`. The WGSL goldens show one specialized
+      function for each binding set. The request probe `depthAt` is
+      one of the helpers. A third render pipeline in b53 has one
+      fragment entry over a layout with two `Texture2d<f32>` fields, a
+      `Texture2dArray<f32>`, a `TextureDepthCube`, a
+      `ComparisonSampler`, and a `Uniform<T>`. It calls one helper
+      twice with the two `Texture2d<f32>` fields, so the module holds
+      two specializations of one helper. It calls a helper that takes
+      the `Uniform<T>` and the `Texture2dArray<f32>` and calls `load`,
+      and a helper that takes the `TextureDepthCube` and the
+      `ComparisonSampler` and calls `sampleCompare` and
+      `sampleCompareLevel`. `programs/x48-live-texture-helper.ts`
+      renders both pipelines on Metal into two `rgba16float` targets
+      from the same textures, and prints whether the read-back pixels
+      are equal and equal to the expected values. It runs under dev
+      and ship. The host lane runs the helper with the wrapper
+      objects in a b53 `host:` line, if the program has a
+      host-runnable pipeline. Each rule 9 rejection (a local
+      initializer, a return, and a comparison) and a
+      `StorageTexture2d<F>` parameter has a fixture in
+      `crates/typegpu-gen/tests/fixtures/reject`. Red: b53 fails with
+      the K5 diagnostic before Rev 1.
 
 - **K38 — `discard()` in a fragment kernel.** Rev 0, 2026-12-18.
   Source: a request of 2026-12-18 from a downstream renderer. Alpha

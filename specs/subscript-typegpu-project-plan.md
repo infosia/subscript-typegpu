@@ -1242,6 +1242,18 @@ Exit:
 - a recorded red: the rejection test against the P34 API layer;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P56 — texture and sampler helper arguments (after P55)
+
+A downstream renderer shares texture reads between fragment entries
+and between layout classes (request of 2026-12-19). `kernel.md` K37
+Rev 1 adds the read-only texture and sampler wrappers as binding
+parameters. Record: `specs/tracking/p56-texture-helper.md`.
+
+P56 exit: gate-green with b53 and the K37 Rev 1 rejections, each
+other golden unchanged, a recorded red, `tools/live.sh` green with x48
+on Metal, and a phase review with no open CRITICAL or MAJOR. The
+Vulkan run is the owner's.
+
 ### P55 — more `Math` members (after P54)
 
 A downstream renderer calls `Math.log2` in a fragment helper (request

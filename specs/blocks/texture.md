@@ -5,6 +5,7 @@ Rev 2 (TX9, TX10 upload), 2026-08-24. Rev 3 (TX11, TX12 read
 access), 2026-08-24. Rev 4 (TX13, TX14 array textures),
 2026-09-01. Rev 5 (TX1 Rev 2, TX15 to TX18 depth comparison),
 2026-12-12. Rev 6 (TX19 to TX21 cube depth comparison), 2026-12-14.
+Rev 7 (TX15 rule 6 and TX19 rule 4 Rev 1, K37 Rev 1), 2026-12-19.
 2026-08-23. Plan §8 P5 governs this block.
 Kernels are `kernel.md`, pipelines `pipeline.md`, render `render.md`.
 
@@ -173,8 +174,9 @@ Kernels are `kernel.md`, pipelines `pipeline.md`, render `render.md`.
      filter (`nearest` or `linear`), and the U and V address modes.
      Its constructor is `(compare, filter, addressModeU =
      "clamp-to-edge", addressModeV = "clamp-to-edge")`.
-  6. A helper parameter of either wrapper is not in K37. K2 and K5
-     keep the rejection.
+  6. Rev 1, 2026-12-19: a helper parameter of either wrapper is a
+     binding parameter under K37 rule 8. Rev 0 kept it a K5
+     rejection.
 - **TX16 — The depth calls.** Rev 0, 2026-12-12. Methods on
   `TextureDepth2d` map to WGSL:
   1. `dimensions(): Vec2u` → `textureDimensions(t)`.
@@ -244,8 +246,9 @@ Kernels are `kernel.md`, pipelines `pipeline.md`, render `render.md`.
      array, face after face, each face row-major. Its constructor is
      `(depths: f32[], size: u32)`. Face `k` is array layer `k`, in the
      order `+x`, `-x`, `+y`, `-y`, `+z`, `-z`.
-  4. A helper parameter of `TextureDepthCube` is not in K37. K2 and K5
-     keep the rejection.
+  4. Rev 1, 2026-12-19: a helper parameter of `TextureDepthCube` is a
+     binding parameter under K37 rule 8. Rev 0 kept it a K5
+     rejection.
   5. Methods map to WGSL:
      - `dimensions(): Vec2u` → `textureDimensions(t)`.
      - `sampleCompare(sampler: ComparisonSampler, direction: Vec3f,
@@ -324,6 +327,5 @@ Kernels are `kernel.md`, pipelines `pipeline.md`, render `render.md`.
   5. x44 compares each GPU result with the host body on the same
      image.
   6. Rejections, each red: `sampleCompare` in a compute kernel and in
-     a vertex kernel (TX19), a `TextureDepthCube` helper parameter
-     (K5), and a host compare with a `linear` sampler (a TX20 trap
-     fixture).
+     a vertex kernel (TX19), and a host compare with a `linear`
+     sampler (a TX20 trap fixture).

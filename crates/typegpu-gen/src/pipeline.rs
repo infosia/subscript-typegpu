@@ -339,6 +339,31 @@ pub(crate) fn library_class<'a>(
         .filter(|class| registered_library(module, &class.pos.file) == Some("typegpu.ts"))
 }
 
+/// Classifies a sampled texture or sampler declared in `typegpu.ts`.
+pub(crate) fn sampled_binding_kind(class_name: &str) -> Option<BindingKind> {
+    match class_name {
+        "TextureDepth2d" => Some(BindingKind::Texture(
+            TextureSampleType::Depth,
+            TextureViewDimension::TwoD,
+        )),
+        "TextureDepthCube" => Some(BindingKind::Texture(
+            TextureSampleType::Depth,
+            TextureViewDimension::Cube,
+        )),
+        "Sampler" => Some(BindingKind::Sampler),
+        "ComparisonSampler" => Some(BindingKind::ComparisonSampler),
+        name if name.starts_with("Texture2d<") => Some(BindingKind::Texture(
+            TextureSampleType::Float,
+            TextureViewDimension::TwoD,
+        )),
+        name if name.starts_with("Texture2dArray<") => Some(BindingKind::Texture(
+            TextureSampleType::Float,
+            TextureViewDimension::TwoDArray,
+        )),
+        _ => None,
+    }
+}
+
 /// Classifies one layout field type as a binding wrapper and returns its item type (PI5, TX1).
 ///
 /// The result is `None` when the type is not a library wrapper, which the caller reports as a PI3
@@ -364,10 +389,21 @@ fn wrapper(
         BindingKind::Storage
     } else if class.name.starts_with("MutStorage<") {
         BindingKind::MutStorage
-    } else if class.name.starts_with("InputAttachment<")
-        || class.name.starts_with("Texture2d<")
-        || class.name.starts_with("Texture2dArray<")
-    {
+    } else if let Some(kind) = sampled_binding_kind(&class.name).or_else(|| {
+        class
+            .name
+            .starts_with("InputAttachment<")
+            .then_some(BindingKind::InputAttachment(input_index))
+    }) {
+        match kind {
+            BindingKind::Sampler | BindingKind::ComparisonSampler => {
+                return Ok(Some((kind, ty.clone())));
+            }
+            BindingKind::Texture(TextureSampleType::Depth, _) => {
+                return Ok(Some((kind, Type::F32)));
+            }
+            _ => {}
+        }
         let Some(values) = class.fields.iter().find(|field| field.name == "values") else {
             return Err(generator_diagnostic(
                 "library texture wrapper lost its typed marker field",
@@ -380,44 +416,21 @@ fn wrapper(
                 pos.clone(),
             ));
         };
-        if class.name.starts_with("InputAttachment<") {
-            if item.as_ref() != &Type::F32 {
+        if item.as_ref() != &Type::F32 {
+            if matches!(kind, BindingKind::InputAttachment(_)) {
                 return Err(diagnostic(
                     "RN25",
                     "input attachment type must be f32",
                     pos.clone(),
                 ));
             }
-            return Ok(Some((BindingKind::InputAttachment(input_index), Type::F32)));
-        }
-        if item.as_ref() != &Type::F32 {
             return Err(diagnostic(
                 "TX1",
                 "texture sample type must be f32",
                 pos.clone(),
             ));
         }
-        return Ok(Some((
-            BindingKind::Texture(
-                TextureSampleType::Float,
-                if class.name.starts_with("Texture2dArray<") {
-                    TextureViewDimension::TwoDArray
-                } else {
-                    TextureViewDimension::TwoD
-                },
-            ),
-            Type::F32,
-        )));
-    } else if class.name == "TextureDepth2d" {
-        return Ok(Some((
-            BindingKind::Texture(TextureSampleType::Depth, TextureViewDimension::TwoD),
-            Type::F32,
-        )));
-    } else if class.name == "TextureDepthCube" {
-        return Ok(Some((
-            BindingKind::Texture(TextureSampleType::Depth, TextureViewDimension::Cube),
-            Type::F32,
-        )));
+        return Ok(Some((kind, Type::F32)));
     } else if class.name.starts_with("StorageTexture2d<")
         || class.name.starts_with("ReadStorageTexture2d<")
         || class.name.starts_with("ReadWriteStorageTexture2d<")
@@ -471,10 +484,6 @@ fn wrapper(
             ),
             (**item).clone(),
         )));
-    } else if class.name == "Sampler" {
-        return Ok(Some((BindingKind::Sampler, ty.clone())));
-    } else if class.name == "ComparisonSampler" {
-        return Ok(Some((BindingKind::ComparisonSampler, ty.clone())));
     } else {
         return Ok(None);
     };

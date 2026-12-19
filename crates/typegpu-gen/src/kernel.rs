@@ -12,8 +12,8 @@ use subscript_compiler::{Diagnostic, Pos, RuleCode, Type};
 
 use crate::mapping::{self, MethodEmission};
 use crate::pipeline::{
-    library_class, BindingKind, Pipeline, StorageTextureAccess, TextureSampleType,
-    TextureViewDimension,
+    library_class, sampled_binding_kind, BindingKind, Pipeline, StorageTextureAccess,
+    TextureSampleType, TextureViewDimension,
 };
 use crate::render::RenderPipeline;
 use crate::schema::Schema;
@@ -2281,11 +2281,11 @@ struct BindingRef {
 
 fn binding_parameter_kind(module: &Module, ty: &Type) -> Option<BindingKind> {
     let class = library_class(module, ty)?;
-    match class.name.split_once('<')?.0 {
-        "Storage" => Some(BindingKind::Storage),
-        "Uniform" => Some(BindingKind::Uniform),
-        "MutStorage" => Some(BindingKind::MutStorage),
-        _ => None,
+    match class.name.as_str() {
+        name if name.starts_with("Storage<") => Some(BindingKind::Storage),
+        name if name.starts_with("Uniform<") => Some(BindingKind::Uniform),
+        name if name.starts_with("MutStorage<") => Some(BindingKind::MutStorage),
+        name => sampled_binding_kind(name),
     }
 }
 
@@ -3187,14 +3187,19 @@ impl<'a> Emitter<'a> {
     fn direct_effect(&self, expr: &Expr) -> Result<Effect, Diagnostic> {
         Ok(match &expr.kind {
             ExprKind::Assign { .. } => Effect::Write,
-            ExprKind::Local(..) if self.bindings.resolve(expr).is_some() => Effect::Read,
-            ExprKind::Local(name, ..) => self
-                .local_effects
-                .iter()
-                .rev()
-                .find(|(local, _)| local == name)
-                .map(|(_, effect)| *effect)
-                .unwrap_or_default(),
+            ExprKind::Local(name, ..) => match self.bindings.resolve(expr) {
+                Some(binding) => match binding.kind {
+                    BindingKind::Sampler | BindingKind::ComparisonSampler => Effect::Pure,
+                    _ => Effect::Read,
+                },
+                None => self
+                    .local_effects
+                    .iter()
+                    .rev()
+                    .find(|(local, _)| local == name)
+                    .map(|(_, effect)| *effect)
+                    .unwrap_or_default(),
+            },
             ExprKind::Global(..) if self.wrapper_ref(expr).is_some() => Effect::Read,
             ExprKind::Field { .. }
                 if self.binding_ref(expr).is_some_and(|binding| {
@@ -6647,17 +6652,32 @@ fn collect_binding_calls(
                     args,
                     ..
                 } => {
+                    let receiver = scope.resolve(recv).map(|binding| binding.kind);
+                    let method = name.source_name();
+                    let call = (receiver, method.as_str(), args.as_slice());
                     if matches!(
-                        (
-                            scope.resolve(recv).map(|binding| binding.kind),
-                            name.source_name().as_str(),
-                            args.as_slice()
-                        ),
-                        (Some(BindingKind::Uniform), "$", [])
+                        call,
+                        (Some(BindingKind::Texture(_, _)), _, _)
+                            | (Some(BindingKind::Uniform), "$", [])
                             | (Some(BindingKind::Storage), "length", [])
                             | (Some(BindingKind::Storage), "get", [_])
                     ) {
                         allowed.insert(std::ptr::from_ref(recv.as_ref()));
+                    }
+                    if let (
+                        Some(BindingKind::Texture(_, _)),
+                        "sample" | "sampleLevel" | "sampleCompare" | "sampleCompareLevel",
+                        [sampler, ..],
+                    ) = call
+                    {
+                        if scope.resolve(sampler).is_some_and(|binding| {
+                            matches!(
+                                binding.kind,
+                                BindingKind::Sampler | BindingKind::ComparisonSampler
+                            )
+                        }) {
+                            allowed.insert(std::ptr::from_ref(sampler));
+                        }
                     }
                 }
                 ExprKind::Index { obj, .. }
@@ -6734,20 +6754,23 @@ fn emit_helpers(
     helpers: &[(&Symbol, &Function)],
     globals: &[KernelGlobal],
     names: &ModuleNames,
+    fragment_only: impl Fn(&Symbol) -> bool,
 ) -> Result<String, Diagnostic> {
     let mut out = String::new();
     for &(symbol, helper) in helpers {
+        let mut emit = |name: &str, bindings: &[BindingRef]| {
+            let mut emitter = Emitter::helper(module, helper, globals, names, bindings);
+            if fragment_only(symbol) {
+                emitter.invocation_kind = InvocationKind::Fragment;
+            }
+            emitter.emit_helper(helper, name, &mut out)
+        };
         if let Some(instances) = names.specializations.get(symbol) {
             for (name, bindings) in instances {
-                Emitter::helper(module, helper, globals, names, bindings)
-                    .emit_helper(helper, name, &mut out)?;
+                emit(name, bindings)?;
             }
         } else {
-            Emitter::helper(module, helper, globals, names, &[]).emit_helper(
-                helper,
-                &mapping::ident(&names.function_name(symbol)),
-                &mut out,
-            )?;
+            emit(&mapping::ident(&names.function_name(symbol)), &[])?;
         }
     }
     Ok(out)
@@ -7023,7 +7046,7 @@ pub(crate) fn emit(
         &pipeline.layouts,
         &mut module_names,
     )?;
-    let helper_text = emit_helpers(module, &helpers, &globals, &module_names)?;
+    let helper_text = emit_helpers(module, &helpers, &globals, &module_names, |_| false)?;
     let mut emitter = Emitter::entry(
         module,
         &pipeline.layouts,
@@ -7380,14 +7403,12 @@ pub(crate) fn emit_render(
         ));
     };
     let globals = render_kernel_globals(module, &kernels, shells)?;
-    let mut helper_names = Vec::new();
-    let mut seen_helpers = BTreeSet::new();
-    for &kernel in &kernels {
-        let dependencies = dependencies(module, kernel, shells)?;
-        if std::ptr::eq(kernel, vertex) {
-            reject_fragment_only_reach(module, vertex, "vertex", &dependencies, shells)?;
-        }
-        for name in dependencies {
+    let mut helper_names = dependencies(module, vertex, shells)?;
+    reject_fragment_only_reach(module, vertex, "vertex", &helper_names, shells)?;
+    let vertex_helpers = helper_names.iter().cloned().collect::<BTreeSet<_>>();
+    let mut seen_helpers = vertex_helpers.clone();
+    for &fragment in fragments {
+        for name in dependencies(module, fragment, shells)? {
             if seen_helpers.insert(name.clone()) {
                 helper_names.push(name);
             }
@@ -7532,7 +7553,13 @@ pub(crate) fn emit_render(
         out.push('\n');
     }
     out.push_str(&emit_kernel_globals(module, &globals)?);
-    out.push_str(&emit_helpers(module, &helpers, &globals, &module_names)?);
+    out.push_str(&emit_helpers(
+        module,
+        &helpers,
+        &globals,
+        &module_names,
+        |symbol| !vertex_helpers.contains(symbol),
+    )?);
     validate_unique_sources(
         module,
         &module_names,
