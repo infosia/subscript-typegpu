@@ -4008,6 +4008,16 @@ impl<'a> Emitter<'a> {
                         }
                         (
                             BindingKind::Texture(_, TextureViewDimension::TwoD),
+                            "sampleGrad",
+                            [sampler, uv, ddx, ddy],
+                        ) => {
+                            format!(
+                                "textureSampleGrad({}, {sampler}, {uv}, {ddx}, {ddy})",
+                                binding.name
+                            )
+                        }
+                        (
+                            BindingKind::Texture(_, TextureViewDimension::TwoD),
                             "sample",
                             [sampler, uv],
                         ) => {
@@ -6666,7 +6676,8 @@ fn collect_binding_calls(
                     }
                     if let (
                         Some(BindingKind::Texture(_, _)),
-                        "sample" | "sampleLevel" | "sampleCompare" | "sampleCompareLevel",
+                        "sample" | "sampleLevel" | "sampleGrad" | "sampleCompare"
+                        | "sampleCompareLevel",
                         [sampler, ..],
                     ) = call
                     {

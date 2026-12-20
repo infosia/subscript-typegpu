@@ -586,6 +586,10 @@ Differences:
   a `Vec4f[]` image with a fixed encode table, and `writeTextureBytes`
   is the raw form. TypeGPU uploads through `copyExternalImageToTexture`
   or its own write helpers.
+- `Texture2d.sampleGrad(sampler, uv, ddx, ddy)` samples with explicit
+  coordinate gradients. Use it in any shader stage and in branches that
+  vary per invocation. On the host, it ignores the gradients and samples
+  level zero with nearest filtering.
 - Every wrapper method has a host body over a `Vec4f[]` image with a
   width and a height. The host `Sampler` implements `nearest`
   filtering only.

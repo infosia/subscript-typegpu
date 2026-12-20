@@ -6,6 +6,7 @@ access), 2026-08-24. Rev 4 (TX13, TX14 array textures),
 2026-09-01. Rev 5 (TX1 Rev 2, TX15 to TX18 depth comparison),
 2026-12-12. Rev 6 (TX19 to TX21 cube depth comparison), 2026-12-14.
 Rev 7 (TX15 rule 6 and TX19 rule 4 Rev 1, K37 Rev 1), 2026-12-19.
+Rev 8 (TX22, TX23 explicit gradients), 2026-12-20.
 2026-08-23. Plan §8 P5 governs this block.
 Kernels are `kernel.md`, pipelines `pipeline.md`, render `render.md`.
 
@@ -329,3 +330,59 @@ Kernels are `kernel.md`, pipelines `pipeline.md`, render `render.md`.
   6. Rejections, each red: `sampleCompare` in a compute kernel and in
      a vertex kernel (TX19), and a host compare with a `linear`
      sampler (a TX20 trap fixture).
+
+## Explicit gradients (P57)
+
+- **TX22 — `Texture2d.sampleGrad`.** Rev 0, 2026-12-20. Source: a
+  request of 2026-12-20 from a downstream renderer. A terrain with
+  three projections skips a projection whose weight is small, so its
+  texture reads are in non-uniform control flow. `sample` must be in
+  uniform control flow, and `sampleLevel` takes one scalar level and
+  loses the anisotropic footprint. The requester measured, on Metal
+  at 1920 x 1080, a frame 0.94 ms to 1.05 ms shorter with the skip
+  and a largest pixel change of 90 of 255 with `sampleLevel`.
+  1. `Texture2d<T>` gets `sampleGrad(sampler: Sampler, uv: Vec2f,
+     ddx: Vec2f, ddy: Vec2f): Vec4f`. It emits
+     `textureSampleGrad(tex, s, uv, ddx, ddy)`.
+  2. The call is legal in each stage and in non-uniform control flow,
+     the same as `sampleLevel`. WGSL restricts `textureSampleGrad`
+     neither to the fragment stage nor to uniform control flow
+     *(docs)*. The K40 uniformity check does not apply.
+  3. The receiver can be a K37 binding parameter, and the sampler
+     argument can be a sampler binding parameter (K37 rule 9).
+  4. The host body ignores `ddx` and `ddy` and returns the value of
+     `sampleLevel(sampler, uv, 0)`. A sampler with a filter that is
+     not `nearest` traps with TX3, with the method name
+     `sampleGrad`.
+  5. `Texture2dArray<T>` gets no `sampleGrad`. It has no sampling
+     method on the GPU (TX13), so `load` is its only read.
+- **TX23 — The gradient programs.** Rev 0, 2026-12-20.
+  1. `b54-sample-grad` declares a render pipeline whose fragment
+     kernel calls `sampleGrad` inside an `if` on a varying, and a
+     helper with a `Texture2d<f32>` parameter and a `Sampler`
+     parameter that calls `sampleGrad`. The WGSL golden shows
+     `textureSampleGrad`, and `naga` validates it. The program
+     creates the pipeline in one PI14 validation scope. It also runs
+     `sampleGrad` and `sampleLevel` at level 0 on the host with a
+     `nearest` sampler and prints that the values are equal.
+  2. `x49-live-sample-grad` draws a plane at a grazing angle into
+     `rgba8unorm` targets. It samples a mipmapped `rgba8unorm`
+     texture with a `linear` sampler with `maxAnisotropy` 8. Each mip
+     level holds a different pattern, so a coarser level gives
+     different pixels. The program draws three times: with `sample`,
+     with `sampleGrad` and `dpdx(uv)` and `dpdy(uv)`, and with
+     `sampleGrad` and four times those derivatives. The derivatives
+     are computed before a branch on a varying that holds the
+     `sampleGrad` call. The `sampleGrad` calls are in a K37 helper.
+     The program checks that the first two targets differ by at most
+     4 of 255 in each channel, and that the third target differs from
+     the first in at least a quarter of the pixels. One mip level
+     step is 16 of 255, so 4 is a quarter of a level. It prints the
+     largest difference between the first two targets and the count
+     of changed pixels of the third. It runs under dev and ship.
+     Rev 1, 2026-12-20: the limit was 1 in Rev 0. Metal measured 2 at
+     `3cea057`.
+  3. A trap fixture shows the TX3 host trap of `sampleGrad` with a
+     `linear` sampler.
+  Red: b54 fails before TX22, because `Texture2d` has no
+  `sampleGrad`. The third x49 draw is the red of the second.

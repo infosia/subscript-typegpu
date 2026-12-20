@@ -97,6 +97,16 @@ fn fragment_derivative_traps_on_the_host() {
 }
 
 #[test]
+fn sample_grad_requires_nearest_on_the_host() {
+    let fixture =
+        repository_root().join("crates/harness/tests/fixtures/trap/sample-grad-linear-sampler.ts");
+    assert_trap(
+        &fixture,
+        "TX3 sampleGrad filterMode is not nearest (author)",
+    );
+}
+
+#[test]
 fn depth_only_pipeline_traps_are_named() {
     if !super::differential::backend_is_available() {
         return;

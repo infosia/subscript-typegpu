@@ -1242,6 +1242,18 @@ Exit:
 - a recorded red: the rejection test against the P34 API layer;
 - a phase review with no open CRITICAL or MAJOR.
 
+### P57 — explicit sample gradients (after P56)
+
+A downstream renderer samples terrain textures in non-uniform control
+flow and keeps the anisotropic footprint (request of 2026-12-20).
+`texture.md` TX22 adds `Texture2d.sampleGrad`, and TX23 adds the
+programs. Record: `specs/tracking/p57-sample-grad.md`.
+
+P57 exit: gate-green with b54 and the TX3 trap, each other golden
+unchanged, a recorded red, `tools/live.sh` green with x49 on Metal,
+and a phase review with no open CRITICAL or MAJOR. The Vulkan run is
+the owner's.
+
 ### P56 — texture and sampler helper arguments (after P55)
 
 A downstream renderer shares texture reads between fragment entries

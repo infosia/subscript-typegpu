@@ -216,6 +216,18 @@ export class Texture2d<T> {
     return this.sampleLevel(sampler, uv, 0.0);
   }
 
+  /**
+   * Samples with explicit coordinate gradients on the GPU.
+   * The host ignores the gradients and samples level zero with nearest filtering.
+   * Other filters trap with TX3 on the host.
+   */
+  sampleGrad(sampler: Sampler, uv: Vec2f, ddx: Vec2f, ddy: Vec2f): Vec4f {
+    if (!sampler.isNearest()) {
+      authorTrap("TX3", "sampleGrad", "filterMode is not nearest");
+    }
+    return this.sampleLevel(sampler, uv, 0.0);
+  }
+
   store(coords: Vec2i, value: Vec4f): void {
     authorTrap("TX3", "store", "is not legal on Texture2d");
   }
