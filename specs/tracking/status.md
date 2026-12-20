@@ -543,3 +543,20 @@ use the same features as above.
   `x48-live-texture-helper` passed inside the one live test.
 
 The findings and the open items above are unchanged.
+
+### Re-run at `067a9be` (2026-12-20)
+
+subscript-typegpu at `067a9be`, yawgpu at `365f350`. The libraries
+use the same features as above.
+
+- `tools/gate.sh --require-backend` on Noop: green, 542 passed,
+  1 ignored, 908 s. The harness ran one test in a separate
+  executable run (18.31 s) and 90 tests in the main run (598.15 s).
+  The third test executable took 175.00 s. The `audit` step printed
+  commit `9af89d8d` and `age-days 9`, and read 324 crate
+  dependencies.
+- `tools/live.sh` with `SUBSCRIPT_TYPEGPU_BACKEND=vulkan`: green,
+  1 passed, 475 s wall time, 461.65 s test time. The new
+  `x49-live-sample-grad` passed inside the one live test.
+
+The findings and the open items above are unchanged.
